@@ -12,8 +12,10 @@ make test
 make cli
 ```
 
-Current result: **148 checks, 0 failures**. The CLI builds as `build/auraword`.
-The Makefile tracks core headers so header edits trigger a rebuild.
+Current result: **192 checks, 0 failures**. The CLI builds as `build/auraword`.
+The Makefile tracks core headers so header edits trigger a rebuild. See
+[`CORRECTIONS_2026-12-25.md`](CORRECTIONS_2026-12-25.md) for the current
+correction scope, verification evidence, and remaining limitations.
 
 CMake also builds the portable targets on non-Windows systems:
 
@@ -28,12 +30,12 @@ Linux sandbox.
 
 ## Windows shell
 
-`desktop/` contains a custom Win32 title bar, seven-tab Ribbon shell, native
-open/save dialogs, sibling-temporary-file plus replace saving, DirectWrite measurement,
-Direct2D painting, UTF-8/UTF-16 conversion, keyboard editing, mouse hit-testing
-and drag selection state, wheel/scrollbar scrolling, committed IME input, and
-PerMonitorV2 DPI handling. The layout/model remains in `core/`; no web view or
-Rust runtime is used by this shell.
+`desktop/` contains a custom Win32 title bar, adaptive native Ribbon shell,
+native open/save dialogs, sibling-temporary-file plus replace saving, DirectWrite measurement,
+run-aware Direct2D painting, UTF-8/UTF-16 conversion, keyboard editing, mouse
+hit-testing and drag selection state, horizontal/vertical wheel and scrollbar
+scrolling, committed IME input, and PerMonitorV2 DPI handling. The layout/model
+remains in `core/`; no web view or Rust runtime is used by this shell.
 
 The P0 source scope is intentionally small:
 
@@ -45,16 +47,19 @@ The P0 source scope is intentionally small:
 - DirectWrite `NATURAL` metrics converted explicitly as **15 twips per DIP**
   through the shared `core/layout/units.hpp` boundary;
   Direct2D uses DIP coordinates and the current window DPI;
-- a native Win32 title bar, seven-tab Ribbon shell, DOCX file menu, clipboard
-  commands, page-setup menus, zoom controls, and real window controls. The
-  shell is painted with GDI; document painting remains Direct2D/DirectWrite.
-  Unsupported Ribbon items are visibly disabled instead of being fake no-ops.
+- a native Win32 title bar, adaptive Ribbon shell, DOCX file menu, clipboard
+  commands, page-setup menus, symbol popup, zoom controls, rulers/status bar,
+  and real window controls. The shell is painted with GDI; document painting
+  remains Direct2D/DirectWrite. Unsupported catalog commands are not exposed
+  as working commands.
 
-Not implemented by this P0 slice: complete Word feature parity, mixed-run
-visual layout, object rendering, table/cell-spanning deletion, printing/PDF,
-complete IME composition UI, full Word pagination,
-AutoRecover/MRU/conflict detection, and real-Word validation. Unimplemented
-catalog commands are not exposed as working commands.
+Not implemented by this P0 slice: complete Word feature parity, native object
+rendering, table/cell-spanning deletion, printing/PDF, complete IME composition
+UI, full Word pagination, AutoRecover/MRU/conflict detection, and real-Word
+validation. Run-aware mixed formatting is implemented, but it is not evidence
+of Word pixel or pagination parity. A single visual line taller than its page
+content area remains an explicit layout edge case. Unimplemented catalog
+commands are not exposed as working commands.
 
 ### Build on Windows
 
@@ -73,8 +78,10 @@ The desktop target links `d2d1`, `dwrite`, `comdlg32`, `comctl32`, `gdi32`,
 
 | Evidence | Status |
 |---|---|
-| Portable g++ tests | **148 checks, 0 failures** |
-| Portable CMake configure/build/CTest | **Passed** |
+| Portable g++ tests | **192 checks, 0 failures** |
+| Portable CMake configure/build/CTest | **Passed (1/1)** |
+| ASan/UBSan portable tests | **192 checks, 0 failures** |
+| Randomized layout fuzz smoke | **3,000 cases; no additional overflow beyond an individually oversized line** |
 | Windows cross-compile/link | **Passed with temporary Zig 0.17.1, target `x86_64-windows-gnu`, through CMake 4.5.1** |
 | Windows executable imports | System `DWrite.dll`, `d2d1.dll`, `GDI32.dll`, `comdlg32.dll`, `ole32.dll`, `IMM32.dll` confirmed by PE import inspection |
 | Windows PE subsystem | **Windows GUI (`0x0002`)** confirmed after explicit Zig linker subsystem flag |

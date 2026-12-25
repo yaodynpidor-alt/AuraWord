@@ -11,6 +11,7 @@
 #include "ooxml/zip.hpp"
 #include "ooxml/xml.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -101,6 +102,47 @@ void test_editor_format_undo() {
     check(ed.doc.paragraph(1)->inlines[0].props.bold, "bold applied");
     ed.undo();
     check(!ed.doc.paragraph(1)->inlines[0].props.bold, "undo bold");
+}
+
+void test_editor_reversed_mixed_format() {
+    Document d = Document::blank("reversed-format");
+    Paragraph p(1);
+    CharProps bold;
+    bold.bold = true;
+    p.inlines.push_back(Inline::make_text("ab", bold));
+    p.inlines.push_back(Inline::make_text("cd"));
+    d.body.clear();
+    d.body.push_back(Block::para(std::move(p)));
+    Editor ed(d);
+    ed.selection = {{1, 3}, {1, 1}}; // deliberately reversed: select "bc"
+    check(ed.set_char_props([](CharProps& props) { props.italic = true; }),
+          "reversed mixed-run selection can be formatted");
+    check(ed.selection.start.offset == 1 && ed.selection.end.offset == 3,
+          "formatting normalizes reversed anchors");
+    std::string formatted;
+    for (const auto& in : ed.doc.paragraph(1)->inlines) {
+        for (size_t i = 0; i < Editor::utf8_len(in.text); ++i) {
+            formatted.push_back(in.text[i]);
+            check(in.props.italic == (formatted.size() == 2 || formatted.size() == 3),
+                  "only selected mixed-run characters receive italic");
+        }
+    }
+    check_eq(formatted, "abcd", "formatting does not delete or reorder text");
+    check(ed.undo(), "undo reversed mixed-run formatting");
+    for (const auto& in : ed.doc.paragraph(1)->inlines)
+        check(!in.props.italic, "undo restores original run formatting");
+}
+
+void test_editor_noop_format() {
+    Editor ed(make_doc());
+    ed.selection = {{1, 0}, {1, 2}};
+    const size_t serial = ed.mutation_serial();
+    check(ed.set_char_props([](CharProps&) {}), "no-op character format is accepted");
+    check(ed.mutation_serial() == serial && !ed.can_undo(),
+          "no-op character format does not create history");
+    check(ed.set_para_props([](ParaProps&) {}), "no-op paragraph format is accepted");
+    check(ed.mutation_serial() == serial && !ed.can_undo(),
+          "no-op paragraph format does not create history");
 }
 
 void test_editor_delete() {
@@ -272,6 +314,199 @@ void test_layout_source_offsets() {
         check(first.start == 0 && first.end == 5, "first line retains source offsets");
         check(second.start == 6 && second.end == 8, "text after break retains source offsets");
         check_eq(second.text, "ef", "text after break is not lost");
+    }
+}
+
+void test_layout_break_and_line_height() {
+    Document d = Document::blank("break-line-height");
+    Paragraph p(1);
+    p.inlines.push_back(Inline::make_text("small"));
+    p.inlines.push_back(Inline::make_break());
+    CharProps large;
+    large.size_pt = 20.0f;
+    p.inlines.push_back(Inline::make_text("BIG", large));
+    d.body.clear();
+    d.body.push_back(Block::para(std::move(p)));
+    PageSetup page;
+    page.width_twips = 20000;
+    page.margin_left_twips = page.margin_right_twips = 0;
+    page.margin_top_twips = page.margin_bottom_twips = 0;
+    ApproxMeasurer m;
+    const auto result = layout_story(d.body, page, m);
+    check(result.pages.size() == 1 && result.pages[0].lines.size() == 2,
+          "explicit break creates two visual lines");
+    if (result.pages.size() == 1 && result.pages[0].lines.size() == 2) {
+        const auto& lines = result.pages[0].lines;
+        check(lines[0].height_twips < lines[1].height_twips,
+              "line height uses the runs on that visual line");
+        check(lines[1].runs.size() == 1 && lines[1].runs[0].props.size_pt == 20.0f,
+              "large run remains on the second visual line");
+    }
+
+    Paragraph trailing(2);
+    trailing.inlines.push_back(Inline::make_text("ab"));
+    trailing.inlines.push_back(Inline::make_break());
+    d.body.clear();
+    d.body.push_back(Block::para(std::move(trailing)));
+    const auto trailing_result = layout_story(d.body, page, m);
+    check(trailing_result.pages.size() == 1 && trailing_result.pages[0].lines.size() == 2,
+          "trailing break creates a final empty visual line");
+    if (trailing_result.pages.size() == 1 && trailing_result.pages[0].lines.size() == 2) {
+        const auto& last = trailing_result.pages[0].lines.back();
+        check(last.start == 3 && last.end == 3 && last.text.empty() && last.runs.empty(),
+              "caret after trailing break has an empty source position");
+    }
+}
+
+void test_layout_table_pagination() {
+    Document d = Document::blank("table-pagination");
+    TableCell cell;
+    for (size_t i = 0; i < 3; ++i) {
+        Paragraph p(static_cast<NodeId>(i + 1));
+        p.props.line_spacing = 2.0f;
+        p.inlines.push_back(Inline::make_text("x"));
+        cell.paragraphs.push_back(std::move(p));
+    }
+    d.body.clear();
+    d.body.push_back(Block::table(TableProps{}, {{cell}}));
+    PageSetup page;
+    page.width_twips = 1000;
+    page.height_twips = 1000;
+    page.margin_left_twips = page.margin_right_twips = 0;
+    page.margin_top_twips = page.margin_bottom_twips = 0;
+    ApproxMeasurer m;
+    const auto result = layout_story(d.body, page, m);
+    check(result.pages.size() == 3, "oversized table row continues across pages");
+    bool fits = true;
+    for (const auto& pg : result.pages) {
+        for (const auto& line : pg.lines) {
+            if (line.y_twips + line.height_twips > static_cast<float>(page.content_height_twips()) + 0.01f)
+                fits = false;
+        }
+    }
+    check(fits, "table continuation lines stay inside page bounds");
+}
+
+void test_layout_mixed_runs() {
+    Document d = Document::blank("mixed-runs");
+    Paragraph p(1);
+    CharProps bold;
+    bold.bold = true;
+    bold.size_pt = 14.0f;
+    CharProps italic;
+    italic.italic = true;
+    italic.size_pt = 10.0f;
+    italic.color = "#c00000";
+    p.inlines.push_back(Inline::make_text("plain "));
+    p.inlines.push_back(Inline::make_text("bold", bold));
+    p.inlines.push_back(Inline::make_text(" italic", italic));
+    d.body.clear();
+    d.body.push_back(Block::para(std::move(p)));
+    PageSetup page;
+    page.width_twips = 20000;
+    page.margin_left_twips = page.margin_right_twips = 0;
+    page.margin_top_twips = page.margin_bottom_twips = 0;
+    ApproxMeasurer m;
+    const auto result = layout_story(d.body, page, m);
+    check(result.pages.size() == 1 && result.pages[0].lines.size() == 1,
+          "mixed-run fixture produces one line");
+    if (result.pages.size() == 1 && result.pages[0].lines.size() == 1) {
+        const auto& line = result.pages[0].lines[0];
+        check(line.runs.size() == 3, "mixed-run line retains three run fragments");
+        if (line.runs.size() == 3) {
+            check_eq(line.runs[0].text, "plain ", "first run text");
+            check_eq(line.runs[1].text, "bold", "bold run text");
+            check_eq(line.runs[2].text, " italic", "italic run text");
+            check(line.runs[1].props.bold && line.runs[1].props.size_pt == 14.0f,
+                  "bold run keeps its own properties");
+            check(line.runs[2].props.italic && line.runs[2].props.size_pt == 10.0f &&
+                      line.runs[2].props.color && *line.runs[2].props.color == "#c00000",
+                  "italic run keeps size and color");
+            check(line.runs[0].start == 0 && line.runs[0].end == 6 &&
+                      line.runs[1].start == 6 && line.runs[1].end == 10 &&
+                      line.runs[2].start == 10 && line.runs[2].end == 17,
+                  "run source offsets are code-point based");
+            float widths = 0.0f;
+            float x = 0.0f;
+            for (const auto& run : line.runs) {
+                widths += run.width_twips;
+                check(run.x_twips == x, "run x position is cumulative");
+                x += run.width_twips;
+            }
+            check(std::fabs(widths - line.width_twips) < 0.01f,
+                  "run widths sum to line width");
+        }
+        check(line.height_twips >= 14.0f * 20.0f * 1.2f,
+              "line height accounts for the largest run");
+    }
+}
+
+void test_layout_unicode_runs() {
+    Document d = Document::blank("unicode-runs");
+    Paragraph p(1);
+    CharProps emoji_props;
+    emoji_props.bold = true;
+    p.inlines.push_back(Inline::make_text("Привет "));
+    p.inlines.push_back(Inline::make_text("🙂", emoji_props));
+    p.inlines.push_back(Inline::make_text(" мир"));
+    d.body.clear();
+    d.body.push_back(Block::para(std::move(p)));
+    PageSetup page;
+    page.width_twips = 20000;
+    page.margin_left_twips = page.margin_right_twips = 0;
+    page.margin_top_twips = page.margin_bottom_twips = 0;
+    ApproxMeasurer m;
+    const auto result = layout_story(d.body, page, m);
+    check(result.pages.size() == 1 && result.pages[0].lines.size() == 1,
+          "Unicode fixture produces one line");
+    if (result.pages.size() == 1 && result.pages[0].lines.size() == 1) {
+        const auto& runs = result.pages[0].lines[0].runs;
+        check(runs.size() == 3, "Unicode runs remain separate");
+        if (runs.size() == 3) {
+            check_eq(runs[0].text, "Привет ", "Cyrillic run text");
+            check_eq(runs[1].text, "🙂", "non-BMP run text");
+            check(runs[1].start == Editor::utf8_len("Привет ") &&
+                      runs[1].end == runs[1].start + 1,
+                  "non-BMP run occupies one editor position");
+            check(runs[2].start == runs[1].end, "Unicode run offsets remain contiguous");
+        }
+    }
+}
+
+void test_layout_sections() {
+    Document d = Document::blank("sections-layout");
+    d.sections.clear();
+    Section first;
+    first.page.width_twips = 10000;
+    first.page.height_twips = 12000;
+    first.page.margin_left_twips = first.page.margin_right_twips = 0;
+    first.page.margin_top_twips = first.page.margin_bottom_twips = 0;
+    first.ends_at_paragraph = 1;
+    Section second;
+    second.page.width_twips = 16000;
+    second.page.height_twips = 14000;
+    second.page.orientation = "landscape";
+    second.page.margin_left_twips = second.page.margin_right_twips = 0;
+    second.page.margin_top_twips = second.page.margin_bottom_twips = 0;
+    d.sections.push_back(first);
+    d.sections.push_back(second);
+    Paragraph one(1); one.inlines.push_back(Inline::make_text("first"));
+    Paragraph two(2); two.inlines.push_back(Inline::make_text("second"));
+    d.body.clear();
+    d.body.push_back(Block::para(one));
+    d.body.push_back(Block::para(two));
+    ApproxMeasurer m;
+    const auto result = layout_document(d, m);
+    check(result.pages.size() == 2, "section breaks produce separate pages");
+    if (result.pages.size() == 2) {
+        check(result.pages[0].section_index == 0 && result.pages[1].section_index == 1,
+              "layout pages retain section indices");
+        check(result.pages[0].page_setup.width_twips == 10000 &&
+                  result.pages[1].page_setup.width_twips == 16000,
+              "each page uses its own section page setup");
+        check(result.pages[0].lines.size() == 1 && result.pages[0].lines[0].paragraph == 1 &&
+                  result.pages[1].lines.size() == 1 && result.pages[1].lines[0].paragraph == 2,
+              "section body blocks stay in their own pages");
     }
 }
 
@@ -602,6 +837,8 @@ int main() {
     test_editor_insert();
     test_editor_split_undo();
     test_editor_format_undo();
+    test_editor_reversed_mixed_format();
+    test_editor_noop_format();
     test_editor_delete();
     test_editor_controls_and_paragraph_merge();
     test_editor_multi_paragraph_delete();
@@ -610,6 +847,11 @@ int main() {
     test_units();
     test_layout();
     test_layout_source_offsets();
+    test_layout_break_and_line_height();
+    test_layout_table_pagination();
+    test_layout_mixed_runs();
+    test_layout_unicode_runs();
+    test_layout_sections();
     test_zip_roundtrip();
     test_xml_roundtrip();
     test_ooxml_roundtrip();

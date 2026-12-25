@@ -119,7 +119,7 @@ public:
     }
 
     bool insert_text(const std::string& text) {
-        if (text.empty()) return false;
+        if (text.empty() || !normalize_selection()) return false;
         if (!selection.is_collapsed() && !delete_selection()) return false;
         Anchor a = selection.start;
         const Paragraph* pp = doc.paragraph(a.paragraph);
@@ -214,6 +214,7 @@ public:
 
     // Insert a real model inline (not a literal tab/newline in a text run).
     bool insert_inline(const Inline& in) {
+        if (!normalize_selection()) return false;
         if (!selection.is_collapsed() && !delete_selection()) return false;
         Anchor a = selection.start;
         const Paragraph* pp = doc.paragraph(a.paragraph);
@@ -236,6 +237,7 @@ public:
     bool insert_break() { return insert_inline(Inline::make_break()); }
 
     bool delete_backward() {
+        if (!normalize_selection()) return false;
         if (!selection.is_collapsed()) return delete_selection();
         Anchor a = selection.start;
         const Paragraph* pp = doc.paragraph(a.paragraph);
@@ -250,6 +252,7 @@ public:
     }
 
     bool delete_forward() {
+        if (!normalize_selection()) return false;
         if (!selection.is_collapsed()) return delete_selection();
         Anchor a = selection.start;
         const Paragraph* pp = doc.paragraph(a.paragraph);
@@ -264,6 +267,7 @@ public:
     }
 
     bool split_paragraph() {
+        if (!normalize_selection()) return false;
         if (!selection.is_collapsed() && !delete_selection()) return false;
         Anchor a = selection.start;
         const Paragraph* pp = doc.paragraph(a.paragraph);
@@ -299,6 +303,7 @@ public:
     }
 
     bool set_char_props(const std::function<void(CharProps&)>& mutate) {
+        if (!normalize_selection()) return false;
         Anchor a = selection.start, b = selection.end;
         if (selection.is_collapsed()) {
             // Word semantics: formatting a caret applies to the next typed text.
@@ -322,16 +327,19 @@ public:
         for (auto* p : targets) {
             Paragraph before = *p;
             Paragraph after = before;
-            map_range(after, before, a, b, mutate);
+            if (!map_range(after, before, a, b, mutate)) continue;
             Op op; op.kind = OpKind::SetParagraph; op.id = before.id;
             op.before = before; op.after = after;
             ops.push_back(std::move(op));
         }
-        apply_tx({"Format", std::move(ops)});
+        // A command which does not change any character property must not
+        // create an undo entry or advance the mutation serial.
+        if (!ops.empty()) apply_tx({"Format", std::move(ops)});
         return true;
     }
 
     bool set_para_props(const std::function<void(ParaProps&)>& mutate) {
+        if (!normalize_selection()) return false;
         Anchor a = selection.start, b = selection.end;
         auto paras = doc.paragraphs();
         std::vector<Op> ops;
@@ -341,14 +349,19 @@ public:
             if (started) {
                 Paragraph before = *p;
                 Paragraph after = before;
+                const ParaProps old_props = after.props;
                 mutate(after.props);
+                if (after.props == old_props) {
+                    if (p->id == b.paragraph) break;
+                    continue;
+                }
                 Op op; op.kind = OpKind::SetParagraph; op.id = before.id;
                 op.before = before; op.after = after;
                 ops.push_back(std::move(op));
             }
             if (p->id == b.paragraph) break;
         }
-        apply_tx({"Paragraph format", std::move(ops)});
+        if (!ops.empty()) apply_tx({"Paragraph format", std::move(ops)});
         return true;
     }
 
@@ -414,6 +427,28 @@ private:
     NodeId next_id_ = 1;
     CharProps typing_props{};
     bool has_typing_props = false;
+
+    bool normalize_selection() {
+        const auto paragraphs = doc.paragraphs();
+        auto index_of = [&](NodeId id) {
+            for (size_t i = 0; i < paragraphs.size(); ++i)
+                if (paragraphs[i]->id == id) return i;
+            return paragraphs.size();
+        };
+        Anchor a = selection.start;
+        Anchor b = selection.end;
+        size_t ai = index_of(a.paragraph);
+        size_t bi = index_of(b.paragraph);
+        if (ai == paragraphs.size() || bi == paragraphs.size()) return false;
+        if (ai > bi || (ai == bi && a.offset > b.offset)) {
+            std::swap(a, b);
+            std::swap(ai, bi);
+        }
+        a.offset = std::min(a.offset, paragraphs[ai]->char_len());
+        b.offset = std::min(b.offset, paragraphs[bi]->char_len());
+        selection = Selection{a, b};
+        return true;
+    }
 
     NodeId fresh_id() { return next_id_++; }
 
@@ -656,13 +691,14 @@ private:
         return {std::move(head.inlines), std::move(tail.inlines)};
     }
 
-    static void map_range(Paragraph& after, const Paragraph& before, Anchor a, Anchor b,
+    static bool map_range(Paragraph& after, const Paragraph& before, Anchor a, Anchor b,
                           const std::function<void(CharProps&)>& mutate) {
+        bool any_changed = false;
         size_t from = before.id == a.paragraph ? a.offset : 0;
         size_t to = before.id == b.paragraph ? b.offset : SIZE_MAX;
         from = std::min(from, before.char_len());
         to = std::min(to, before.char_len());
-        if (from >= to) return;
+        if (from >= to) return false;
         std::vector<Inline> out;
         size_t acc = 0;
         for (const auto& in : before.inlines) {
@@ -681,13 +717,16 @@ private:
             const std::string after_text = slice(in.text_ref(), hi, len);
             if (!before_text.empty()) out.push_back(with_text(in, before_text));
             if (!selected.empty()) {
-                Inline changed = with_text(in, selected);
-                mutate(changed.props);
-                out.push_back(std::move(changed));
+                Inline changed_inline = with_text(in, selected);
+                const CharProps old_props = changed_inline.props;
+                mutate(changed_inline.props);
+                if (changed_inline.props != old_props) any_changed = true;
+                out.push_back(std::move(changed_inline));
             }
             if (!after_text.empty()) out.push_back(with_text(in, after_text));
         }
         after.inlines = std::move(out);
+        return any_changed;
     }
 };
 

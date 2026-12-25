@@ -43,6 +43,11 @@ struct ParaProps {
     float space_before_pt = 0.0f;
     float space_after_pt = 6.0f;
     bool keep_with_next = false;
+    bool operator==(const ParaProps& o) const {
+        return style_id == o.style_id && alignment == o.alignment &&
+               line_spacing == o.line_spacing && space_before_pt == o.space_before_pt &&
+               space_after_pt == o.space_after_pt && keep_with_next == o.keep_with_next;
+    }
 };
 
 struct Revision {

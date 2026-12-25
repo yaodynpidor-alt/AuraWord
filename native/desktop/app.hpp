@@ -49,7 +49,9 @@ public:
     void mouse_move(POINT point);
     void mouse_up();
     void wheel(int delta);
+    void horizontal_wheel(int delta);
     void vertical_scroll(WPARAM command, int position = 0);
+    void horizontal_scroll(WPARAM command, int position = 0);
     void command(int id);
     void close_requested();
     void size_changed();
@@ -74,6 +76,7 @@ private:
     void show_font_menu(bool size);
     void show_page_menu(int command);
     void show_paragraph_menu(int command);
+    void show_symbol_menu();
     void show_command_palette(POINT point);
     bool copy_selection_to_clipboard();
     bool paste_from_clipboard();
@@ -84,6 +87,7 @@ private:
     void sync_from_editor();
     void sync_editor_selection();
     void set_caret(const Anchor& caret, bool extend_selection);
+    void ensure_caret_visible();
     void move_horizontal(int direction, bool extend_selection);
     void move_vertical(int direction, bool extend_selection);
     void move_to_document_boundary(bool first);
@@ -105,11 +109,13 @@ private:
     std::wstring path_;
     float zoom_ = 1.0f;
     float scroll_dips_ = 0.0f;
+    float scroll_x_dips_ = 0.0f;
     // Keep the drag/keyboard anchor separately because Editor::selection is
     // normalized into start/end order for the portable editing operations.
     Anchor anchor_{1, 0};
     Anchor caret_{1, 0};
     bool dragging_ = false;
+    bool caret_scroll_pending_ = false;
     WCHAR pending_high_surrogate_ = 0;
 };
 

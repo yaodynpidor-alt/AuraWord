@@ -30,7 +30,8 @@
   status bar 32px) describe the **web implementation against its own task
   grid**, not against Word. They must not be cited as Word-parity evidence.
 - Icons (lucide) and Segoe UI fallback differences remain as listed.
-- Desktop shell visual state: no ribbon/rulers/status bar exists yet, so
-  there is nothing to diff. Visual acceptance starts after (1) a Windows
-  build exists and (2) the §4.1 screenshot set is captured from real Word
+- Desktop shell correction source now contains an adaptive Ribbon, rulers and
+  status information, but it has only been cross-compiled in this sandbox.
+  No AuraWord runtime screenshots or paired Word images exist. Visual
+  acceptance still requires a real Windows launch and the §4.1 screenshot set
   at 1920×1080/100% (+125/150/200%). Until then visual parity = NOT MEASURED.
