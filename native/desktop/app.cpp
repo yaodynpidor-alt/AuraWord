@@ -468,6 +468,14 @@ void DesktopApplication::key_down(WPARAM key, LPARAM flags) {
             case 'B': execute(CommandId::HomeBold); return;
             case 'I': execute(CommandId::HomeItalic); return;
             case 'U': execute(CommandId::HomeUnderline); return;
+            case 'C': (void)copy_selection_to_clipboard(); return;
+            case 'X':
+                if (copy_selection_to_clipboard()) {
+                    sync_editor_selection();
+                    if (editor_->delete_selection()) after_edit(true);
+                }
+                return;
+            case 'V': (void)paste_from_clipboard(); return;
             case 'L': execute(CommandId::HomeAlignLeft); return;
             case 'E': execute(shift ? CommandId::ReviewTrackChanges : CommandId::HomeAlignCenter); return;
             case 'R': execute(CommandId::HomeAlignRight); return;
