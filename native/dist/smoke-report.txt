@@ -35,20 +35,20 @@ INFO client origin: 0,0
 INFO hit-test client-x=975 screen=975,18 code=1
 INFO hit-test client-x=988 screen=988,18 code=1
 INFO hit-test client-x=999 screen=999,18 code=1
-INFO after maximize click title=AuraWord debug hit=5 command=0 point=975,18 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
+INFO after maximize click title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=0 | mouse-up zoomed=0 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
 FAIL Title Bar maximize command
 INFO direct mouse-message maximize click delivered
-INFO after direct mouse-message maximize click title=AuraWord debug hit=5 command=0 point=975,18 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
+INFO after direct mouse-message maximize click title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=0 | mouse-up zoomed=0 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
 INFO alternate maximize click delivered=1
-INFO after alternate maximize click title=AuraWord debug hit=5 command=0 point=988,18 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
+INFO after alternate maximize click title=AuraWord debug hit=5 command=0 point=988,18 after-command result=0 zoomed=0 | mouse-up zoomed=0 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
 PASS capture maximized window
 INFO direct SC_MAXIMIZE returned=0
-INFO after direct SC_MAXIMIZE title=AuraWord debug hit=5 command=0 point=988,18 foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1040x744 style=0x15ff0000
-INFO after direct SC_RESTORE title=AuraWord debug hit=5 command=0 point=988,18 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
-INFO after restore click title=AuraWord debug hit=5 command=0 point=975,18 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
+INFO after direct SC_MAXIMIZE title=AuraWord debug hit=5 command=0 point=988,18 after-command result=0 zoomed=0 | mouse-up zoomed=0 foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1040x744 style=0x15ff0000
+INFO after direct SC_RESTORE title=AuraWord debug hit=5 command=0 point=988,18 after-command result=0 zoomed=0 | mouse-up zoomed=0 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
+INFO after restore click title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=0 | mouse-up zoomed=0 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
 PASS Title Bar restore command
 INFO MoveWindow returned=1 error=5
-INFO after MoveWindow title=AuraWord debug hit=5 command=0 point=975,18 foreground=1 zoomed=0 iconic=0 window=0,0 1044,768 client=1044x768 style=0x14ff0000
+INFO after MoveWindow title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=0 | mouse-up zoomed=0 foreground=1 zoomed=0 iconic=0 window=0,0 1044,768 client=1044x768 style=0x14ff0000
 FAIL window resize command
 PASS capture resized window
 RESULT FAIL failures=3
