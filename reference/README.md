@@ -1,36 +1,43 @@
 # AuraWord Reference
 
-Этот каталог содержит эталонную копию исходного проекта AuraWord (React + Vite + Tailwind CSS), сохранённую в ZIP-архиве.
+Эталонная копия исходного проекта AuraWord (React + Vite + Tailwind CSS), взятая с локального ПК.
+
+## Источник
+
+`C:\Users\mpru4\Downloads\auraword-improved\auraword_work`
 
 ## Содержимое
 
 | Путь | Описание |
 |------|----------|
-| `auraword-microsoft-word-alternative-reference.zip` | Оригинальный ZIP-архив проекта с ПК |
-| `original-development/` | Распакованное содержимое архива |
-
-## Происхождение
-
-Архив взят с локального ПК: `C:\Users\mpru4\Downloads\Архивы\auraword-microsoft-word-alternative.zip`
+| `dist/index.html` | Собранное одноклавиатурное веб-приложение (~799 KB, vite-plugin-singlefile) |
+| `src/` | Исходный код TypeScript/React (модель документа, DOCX reader/writer, редактор, лента, диалоги, автосохранение) |
+| `tests/` | Тесты (vitest, Playwright e2e) |
+| `artifacts/` | Скриншоты интерфейса + образец DOCX |
+| `package.json` / `vite.config.ts` / `tsconfig.json` | Конфигурация Vite + React |
+| `start.bat` | Скрипт запуска: `npm run dev` |
 
 ## Технологический стек
 
-- **TypeScript + React 19 + Vite + Tailwind CSS 4**
-- Веб-приложение (одностраничное, `dist/index.html` после сборки)
-- Собственная документная модель, DOCX/OOXML reader-writer, пагинация, система команд (346 команд)
-- Редактор на базе `contenteditable` браузера
-- Хранение в IndexedDB (автосохранение, восстановление)
-- Зависимости: `jszip` (ZIP-контейнер), `lucide-react` (иконки), `playwright`, `vitest`, `jsdom`
-- Нет Rust, нет нативного EXE, нет DLL
+- TypeScript + React 19 + Vite 7 + Tailwind CSS 4
+- Веб-приложение (запускается в браузере, нет нативного EXE)
+- jszip (ZIP-контейнер DOCX), lucide-react (иконки)
+- playwright, vitest, jsdom (тестирование)
+- Нет Rust, нет C++, нет DLL
+
+## Как запустить
+
+**Режим разработки:** `npm run dev` (или `start.bat`) → `http://localhost:5173`
+
+**Продакшн сборка:** `npm run build` → `dist/index.html`
+
+**Предпросмотр:** `npm run preview`
 
 ## Проверка (из AURAWORD_FINAL_REPORT.md)
 
 - `tsc --noEmit` (strict) — без ошибок
-- `npm run build` — успешно (`dist/index.html`, ≈796 KB)
+- `npm run build` — успешно
 - `npx vitest run` — 9/9
-- Playwright e2e — 14/14 + 14/14 (второй набор)
-- Производительность: 113 страниц / 68 400 слов, загрузка+раскладка 303 мс
-
-## Отличие от нативной версии
-
-Это **веб-версия** AuraWord, в отличие от нативной C++ версии в `native/dist/AuraWord.exe`. Не содержит исполняемого файла для Windows — запускается через браузер после сборки Vite.
+- `node tests/e2e.mjs` — 14/14
+- `node tests/e2e2.mjs` — все проверки пройдены
+- `node tests/perf.mjs` — 113 страниц / 68 400 слов, загрузка+раскладка 303 мс
