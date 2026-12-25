@@ -128,8 +128,30 @@ HRESULT DirectWriteMeasurer::create_layout(const std::string& text,
         return E_INVALIDARG;
     IDWriteTextFormat* format = format_for(props);
     if (!format) return E_FAIL;
-    return factory_->CreateTextLayout(wide.data(), static_cast<UINT32>(wide.size()),
-                                      format, max_width_dips, kLargeLayoutBound, layout);
+    const HRESULT hr = factory_->CreateTextLayout(
+        wide.data(), static_cast<UINT32>(wide.size()), format,
+        max_width_dips, kLargeLayoutBound, layout);
+    if (FAILED(hr) || !*layout) return hr;
+
+    // DirectWrite text formats carry font family/size/weight/style.  Underline,
+    // strikethrough and OpenType script features are range properties on the
+    // text layout, so apply them per run rather than to the whole paragraph.
+    const DWRITE_TEXT_RANGE range{0, static_cast<UINT32>(wide.size())};
+    if (props.underline) (void)(*layout)->SetUnderline(TRUE, range);
+    if (props.strike) (void)(*layout)->SetStrikethrough(TRUE, range);
+    if (props.superscript || props.subscript) {
+        IDWriteTypography* typography = nullptr;
+        if (SUCCEEDED(factory_->CreateTypography(&typography)) && typography) {
+            DWRITE_FONT_FEATURE feature{};
+            feature.nameTag = props.superscript ? DWRITE_FONT_FEATURE_TAG_SUPERSCRIPT
+                                                : DWRITE_FONT_FEATURE_TAG_SUBSCRIPT;
+            feature.parameter = 1;
+            (void)typography->AddFontFeature(feature);
+            (void)(*layout)->SetTypography(typography, range);
+            typography->Release();
+        }
+    }
+    return S_OK;
 }
 
 float DirectWriteMeasurer::measure(const std::string& text, const CharProps& props) const {

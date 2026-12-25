@@ -9,15 +9,15 @@
 
 namespace aw::desktop {
 
-// The shell is deliberately native: all of these rectangles are painted by
-// Win32/GDI in the application window. No browser, web view, or local server
-// is involved in creating or using the interface.
-enum class ShellTab { Home, Insert, Layout, References, Review, View, Help };
+// Native shell: no browser, WebView, localhost or development server is
+// involved.  Layout is rebuilt from the current client width and DPI.
+enum class ShellTab { Home, Insert, Draw, Design, Layout, References, Mailings, Review, View, Help };
 
 enum class ShellHitKind { None, Tab, FileMenu, Command, Minimize, Maximize, Close };
 
-// Commands which have a real handler in DesktopApplication. Other ribbon
-// items use SC_NONE and are painted disabled rather than pretending to work.
+// Commands which have a real handler in DesktopApplication.  The shell only
+// creates controls for commands in this implemented set; the larger command
+// catalog remains in the portable command registry for future features.
 enum ShellCommand {
     SC_NONE = 0,
     SC_SEARCH,
@@ -79,6 +79,7 @@ enum ShellCommand {
     SC_WINDOW_MAXIMIZE,
     SC_WINDOW_CLOSE,
     SC_TOGGLE_RIBBON,
+    SC_TOGGLE_RULER,
 };
 
 struct ShellHit {
@@ -100,11 +101,22 @@ public:
     void set_active_tab(ShellTab tab);
     bool collapsed() const { return collapsed_; }
     void toggle_collapsed();
+    void toggle_ruler();
+    bool ruler_visible() const { return ruler_visible_; }
     void set_document_name(const std::wstring& name) { document_name_ = name; }
 
-    // Content coordinates are DIPs (1/96 inch), independently of the window
-    // DPI. Canvas uses the same origin for painting and hit-testing.
-    float content_top_dips() const { return collapsed_ ? 72.0f : 172.0f; }
+    void set_hover(POINT point);
+    void set_pressed(int command);
+    void set_dark_theme(bool dark);
+    void set_ruler_geometry(float page_width, float margin_left, float margin_right, float zoom);
+    void set_vertical_ruler_geometry(float page_top, float page_height, float scroll);
+    void set_horizontal_ruler_scroll(float scroll_x);
+    void set_status_info(size_t page, size_t pages, size_t words, float zoom);
+
+    // Content coordinates are DIPs (1/96 inch), independently of window DPI.
+    // The left ruler and status bar are excluded from the document viewport.
+    float content_top_dips() const;
+    float content_left_dips() const;
     float content_height_dips() const;
     float content_width_dips() const;
 
@@ -113,6 +125,9 @@ private:
         RECT rect{};
         int command = SC_NONE;
         bool enabled = false;
+        std::wstring label;
+        bool large = false;
+        bool combo = false;
     };
     struct TabItem {
         ShellTab tab = ShellTab::Home;
@@ -126,12 +141,29 @@ private:
         RECT rect{};
         int command = SC_NONE;
         bool enabled = false;
+        std::wstring label;
     };
 
     HWND hwnd_;
     ShellTab active_tab_ = ShellTab::Home;
     bool collapsed_ = false;
+    bool ruler_visible_ = true;
+    bool dark_ = false;
     std::wstring document_name_ = L"Document 1";
+    POINT hover_{-1, -1};
+    int pressed_command_ = SC_NONE;
+    float ruler_page_width_ = 793.0f;
+    float ruler_margin_left_ = 114.0f;
+    float ruler_margin_right_ = 114.0f;
+    float ruler_zoom_ = 1.0f;
+    float ruler_page_top_ = 24.0f;
+    float ruler_page_height_ = 1123.0f;
+    float ruler_scroll_ = 0.0f;
+    float ruler_scroll_x_ = 0.0f;
+    size_t status_page_ = 1;
+    size_t status_pages_ = 1;
+    size_t status_words_ = 0;
+    float status_zoom_ = 1.0f;
 
     mutable std::vector<Control> controls_;
     mutable std::vector<TabItem> tabs_;
@@ -142,10 +174,15 @@ private:
     mutable RECT minimize_rect_{};
     mutable RECT maximize_rect_{};
     mutable RECT close_rect_{};
+    mutable RECT ruler_rect_{};
+    mutable RECT status_rect_{};
+    mutable float content_top_dips_ = 172.0f;
+    mutable float content_left_dips_ = 0.0f;
 
     int dpi() const;
     LONG px(float value) const;
     RECT rect(float left, float top, float width, float height) const;
+    void build_layout() const;
     void render(HDC dc) const;
 };
 

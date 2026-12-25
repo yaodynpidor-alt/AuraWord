@@ -30,6 +30,10 @@ constexpr int kColumnsMenuBase = 2231;
 constexpr int kLineSpacingMenuBase = 2301;
 constexpr int kSpaceBeforeMenuBase = 2311;
 constexpr int kSpaceAfterMenuBase = 2321;
+constexpr int kSymbolMenuBase = 2401;
+constexpr const wchar_t* kSymbolLabels[] = {
+    L"©", L"®", L"™", L"§", L"¶", L"€", L"£", L"¥", L"←", L"→", L"✓", L"…"
+};
 
 std::string windows_error(DWORD error) {
     return "Windows error " + std::to_string(error);
@@ -166,6 +170,44 @@ size_t paragraph_index(const Document& doc, NodeId id) {
     return paragraphs.size();
 }
 
+size_t section_index_for_paragraph(const Document& doc, NodeId id) {
+    if (doc.sections.empty()) return 0;
+    size_t current = 0;
+    for (const auto& block : doc.body) {
+        if (detail::block_contains_paragraph(block, id))
+            return std::min(current, doc.sections.size() - 1);
+        if (current + 1 < doc.sections.size() && doc.sections[current].ends_at_paragraph &&
+            detail::block_contains_paragraph(block, *doc.sections[current].ends_at_paragraph))
+            ++current;
+    }
+    return std::min(current, doc.sections.size() - 1);
+}
+
+bool page_setup_equal(const PageSetup& a, const PageSetup& b) {
+    return a.width_twips == b.width_twips && a.height_twips == b.height_twips &&
+           a.margin_top_twips == b.margin_top_twips &&
+           a.margin_bottom_twips == b.margin_bottom_twips &&
+           a.margin_left_twips == b.margin_left_twips &&
+           a.margin_right_twips == b.margin_right_twips &&
+           a.header_distance_twips == b.header_distance_twips &&
+           a.footer_distance_twips == b.footer_distance_twips &&
+           a.orientation == b.orientation && a.columns == b.columns &&
+           a.line_numbers == b.line_numbers;
+}
+
+size_t count_words(const std::string& utf8) {
+    std::wstring text;
+    if (!utf8_to_wide(utf8, text)) return 0;
+    size_t words = 0;
+    bool in_word = false;
+    for (const wchar_t ch : text) {
+        const bool space = std::iswspace(ch) != 0;
+        if (!space && !in_word) ++words;
+        in_word = !space;
+    }
+    return words;
+}
+
 Anchor clamp_anchor(const Document& doc, Anchor value) {
     const auto paragraphs = doc.paragraphs();
     if (paragraphs.empty()) return Anchor{};
@@ -214,9 +256,9 @@ void DesktopApplication::update_title() {
         const size_t slash = path_.find_last_of(L"\\/");
         if (slash != std::wstring::npos) name = path_.substr(slash + 1);
     }
-    shell_.set_document_name(name);
     std::wstring window_name = name;
     if (dirty_) window_name = L"*" + window_name;
+    shell_.set_document_name(window_name);
     const std::wstring title = L"AuraWord — " + window_name;
     SetWindowTextW(hwnd_, title.c_str());
 }
@@ -247,12 +289,126 @@ void DesktopApplication::set_caret(const Anchor& requested, bool extend_selectio
     if (!extend_selection) anchor_ = next;
     caret_ = next;
     sync_editor_selection();
+    caret_scroll_pending_ = true;
+    ensure_caret_visible();
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
+void DesktopApplication::ensure_caret_visible() {
+    if (!editor_ || layout_.pages.empty()) return;
+    // Keep the actual caret during a backward drag selection.  Selection::end
+    // is normalized document order and can be the anchor in that case.
+    const Anchor& caret = caret_;
+    const LayoutPage* caret_page = nullptr;
+    const LayoutLine* caret_line = nullptr;
+    for (const auto& page : layout_.pages) {
+        for (const auto& line : page.lines) {
+            if (line.paragraph == caret.paragraph && caret.offset >= line.start &&
+                caret.offset < line.end) {
+                caret_page = &page;
+                caret_line = &line;
+                break;
+            }
+        }
+        if (caret_line) break;
+    }
+    if (!caret_line) {
+        for (const auto& page : layout_.pages) {
+            for (const auto& line : page.lines) {
+                if (line.paragraph == caret.paragraph && caret.offset == line.start) {
+                    caret_page = &page;
+                    caret_line = &line;
+                    break;
+                }
+            }
+            if (caret_line) break;
+        }
+    }
+    if (!caret_line) {
+        for (const auto& page : layout_.pages) {
+            for (const auto& line : page.lines) {
+                if (line.paragraph == caret.paragraph && caret.offset <= line.end &&
+                    (!caret_line || line.end >= caret_line->end)) {
+                    caret_page = &page;
+                    caret_line = &line;
+                }
+            }
+        }
+    }
+    if (!caret_page || !caret_line) return;
+
+    const float zoom = zoom_ > 0.01f ? zoom_ : 1.0f;
+    const float top = page_top_dips(layout_, caret_page->index) +
+                      static_cast<float>(caret_page->page_setup.margin_top_twips) / kTwipsPerDip +
+                      caret_line->y_twips / kTwipsPerDip;
+    const float bottom = top + caret_line->height_twips / kTwipsPerDip;
+    const float visible_height = shell_.content_height_dips() / zoom;
+    if (top < scroll_dips_) {
+        scroll_dips_ = top;
+    } else if (bottom > scroll_dips_ + visible_height) {
+        scroll_dips_ = bottom - visible_height;
+    }
+
+    const float viewport_width = shell_.content_width_dips() / zoom;
+    if (viewport_width > 0.0f) {
+        const float page_width = page_width_dips(layout_, *caret_page);
+        const float page_left = std::max(kPageOuterMarginDips,
+                                         (viewport_width - page_width) / 2.0f);
+        const float line_left = page_left +
+            static_cast<float>(caret_page->page_setup.margin_left_twips) / kTwipsPerDip +
+            caret_line->x_twips / kTwipsPerDip;
+        float caret_x = line_left;
+        const LayoutRun* caret_run = nullptr;
+        for (const auto& run : caret_line->runs) {
+            if (caret.offset == run.start) {
+                caret_run = &run;
+                break;
+            }
+            if (caret.offset > run.start && caret.offset < run.end) {
+                caret_run = &run;
+                break;
+            }
+            if (caret.offset == run.end) caret_run = &run;
+        }
+        if (!caret_run && !caret_line->runs.empty())
+            caret_run = caret.offset <= caret_line->start ? &caret_line->runs.front()
+                                                           : &caret_line->runs.back();
+        if (caret_run) {
+            const size_t count = Editor::utf8_len(caret_run->text);
+            size_t local = caret.offset > caret_run->start ? caret.offset - caret_run->start : 0;
+            local = std::min(local, count);
+            float prefix = 0.0f;
+            if (local >= count) {
+                prefix = caret_run->width_twips;
+            } else if (local > 0 && caret_run->kind == LayoutRun::Kind::Text) {
+                const auto chars = Editor::utf8_chars(caret_run->text);
+                std::string prefix_text;
+                for (size_t i = 0; i < local; ++i) prefix_text += chars[i];
+                prefix = measurer_.measure(prefix_text, caret_run->props);
+                if (!measurer_.measurement_ok())
+                    prefix = caret_run->width_twips * static_cast<float>(local) /
+                             static_cast<float>(std::max<size_t>(1, count));
+            } else if (local > 0 && count > 0) {
+                prefix = caret_run->width_twips * static_cast<float>(local) /
+                         static_cast<float>(count);
+            }
+            caret_x = line_left + caret_run->x_twips / kTwipsPerDip + prefix / kTwipsPerDip;
+        }
+        if (caret_x < scroll_x_dips_) {
+            scroll_x_dips_ = caret_x;
+        } else if (caret_x > scroll_x_dips_ + viewport_width) {
+            scroll_x_dips_ = caret_x - viewport_width;
+        }
+    }
+    clamp_scroll();
+}
+
 void DesktopApplication::after_edit(bool changed) {
-    if (changed) dirty_ = true;
-    layout_dirty_ = true;
+    if (changed) {
+        dirty_ = true;
+        layout_dirty_ = true;
+        caret_scroll_pending_ = true;
+    }
     sync_from_editor();
     update_title();
     InvalidateRect(hwnd_, nullptr, TRUE);
@@ -287,9 +443,36 @@ bool DesktopApplication::ensure_layout() {
 
 void DesktopApplication::paint() {
     if (editor_ && ensure_layout()) {
+        if (caret_scroll_pending_) {
+            ensure_caret_visible();
+            caret_scroll_pending_ = false;
+        }
+        size_t current_page = 0;
+        for (size_t i = 0; i < layout_.pages.size(); ++i) {
+            for (const auto& line : layout_.pages[i].lines) {
+                if (line.paragraph == caret_.paragraph && caret_.offset >= line.start &&
+                    caret_.offset <= line.end) {
+                    current_page = i;
+                    break;
+                }
+            }
+        }
+        if (!layout_.pages.empty()) {
+            const auto& page = layout_.pages[current_page];
+            const float page_top = page_top_dips(layout_, current_page);
+            const float page_height = page_height_dips(layout_, page);
+            shell_.set_vertical_ruler_geometry(page_top, page_height, scroll_dips_);
+            shell_.set_horizontal_ruler_scroll(scroll_x_dips_);
+            shell_.set_ruler_geometry(page_width_dips(layout_, page),
+                                      static_cast<float>(page.page_setup.margin_left_twips) / kTwipsPerDip,
+                                      static_cast<float>(page.page_setup.margin_right_twips) / kTwipsPerDip,
+                                      zoom_);
+        }
+        const size_t words = count_words(editor_->doc.plain_text());
+        shell_.set_status_info(current_page + 1, layout_.pages.size(), words, zoom_);
         const bool painted = canvas_.render(layout_, editor_->doc, *editor_, zoom_,
-                                            scroll_dips_, shell_.content_top_dips(),
-                                            shell_.content_height_dips());
+                                            scroll_dips_, scroll_x_dips_, shell_.content_top_dips(),
+                                            shell_.content_left_dips(), shell_.content_height_dips());
         if (painted) {
             paint_error_shown_ = false;
         } else if (!paint_error_shown_) {
@@ -319,6 +502,7 @@ void DesktopApplication::new_document() {
     measurement_error_shown_ = false;
     paint_error_shown_ = false;
     scroll_dips_ = 0.0f;
+    scroll_x_dips_ = 0.0f;
     sync_from_editor();
     update_title();
     InvalidateRect(hwnd_, nullptr, TRUE);
@@ -353,6 +537,7 @@ bool DesktopApplication::load_path(const std::wstring& path) {
     measurement_error_shown_ = false;
     paint_error_shown_ = false;
     scroll_dips_ = 0.0f;
+    scroll_x_dips_ = 0.0f;
     sync_from_editor();
     update_title();
     InvalidateRect(hwnd_, nullptr, TRUE);
@@ -424,6 +609,40 @@ void DesktopApplication::move_horizontal(int direction, bool extend_selection) {
 
 void DesktopApplication::move_vertical(int direction, bool extend_selection) {
     if (!editor_) return;
+    if (!ensure_layout()) return;
+
+    // Move between visual lines, not just paragraphs.  This is important for
+    // wrapped paragraphs and for documents with several pages.  The source
+    // column is retained as a portable approximation; Canvas remains the
+    // authority for exact pixel hit-testing.
+    std::vector<const LayoutLine*> lines;
+    for (const auto& page : layout_.pages)
+        for (const auto& line : page.lines) lines.push_back(&line);
+    size_t current = lines.size();
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const auto& line = *lines[i];
+        if (line.paragraph == caret_.paragraph && caret_.offset >= line.start &&
+            caret_.offset <= line.end) {
+            current = i;
+            break;
+        }
+    }
+    if (current < lines.size()) {
+        const int next = static_cast<int>(current) + direction;
+        if (next >= 0 && next < static_cast<int>(lines.size())) {
+            const auto& source = *lines[current];
+            const auto& target = *lines[static_cast<size_t>(next)];
+            const size_t column = caret_.offset > source.start ? caret_.offset - source.start : 0;
+            const size_t target_length = target.end > target.start ? target.end - target.start : 0;
+            set_caret(Anchor{target.paragraph, target.start + std::min(column, target_length)},
+                      extend_selection);
+            return;
+        }
+        return;
+    }
+
+    // Fallback for a caret in a part of the model not represented by layout
+    // (for example an unrendered object story).
     const auto paragraphs = editor_->doc.paragraphs();
     const size_t index = paragraph_index(editor_->doc, caret_.paragraph);
     if (index == paragraphs.size()) return;
@@ -444,13 +663,15 @@ void DesktopApplication::move_to_document_boundary(bool first) {
 void DesktopApplication::backspace() {
     if (!editor_) return;
     sync_editor_selection();
-    if (editor_->delete_backward()) after_edit(true);
+    const size_t before = editor_->mutation_serial();
+    if (editor_->delete_backward()) after_edit(editor_->mutation_serial() != before);
 }
 
 void DesktopApplication::forward_delete() {
     if (!editor_) return;
     sync_editor_selection();
-    if (editor_->delete_forward()) after_edit(true);
+    const size_t before = editor_->mutation_serial();
+    if (editor_->delete_forward()) after_edit(editor_->mutation_serial() != before);
 }
 
 void DesktopApplication::key_down(WPARAM key, LPARAM flags) {
@@ -472,7 +693,8 @@ void DesktopApplication::key_down(WPARAM key, LPARAM flags) {
             case 'X':
                 if (copy_selection_to_clipboard()) {
                     sync_editor_selection();
-                    if (editor_->delete_selection()) after_edit(true);
+                    const size_t before = editor_->mutation_serial();
+                    if (editor_->delete_selection()) after_edit(editor_->mutation_serial() != before);
                 }
                 return;
             case 'V': (void)paste_from_clipboard(); return;
@@ -492,6 +714,7 @@ void DesktopApplication::key_down(WPARAM key, LPARAM flags) {
             }
             case VK_HOME: move_to_document_boundary(true); return;
             case VK_END: move_to_document_boundary(false); return;
+            case VK_F1: shell_.toggle_collapsed(); return;
             case VK_ADD: case VK_OEM_PLUS:
                 zoom_ = std::min(400.0f, zoom_ + 0.1f); clamp_scroll();
                 InvalidateRect(hwnd_, nullptr, TRUE); return;
@@ -519,14 +742,18 @@ void DesktopApplication::key_down(WPARAM key, LPARAM flags) {
         }
         case VK_BACK: backspace(); return;
         case VK_DELETE: forward_delete(); return;
-        case VK_RETURN:
+        case VK_RETURN: {
             sync_editor_selection();
-            if (editor_->split_paragraph()) after_edit(true);
+            const size_t before = editor_->mutation_serial();
+            if (editor_->split_paragraph()) after_edit(editor_->mutation_serial() != before);
             return;
-        case VK_TAB:
+        }
+        case VK_TAB: {
             sync_editor_selection();
-            if (editor_->insert_tab()) after_edit(true);
+            const size_t before = editor_->mutation_serial();
+            if (editor_->insert_tab()) after_edit(editor_->mutation_serial() != before);
             return;
+        }
         case VK_PRIOR: vertical_scroll(SB_PAGEUP); return;
         case VK_NEXT: vertical_scroll(SB_PAGEDOWN); return;
         case VK_ESCAPE: set_caret(caret_, false); return;
@@ -554,7 +781,8 @@ void DesktopApplication::char_input(WCHAR key) {
     std::string utf8;
     if (!wide_to_utf8(wide, utf8)) return;
     sync_editor_selection();
-    if (editor_->insert_text(utf8)) after_edit(true);
+    const size_t before = editor_->mutation_serial();
+    if (editor_->insert_text(utf8)) after_edit(editor_->mutation_serial() != before);
 }
 
 void DesktopApplication::ime_input(const std::wstring& text) {
@@ -592,6 +820,7 @@ void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
             show_file_menu(point);
             return;
         case ShellHitKind::Command:
+            shell_.set_pressed(shell_hit.enabled ? shell_hit.command : SC_NONE);
             if (shell_hit.enabled && shell_hit.command != SC_NONE)
                 handle_shell_command(shell_hit.command, point);
             return;
@@ -600,15 +829,21 @@ void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
     }
     // Clicking an empty part of the custom chrome must not move the caret.
     const UINT dpi = GetDpiForWindow(hwnd_);
-    const float content_top_pixels = shell_.content_top_dips() *
-        (dpi == 0 ? 96.0f : static_cast<float>(dpi)) / 96.0f;
-    if (point.y < static_cast<LONG>(content_top_pixels)) return;
+    const float scale = (dpi == 0 ? 96.0f : static_cast<float>(dpi)) / 96.0f;
+    const float content_top_pixels = shell_.content_top_dips() * scale;
+    const float content_left_pixels = shell_.content_left_dips() * scale;
+    const float content_bottom_pixels =
+        (shell_.content_top_dips() + shell_.content_height_dips()) * scale;
+    if (point.y < static_cast<LONG>(content_top_pixels) ||
+        point.x < static_cast<LONG>(content_left_pixels) ||
+        point.y >= static_cast<LONG>(content_bottom_pixels)) return;
     if (!ensure_layout()) return;
     SetFocus(hwnd_);
     dragging_ = true;
     Anchor hit{};
-    if (canvas_.hit_test(layout_, editor_->doc, point, zoom_, scroll_dips_,
-                         shell_.content_top_dips(), shell_.content_height_dips(), hit)) {
+    if (canvas_.hit_test(layout_, editor_->doc, point, zoom_, scroll_dips_, scroll_x_dips_,
+                         shell_.content_top_dips(), shell_.content_left_dips(),
+                         shell_.content_height_dips(), hit)) {
         if (!extend_selection) anchor_ = hit;
         caret_ = hit;
         sync_editor_selection();
@@ -617,40 +852,72 @@ void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
 }
 
 void DesktopApplication::mouse_move(POINT point) {
+    shell_.set_hover(point);
     if (!dragging_ || !editor_ || !ensure_layout()) return;
     Anchor hit{};
-    if (canvas_.hit_test(layout_, editor_->doc, point, zoom_, scroll_dips_,
-                         shell_.content_top_dips(), shell_.content_height_dips(), hit)) {
+    if (canvas_.hit_test(layout_, editor_->doc, point, zoom_, scroll_dips_, scroll_x_dips_,
+                         shell_.content_top_dips(), shell_.content_left_dips(),
+                         shell_.content_height_dips(), hit)) {
         caret_ = hit;
         sync_editor_selection();
         InvalidateRect(hwnd_, nullptr, TRUE);
     }
 }
 
-void DesktopApplication::mouse_up() { dragging_ = false; }
+void DesktopApplication::mouse_up() {
+    dragging_ = false;
+    shell_.set_pressed(SC_NONE);
+}
 
 void DesktopApplication::clamp_scroll() {
     if (!editor_) return;
-    const float visible = shell_.content_height_dips() / (zoom_ > 0.01f ? zoom_ : 1.0f);
-    float total = 2.0f * kPageOuterMarginDips;
+    const float zoom = zoom_ > 0.01f ? zoom_ : 1.0f;
+    const float visible_y = shell_.content_height_dips() / zoom;
+    const float visible_x = shell_.content_width_dips() / zoom;
+    float total_y = 2.0f * kPageOuterMarginDips;
+    float max_page_width = 0.0f;
     for (size_t i = 0; i < layout_.pages.size(); ++i) {
-        total += page_height_dips(layout_);
-        if (i + 1 < layout_.pages.size()) total += kPageGapDips;
+        total_y += page_height_dips(layout_, layout_.pages[i]);
+        if (i + 1 < layout_.pages.size()) total_y += kPageGapDips;
+        max_page_width = std::max(max_page_width, page_width_dips(layout_, layout_.pages[i]));
     }
-    const float maximum = std::max(0.0f, total - visible);
-    scroll_dips_ = std::max(0.0f, std::min(scroll_dips_, maximum));
+    const float maximum_y = std::max(0.0f, total_y - visible_y);
+    const float total_x = max_page_width + 2.0f * kPageOuterMarginDips;
+    const float maximum_x = std::max(0.0f, total_x - visible_x);
+    scroll_dips_ = std::max(0.0f, std::min(scroll_dips_, maximum_y));
+    scroll_x_dips_ = std::max(0.0f, std::min(scroll_x_dips_, maximum_x));
+
     SCROLLINFO info{};
     info.cbSize = sizeof(info);
     info.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
     info.nMin = 0;
-    info.nMax = static_cast<int>(std::ceil(maximum));
-    info.nPage = static_cast<UINT>(std::max(1.0f, std::ceil(visible)));
+    info.nMax = static_cast<int>(std::ceil(maximum_y));
+    info.nPage = static_cast<UINT>(std::max(1.0f, std::ceil(visible_y)));
     info.nPos = static_cast<int>(std::lround(scroll_dips_));
     (void)SetScrollInfo(hwnd_, SB_VERT, &info, TRUE);
+
+    info = SCROLLINFO{};
+    info.cbSize = sizeof(info);
+    info.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    info.nMin = 0;
+    info.nMax = static_cast<int>(std::ceil(maximum_x));
+    info.nPage = static_cast<UINT>(std::max(1.0f, std::ceil(visible_x)));
+    info.nPos = static_cast<int>(std::lround(scroll_x_dips_));
+    (void)SetScrollInfo(hwnd_, SB_HORZ, &info, TRUE);
 }
 
 void DesktopApplication::wheel(int delta) {
+    if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+        horizontal_wheel(-delta);
+        return;
+    }
     scroll_dips_ -= (static_cast<float>(delta) / 120.0f) * kWheelStepDips;
+    clamp_scroll();
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void DesktopApplication::horizontal_wheel(int delta) {
+    scroll_x_dips_ += (static_cast<float>(delta) / 120.0f) * kWheelStepDips;
     clamp_scroll();
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
@@ -666,6 +933,23 @@ void DesktopApplication::vertical_scroll(WPARAM command, int position) {
         case SB_BOTTOM: scroll_dips_ = 1000000.0f; break;
         case SB_THUMBPOSITION:
         case SB_THUMBTRACK: scroll_dips_ = static_cast<float>(position); break;
+        default: break;
+    }
+    clamp_scroll();
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void DesktopApplication::horizontal_scroll(WPARAM command, int position) {
+    const float page = shell_.content_width_dips() / (zoom_ > 0.01f ? zoom_ : 1.0f);
+    switch (command) {
+        case SB_LINELEFT: scroll_x_dips_ -= kWheelStepDips; break;
+        case SB_LINERIGHT: scroll_x_dips_ += kWheelStepDips; break;
+        case SB_PAGELEFT: scroll_x_dips_ -= page; break;
+        case SB_PAGERIGHT: scroll_x_dips_ += page; break;
+        case SB_LEFT: scroll_x_dips_ = 0.0f; break;
+        case SB_RIGHT: scroll_x_dips_ = 1000000.0f; break;
+        case SB_THUMBPOSITION:
+        case SB_THUMBTRACK: scroll_x_dips_ = static_cast<float>(position); break;
         default: break;
     }
     clamp_scroll();
@@ -772,6 +1056,19 @@ void DesktopApplication::show_paragraph_menu(int command_id) {
     if (chosen) command(static_cast<int>(chosen));
 }
 
+void DesktopApplication::show_symbol_menu() {
+    POINT screen{};
+    (void)GetCursorPos(&screen);
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    for (size_t i = 0; i < std::size(kSymbolLabels); ++i)
+        AppendMenuW(menu, MF_STRING, kSymbolMenuBase + static_cast<UINT_PTR>(i), kSymbolLabels[i]);
+    const UINT chosen = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
+                                       screen.x, screen.y, 0, hwnd_, nullptr);
+    DestroyMenu(menu);
+    if (chosen) command(static_cast<int>(chosen));
+}
+
 void DesktopApplication::show_command_palette(POINT point) {
     POINT screen = point;
     (void)ClientToScreen(hwnd_, &screen);
@@ -839,8 +1136,9 @@ bool DesktopApplication::paste_from_clipboard() {
     CloseClipboard();
     if (text.empty()) return false;
     sync_editor_selection();
+    const size_t before = editor_->mutation_serial();
     if (!editor_->insert_text(text)) return false;
-    after_edit(true);
+    after_edit(editor_->mutation_serial() != before);
     return true;
 }
 
@@ -882,52 +1180,56 @@ void DesktopApplication::apply_style(int command_id) {
 }
 
 void DesktopApplication::change_page_setup(int command_id, int value) {
-    if (!editor_) return;
-    (void)editor_->update_document([command_id, value](Document& document) {
-        for (auto& section : document.sections) {
-            PageSetup& page = section.page;
-            if (command_id == SC_MARGINS) {
-                const uint32_t vertical[] = {1440, 720, 1440, 1440};
-                const uint32_t horizontal[] = {1440, 720, 1080, 2880};
-                const int index = std::max(0, std::min(value, 3));
-                page.margin_top_twips = vertical[index];
-                page.margin_bottom_twips = vertical[index];
-                page.margin_left_twips = horizontal[index];
-                page.margin_right_twips = horizontal[index];
-            } else if (command_id == SC_ORIENTATION) {
-                const bool landscape = value != 0;
-                if ((page.orientation == "landscape") != landscape)
-                    std::swap(page.width_twips, page.height_twips);
-                page.orientation = landscape ? "landscape" : "portrait";
-            } else if (command_id == SC_PAGE_SIZE) {
-                uint32_t width = 11906, height = 16838; // A4
-                if (value == 1) { width = 12240; height = 15840; }       // Letter
-                else if (value == 2) { width = 12240; height = 21360; } // Legal
-                else if (value == 3) { width = 16838; height = 23811; } // A3
-                if (page.orientation == "landscape") std::swap(width, height);
-                page.width_twips = width;
-                page.height_twips = height;
-            } else if (command_id == SC_COLUMNS) {
-                page.columns = static_cast<uint32_t>(std::max(1, std::min(value + 1, 3)));
-            }
+    if (!editor_ || editor_->doc.sections.empty()) return;
+    const size_t section_index = section_index_for_paragraph(editor_->doc, caret_.paragraph);
+    if (section_index >= editor_->doc.sections.size()) return;
+    const PageSetup before_page = editor_->doc.sections[section_index].page;
+    auto mutate_page = [command_id, value, section_index](Document& document) {
+        if (section_index >= document.sections.size()) return;
+        PageSetup& page = document.sections[section_index].page;
+        if (command_id == SC_MARGINS) {
+            const uint32_t vertical[] = {1440, 720, 1440, 1440};
+            const uint32_t horizontal[] = {1440, 720, 1080, 2880};
+            const int index = std::max(0, std::min(value, 3));
+            page.margin_top_twips = vertical[index];
+            page.margin_bottom_twips = vertical[index];
+            page.margin_left_twips = horizontal[index];
+            page.margin_right_twips = horizontal[index];
+        } else if (command_id == SC_ORIENTATION) {
+            const bool landscape = value != 0;
+            if ((page.orientation == "landscape") != landscape)
+                std::swap(page.width_twips, page.height_twips);
+            page.orientation = landscape ? "landscape" : "portrait";
+        } else if (command_id == SC_PAGE_SIZE) {
+            uint32_t width = 11906, height = 16838; // A4
+            if (value == 1) { width = 12240; height = 15840; }       // Letter
+            else if (value == 2) { width = 12240; height = 21360; } // Legal
+            else if (value == 3) { width = 16838; height = 23811; } // A3
+            if (page.orientation == "landscape") std::swap(width, height);
+            page.width_twips = width;
+            page.height_twips = height;
+        } else if (command_id == SC_COLUMNS) {
+            page.columns = static_cast<uint32_t>(std::max(1, std::min(value + 1, 3)));
         }
-    }, "Page setup");
-    after_edit(true);
+    };
+    Document probe = editor_->doc;
+    mutate_page(probe);
+    if (page_setup_equal(before_page, probe.sections[section_index].page)) {
+        after_edit(false);
+        return;
+    }
+    const size_t before = editor_->mutation_serial();
+    (void)editor_->update_document(mutate_page, "Page setup");
+    after_edit(editor_->mutation_serial() != before);
 }
 
 void DesktopApplication::show_word_count() {
     if (!editor_) return;
-    std::wstring text;
-    if (!utf8_to_wide(editor_->doc.plain_text(), text)) return;
-    size_t words = 0;
-    bool in_word = false;
-    for (const wchar_t ch : text) {
-        const bool space = std::iswspace(ch) != 0;
-        if (!space && !in_word) ++words;
-        in_word = !space;
-    }
-    const std::wstring message = L"Слов: " + std::to_wstring(words) +
-                                 L"\nСимволов: " + std::to_wstring(text.size());
+    const std::string text = editor_->doc.plain_text();
+    std::wstring wide;
+    if (!utf8_to_wide(text, wide)) return;
+    const std::wstring message = L"Слов: " + std::to_wstring(count_words(text)) +
+                                 L"\nСимволов: " + std::to_wstring(Editor::utf8_len(text));
     MessageBoxW(hwnd_, message.c_str(), L"Статистика", MB_OK | MB_ICONINFORMATION);
 }
 
@@ -945,7 +1247,8 @@ void DesktopApplication::handle_shell_command(int command_id, POINT point) {
         case SC_CUT:
             if (copy_selection_to_clipboard()) {
                 sync_editor_selection();
-                if (editor_->delete_selection()) after_edit(true);
+                const size_t before = editor_->mutation_serial();
+                if (editor_->delete_selection()) after_edit(editor_->mutation_serial() != before);
             }
             return;
         case SC_COPY: (void)copy_selection_to_clipboard(); return;
@@ -1006,15 +1309,12 @@ void DesktopApplication::handle_shell_command(int command_id, POINT point) {
             std::string text;
             if (wide_to_utf8(buffer, text)) {
                 sync_editor_selection();
-                if (editor_->insert_text(text)) after_edit(true);
+                const size_t before = editor_->mutation_serial();
+                if (editor_->insert_text(text)) after_edit(editor_->mutation_serial() != before);
             }
             return;
         }
-        case SC_INSERT_SYMBOL: {
-            sync_editor_selection();
-            if (editor_->insert_text("\xC2\xA9")) after_edit(true);
-            return;
-        }
+        case SC_INSERT_SYMBOL: show_symbol_menu(); return;
         case SC_MARGINS:
         case SC_ORIENTATION:
         case SC_PAGE_SIZE:
@@ -1024,9 +1324,10 @@ void DesktopApplication::handle_shell_command(int command_id, POINT point) {
         case SC_REJECT_REVISION: {
             sync_editor_selection();
             const Paragraph* paragraph = editor_->doc.paragraph(caret_.paragraph);
+            const size_t before = editor_->mutation_serial();
             if (paragraph && paragraph->revision &&
                 editor_->resolve_revision(caret_.paragraph, command_id == SC_ACCEPT_REVISION))
-                after_edit(true);
+                after_edit(editor_->mutation_serial() != before);
             return;
         }
         case SC_ZOOM_IN:
@@ -1074,6 +1375,11 @@ void DesktopApplication::handle_shell_command(int command_id, POINT point) {
         case SC_TAB_REVIEW: shell_.set_active_tab(ShellTab::Review); return;
         case SC_TAB_VIEW: shell_.set_active_tab(ShellTab::View); return;
         case SC_TOGGLE_RIBBON: shell_.toggle_collapsed(); return;
+        case SC_TOGGLE_RULER:
+            shell_.toggle_ruler();
+            clamp_scroll();
+            InvalidateRect(hwnd_, nullptr, TRUE);
+            return;
         case SC_WINDOW_MINIMIZE:
             (void)SendMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0);
             return;
@@ -1147,6 +1453,17 @@ void DesktopApplication::command(int id) {
             (void)editor_->set_para_props([value](ParaProps& p) { p.space_after_pt = value; });
             after_edit(editor_->mutation_serial() != before);
         }
+        return;
+    }
+    if (id >= kSymbolMenuBase &&
+        id < kSymbolMenuBase + static_cast<int>(std::size(kSymbolLabels))) {
+        if (!editor_) return;
+        const std::wstring symbol(kSymbolLabels[id - kSymbolMenuBase]);
+        std::string utf8;
+        if (!wide_to_utf8(symbol, utf8)) return;
+        sync_editor_selection();
+        const size_t before = editor_->mutation_serial();
+        if (editor_->insert_text(utf8)) after_edit(editor_->mutation_serial() != before);
         return;
     }
     switch (id) {

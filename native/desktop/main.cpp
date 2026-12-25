@@ -87,8 +87,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
             return 0;
         }
         case WM_MOUSEMOVE:
-            if ((wparam & MK_LBUTTON) != 0)
-                app->mouse_move(POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+            app->mouse_move(POINT{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
             return 0;
         case WM_LBUTTONUP:
             app->mouse_up();
@@ -96,6 +95,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
             return 0;
         case WM_MOUSEWHEEL:
             app->wheel(GET_WHEEL_DELTA_WPARAM(wparam));
+            return 0;
+        case WM_MOUSEHWHEEL:
+            app->horizontal_wheel(GET_WHEEL_DELTA_WPARAM(wparam));
+            return 0;
+        case WM_HSCROLL:
+            app->horizontal_scroll(LOWORD(wparam), static_cast<short>(HIWORD(wparam)));
             return 0;
         case WM_VSCROLL:
             app->vertical_scroll(LOWORD(wparam), static_cast<short>(HIWORD(wparam)));
@@ -152,7 +157,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show_command) {
     window_class.lpszClassName = class_name;
     if (!RegisterClassExW(&window_class)) return 1;
 
-    HWND hwnd = CreateWindowExW(0, class_name, L"AuraWord", WS_OVERLAPPEDWINDOW | WS_VSCROLL,
+    HWND hwnd = CreateWindowExW(0, class_name, L"AuraWord",
+                                WS_OVERLAPPEDWINDOW | WS_VSCROLL | WS_HSCROLL,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 1920, 1080,
                                 nullptr, nullptr, instance, nullptr);
     if (!hwnd) return 1;

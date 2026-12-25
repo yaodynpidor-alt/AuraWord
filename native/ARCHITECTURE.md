@@ -14,14 +14,15 @@ approval does not imply Word parity or completion of the feature catalog.
 ## 1. Product shape
 
 The approved target is a native Windows desktop application with a portable
-core and a Windows-only shell. The current P0 slice is a native seven-tab
-Ribbon shell over the portable model; Backstage and the remaining Word feature
-catalog are still future work.
+core and a Windows-only shell. The current correction slice uses an adaptive
+native Ribbon shell over the portable model; Backstage and the remaining Word
+feature catalog are still future work. See `CORRECTIONS_2026-12-25.md` for the
+current evidence and limitations.
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
 │ native/desktop — Windows shell (P0 source, cross-compiled)   │
-│  Win32 window · seven-tab Ribbon · native file dialogs       │
+│  Win32 window · adaptive Ribbon · native file dialogs        │
 │  GDI chrome · Direct2D paint · DirectWrite measurement       │
 │  keyboard/mouse · clipboard · DPI-aware coordinates          │
 │  committed IME input                                        │
@@ -158,7 +159,7 @@ and context menus must all dispatch through it without UI-direct mutation.
 
 Implemented P0 source scope:
 
-- Custom overlapped frame, native title bar/window controls, seven-tab GDI
+- Custom overlapped frame, native title bar/window controls, adaptive GDI
   Ribbon shell, window message loop, dirty-document close confirmation, and
   title-bar document name.
 - Native `comdlg32` Open/Save As dialogs and DOCX read/write through the core.
@@ -173,11 +174,12 @@ Implemented P0 source scope:
 - PerMonitorV2 awareness, `WM_DPICHANGED` window/layout invalidation, and an
   explicit pixel → DIP → twips coordinate boundary.
 
-Not implemented by P0: Backstage, rulers/status bar, mixed-run visual layout,
-object rendering, full IME composition UI, printing/PDF, multi-document
-windows, and complete touch/input semantics. Unsupported Ribbon commands are
-disabled rather than fake no-ops. The shell is cross-compiled but has not been
-runtime-smoke-tested.
+Not implemented by P0: Backstage, native object rendering, full IME composition
+UI, printing/PDF, multi-document windows, and complete touch/input semantics.
+Run-aware mixed formatting, rulers/status information, and horizontal/vertical
+scrolling are present in this correction slice. Unsupported catalog commands
+are not exposed as working commands. The shell is cross-compiled but has not
+been runtime-smoke-tested.
 
 ## 8. Storage and future services
 
@@ -195,7 +197,9 @@ module remain later work. No claim is made that those services exist.
 
 ## Current verification boundary
 
-- Portable g++ tests: **148 checks, 0 failures**; CLI builds and smoke tests pass.
+- Portable g++ tests: **192 checks, 0 failures**; CLI builds and smoke tests pass.
+- ASan/UBSan portable tests: **192 checks, 0 failures**; portable CTest: **1/1 passed**.
+- Current correction details and remaining layout edge cases: `CORRECTIONS_2026-12-25.md`.
 - Portable CMake configure/build/CTest: **passed**.
 - Windows CMake cross-compile/link with temporary Zig 0.17.1 for
   `x86_64-windows-gnu`: **passed**; PE imports include `DWrite.dll` and `d2d1.dll`;
