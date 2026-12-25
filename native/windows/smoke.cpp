@@ -171,7 +171,10 @@ void LogWindowState(std::ofstream& output, HWND hwnd, const char* label) {
     RECT client{};
     GetWindowRect(hwnd, &window);
     GetClientRect(hwnd, &client);
+    wchar_t title[512]{};
+    GetWindowTextW(hwnd, title, static_cast<int>(std::size(title)));
     output << "INFO " << label
+           << " title=" << Narrow(title)
            << " foreground=" << (GetForegroundWindow() == hwnd)
            << " zoomed=" << (IsZoomed(hwnd) != 0)
            << " iconic=" << (IsIconic(hwnd) != 0)

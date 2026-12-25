@@ -809,6 +809,13 @@ bool DesktopApplication::title_bar_hit(POINT point) {
 void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
     if (!editor_) return;
     const ShellHit shell_hit = shell_.hit_test(point);
+    // Temporary runtime diagnostic for the Windows smoke harness. Remove this
+    // instrumentation after the title-bar hit-test defect is corrected.
+    const std::wstring debug_title = L"AuraWord debug hit=" +
+        std::to_wstring(static_cast<int>(shell_hit.kind)) + L" command=" +
+        std::to_wstring(shell_hit.command) + L" point=" + std::to_wstring(point.x) +
+        L"," + std::to_wstring(point.y);
+    SetWindowTextW(hwnd_, debug_title.c_str());
     switch (shell_hit.kind) {
         case ShellHitKind::Minimize:
             (void)SendMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0);
