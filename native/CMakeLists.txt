@@ -26,6 +26,13 @@ target_link_libraries(auraword_cli PRIVATE auraword_core)
 
 add_executable(auraword_core_tests tests/test_main.cpp)
 target_link_libraries(auraword_core_tests PRIVATE auraword_core)
+
+# Portable fixture generator used only by the Windows GUI verification job.
+# It keeps complex OOXML fixtures reproducible without hand-written ZIP/XML in
+# the workflow or any runtime dependency in AuraWord.exe.
+add_executable(auraword_runtime_fixture tests/runtime_fixture.cpp)
+target_link_libraries(auraword_runtime_fixture PRIVATE auraword_core)
+
 enable_testing()
 add_test(NAME auraword_core_tests COMMAND auraword_core_tests)
 
@@ -43,6 +50,7 @@ if(WIN32)
         dwrite
         comdlg32
         comctl32
+        shell32
         gdi32
         user32
         ole32

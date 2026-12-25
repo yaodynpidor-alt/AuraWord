@@ -404,14 +404,24 @@ void write_table(std::string& o, WriterState& st, const Block& block) {
         o += "</w:tr>";
     }
     o += "</w:tbl>";
-    // A table must be followed by a paragraph in OOXML bodies.
-    o += "<w:p/>";
 }
 
 void write_blocks(std::string& o, WriterState& st, const std::vector<Block>& blocks) {
-    for (const auto& b : blocks) {
-        if (!b.is_table) write_paragraph(o, st, b.paragraph);
-        else write_table(o, st, b);
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        const Block& b = blocks[i];
+        if (!b.is_table) {
+            write_paragraph(o, st, b.paragraph);
+            continue;
+        }
+        write_table(o, st, b);
+        // Word expects a paragraph after a closing table and between adjacent
+        // tables. Add that compatibility paragraph only when no explicit
+        // paragraph follows; otherwise every round-trip would invent another
+        // empty paragraph. An existing paragraph is preserved as-is.
+        if (i + 1 == blocks.size() || blocks[i + 1].is_table) {
+            Paragraph empty(st.fresh_para_id());
+            write_paragraph(o, st, empty);
+        }
     }
 }
 

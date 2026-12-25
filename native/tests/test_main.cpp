@@ -664,6 +664,15 @@ void test_ooxml_table() {
         check_eq(d2.body[0].rows[0][0].text(), "Cell A", "cell A");
         check_eq(d2.body[0].rows[0][1].text(), "Cell B", "cell B");
     }
+    check(d2.body.size() == 2 && !d2.body[1].is_table &&
+              d2.body[1].paragraph.inlines.empty(),
+          "closing table has one compatibility paragraph");
+    std::vector<uint8_t> bytes2;
+    check(ooxml::write_docx(d2, bytes2, err), "re-write table");
+    Document d3;
+    check(ooxml::read_docx(bytes2, d3, err), "re-read table");
+    check(!d3.body.empty() && d3.body.size() == d2.body.size() && d3.body[0].is_table,
+          "table roundtrip does not accumulate compatibility paragraphs");
 }
 
 void test_ooxml_comments_footnotes() {

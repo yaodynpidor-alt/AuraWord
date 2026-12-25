@@ -6,6 +6,7 @@
 #include <windowsx.h>
 #include <objbase.h>
 #include <imm.h>
+#include <shellapi.h>
 
 #include <vector>
 
@@ -161,6 +162,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show_command) {
     if (!app.initialize()) {
         DestroyWindow(hwnd);
         return 1;
+    }
+    int argument_count = 0;
+    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argument_count);
+    if (arguments) {
+        if (argument_count > 1 && !app.load_path(arguments[1])) {
+            LocalFree(arguments);
+            DestroyWindow(hwnd);
+            return 1;
+        }
+        LocalFree(arguments);
     }
     ShowWindow(hwnd, show_command);
     UpdateWindow(hwnd);

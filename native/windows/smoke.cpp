@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -302,6 +303,7 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring executable = argv[1];
     const std::wstring reportDirectory = argv[2];
     const std::wstring screenshotDirectory = argv[3];
+    const std::wstring documentPath = argc >= 5 ? argv[4] : L"";
     CreateDirectoryW(reportDirectory.c_str(), nullptr);
     CreateDirectoryW(screenshotDirectory.c_str(), nullptr);
 
@@ -310,8 +312,20 @@ int wmain(int argc, wchar_t** argv) {
     if (!reporter.output) return 2;
     reporter.output << "AuraWord Windows GUI smoke\n";
     reporter.output << "Launch method: CreateProcessW on the native EXE; not a physical double-click.\n";
+    if (const char* commit = std::getenv("AURAWORD_SOURCE_COMMIT"))
+        reporter.output << "Source commit: " << commit << "\n";
+    if (const char* run_id = std::getenv("GITHUB_RUN_ID"))
+        reporter.output << "Workflow run ID: " << run_id << "\n";
+    if (const char* exe_hash = std::getenv("AURAWORD_EXE_SHA256"))
+        reporter.output << "EXE SHA256: " << exe_hash << "\n";
+    if (!documentPath.empty()) {
+        reporter.output << "DOCX fixture: generated native runtime fixture\n";
+        if (const char* fixture_hash = std::getenv("AURAWORD_FIXTURE_SHA256"))
+            reporter.output << "Fixture SHA256: " << fixture_hash << "\n";
+    }
 
     std::wstring command = L"\"" + executable + L"\"";
+    if (!documentPath.empty()) command += L" \"" + documentPath + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -352,6 +366,38 @@ int wmain(int argc, wchar_t** argv) {
     LogWindowState(reporter.output, hwnd, "initial");
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"01-home.bmp")),
                    "capture Home window");
+
+    if (!documentPath.empty()) {
+        const std::wstring imported = CopyAll(hwnd);
+        reporter.output << "INFO imported characters: " << imported.size() << "\n";
+        reporter.Check(imported.find(L"Plain ") != std::wstring::npos &&
+                       imported.find(L"Reference link") != std::wstring::npos,
+                       "DOCX mixed-run and hyperlink import");
+        reporter.Check(imported.find(L"Table A1") != std::wstring::npos &&
+                       imported.find(L"Table B2") != std::wstring::npos,
+                       "DOCX table import");
+        reporter.Check(imported.find(L"Section two start") != std::wstring::npos &&
+                       imported.find(L"Pagination line 40") != std::wstring::npos &&
+                       imported.find(L"Final section marker") != std::wstring::npos,
+                       "DOCX sections and multipage content import");
+        PressKey(hwnd, VK_HOME, true);
+        SendMessageW(hwnd, WM_VSCROLL, SB_TOP, 0);
+        SendMessageW(hwnd, WM_HSCROLL, SB_LEFT, 0);
+        Sleep(250);
+        reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"17-docx-import.bmp")),
+                       "capture DOCX mixed runs, table, and references");
+        SendMessageW(hwnd, WM_VSCROLL, SB_BOTTOM, 0);
+        Sleep(250);
+        reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"18-docx-multipage.bmp")),
+                       "capture DOCX final page");
+        reporter.output << "RESULT " << (reporter.failures == 0 ? "PASS" : "FAIL") << " failures="
+                        << reporter.failures << "\n";
+        reporter.output.close();
+        TerminateProcess(process.hProcess, 0);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        return reporter.failures == 0 ? 0 : 1;
+    }
 
     const TabInfo tabs[] = {
         {L"Home", "02-home.png", 72}, {L"Insert", "03-insert.png", 72},

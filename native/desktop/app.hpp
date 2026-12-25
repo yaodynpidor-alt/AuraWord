@@ -56,12 +56,14 @@ public:
     void close_requested();
     void size_changed();
     bool title_bar_hit(POINT point);
+    // Optional command-line DOCX opening is also used by the Windows runtime
+    // smoke harness; ordinary double-click launch still starts a blank document.
+    bool load_path(const std::wstring& path);
 
 private:
     void new_document();
     void open_document();
     bool save_document(bool save_as);
-    bool load_path(const std::wstring& path);
     bool save_path(const std::wstring& path);
     bool confirm_discard();
 
