@@ -1,3 +1,8 @@
+> **Historical Rust migration plan.** The original phases and requirements remain
+> preserved below. The approved C++20 native transition is documented in
+> [`native/MIGRATION_PLAN.md`](native/MIGRATION_PLAN.md) and
+> [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md).
+
 # AuraWord Migration Plan (Rust Desktop)
 
 Companion: `AURAWORD_REPAIR_PLAN.md` (audit + preservation rules),

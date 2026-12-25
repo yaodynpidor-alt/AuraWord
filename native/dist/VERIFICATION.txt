@@ -1,0 +1,10 @@
+Verification boundary (2026-12-25)
+
+- Portable g++ tests: 148 checks, 0 failures.
+- ASan/UBSan portable tests: 148 checks, 0 failures.
+- Portable CMake/CTest: 1/1 passed.
+- Windows x86_64 cross-build/link: passed.
+- PE architecture: x86-64; subsystem: Windows GUI (0x0002).
+- PE imports are Windows system libraries only.
+- Windows runtime launch and Word interoperability: NOT RUN in this Linux
+  build sandbox. Cross-compilation is not a runtime or Word parity claim.

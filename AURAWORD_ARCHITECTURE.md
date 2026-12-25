@@ -1,3 +1,8 @@
+> **Historical Rust reference.** The detailed Rust architecture remains preserved
+> below. The approved C++20 native transition is documented in
+> [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md) and
+> [`native/MIGRATION_PLAN.md`](native/MIGRATION_PLAN.md).
+
 # AuraWord Architecture
 
 Date: 2026-12-25
