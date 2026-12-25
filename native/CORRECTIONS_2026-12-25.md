@@ -27,20 +27,30 @@ baseline documentation. It does not claim Microsoft Word parity.
   wheel, and caret auto-scrolling are wired to the same DIP coordinate system.
 - Mouse bounds exclude the chrome/rulers/status area, and backward drag
   selections keep the actual caret for auto-scrolling.
+- Stage 1 keyboard navigation: Home/End now use visual-line boundaries for
+  wrapped paragraphs, including the existing Shift-selection path. Ctrl+Home
+  and Ctrl+End remain document-boundary commands. The portable layout helper
+  covers wrapped lines, explicit breaks, and empty trailing lines.
 
 ## Verification performed
 
-- `make clean && make test && make cli`: **192 checks, 0 failures**; CLI built.
-- ASan/UBSan portable test build: **192 checks, 0 failures**.
+- `make test`: **205 checks, 0 failures** after the Stage 1 edit.
+- `make cli` and valid CLI `new`/`roundtrip`/`text`/`layout` smoke: passed;
+  the DOCX output re-opened successfully. (`--help` is not a supported CLI
+  command and is not counted as a smoke pass.)
+- ASan/UBSan portable test build: **205 checks, 0 failures**.
 - Portable CMake configure/build and CTest: **1/1 passed**.
 - Windows x86_64 CMake cross-build of `auraword_desktop`: **passed**.
 - Resulting PE inspection: `pei-x86-64`, subsystem **Windows GUI (0x0002)**;
   imports include `d2d1.dll`, `DWrite.dll`, `comdlg32.dll`, `GDI32.dll`,
-  `USER32.dll`, `ole32.dll`, and `IMM32.dll`.
-- Temporary 3,000-case randomized layout fuzz smoke under ASan/UBSan: no
-  additional vertical overflow beyond a single line whose own height exceeds
-  the page content height.
-- `git diff --check`: passed before commit.
+  `USER32.dll`, `ole32.dll`, and `IMM32.dll`. Current cross-built artifact:
+  `/tmp/auraword-cmake-win/auraword_desktop.exe`, SHA-256
+  `2c5fbb885ac7364c4622bd9239ccc67f4ac8eb110cecd49af7f86638ba308f90`.
+- Diagnostic layout fuzz runs remain non-clean evidence: earlier runs reported
+  overflow lines (799 initially, 183 after a fix, and 3 in a 20-case debug
+  sample). The historical clean 3,000-case claim is withdrawn; no final clean
+  3,000-case run is claimed here.
+- `git diff --check`: passed after the Stage 1 edit.
 
 ## Verification boundaries and remaining defects
 

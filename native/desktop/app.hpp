@@ -91,6 +91,7 @@ private:
     void move_horizontal(int direction, bool extend_selection);
     void move_vertical(int direction, bool extend_selection);
     void move_to_document_boundary(bool first);
+    void move_to_visual_line_boundary(bool first, bool extend_selection);
     void backspace();
     void forward_delete();
     void clamp_scroll();

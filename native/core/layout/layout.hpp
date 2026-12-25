@@ -11,6 +11,7 @@
 #include "editor/editor.hpp" // utf8 helpers
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,6 +89,49 @@ struct LayoutResult {
     PageSetup page_setup;
     size_t total_lines = 0;
 };
+
+// Resolve the visual line used by keyboard navigation for a source caret.
+// A caret strictly inside a line belongs to that line.  At a wrap boundary the
+// following line wins, matching the canvas' caret affinity; an explicit-break
+// gap remains attached to the preceding line.  Empty lines are valid targets.
+// The returned anchor uses the same code-point offsets as Editor::Anchor.
+inline bool visual_line_boundary(const LayoutResult& layout, const Anchor& caret,
+                                 bool first, Anchor& out) {
+    const LayoutLine* start_match = nullptr;
+    const LayoutLine* end_match = nullptr;
+    const LayoutLine* nearest = nullptr;
+    size_t nearest_distance = std::numeric_limits<size_t>::max();
+
+    for (const auto& page : layout.pages) {
+        for (const auto& line : page.lines) {
+            if (line.paragraph != caret.paragraph) continue;
+
+            const size_t distance = caret.offset < line.start ? line.start - caret.offset
+                : (caret.offset > line.end ? caret.offset - line.end : 0);
+            if (distance < nearest_distance) {
+                nearest_distance = distance;
+                nearest = &line;
+            }
+
+            if (caret.offset >= line.start && caret.offset < line.end) {
+                out = Anchor{line.paragraph, first ? line.start : line.end};
+                return true;
+            }
+            if (caret.offset == line.start && !start_match) start_match = &line;
+            if (caret.offset == line.end &&
+                (!end_match || line.start >= end_match->start))
+                end_match = &line;
+        }
+    }
+
+    // Prefer an explicit start (including an empty line), then an explicit
+    // end.  The nearest-line fallback handles a caret in a break gap or in a
+    // model story which has no exact layout range.
+    const LayoutLine* line = start_match ? start_match : (end_match ? end_match : nearest);
+    if (!line) return false;
+    out = Anchor{line->paragraph, first ? line->start : line->end};
+    return true;
+}
 
 namespace detail {
 

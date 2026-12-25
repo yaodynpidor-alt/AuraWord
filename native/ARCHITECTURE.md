@@ -111,6 +111,8 @@ revision Accept/Reject as complete commands.
 - `LayoutLine` retains source paragraph start/end offsets independently of
   visible text, so tabs, breaks, and objects do not silently shift later caret
   offsets.
+- `visual_line_boundary` resolves Home/End anchors against visual lines,
+  including wrapped lines, explicit-break gaps, and empty trailing lines.
 - `LayoutResult` is shared by canvas and future print/PDF renderers. No
   pixel-exact or Word-parity claim is made.
 
@@ -168,7 +170,8 @@ Implemented P0 source scope:
 - Direct2D canvas painting of portable layout lines, selection rectangles, and
   a collapsed caret; DirectWrite measurement and UTF-8/UTF-16 conversion.
 - Printable keyboard input, Enter, real Tab/Break insertion, Backspace/Delete,
-  arrows, Home/End, Ctrl shortcuts, undo/redo, registered formatting commands,
+  arrows, visual-line Home/End with Shift selection, Ctrl shortcuts, undo/redo,
+  registered formatting commands,
   mouse hit-testing/drag selection state, wheel scrolling, scrollbar, and
   committed IME result strings.
 - PerMonitorV2 awareness, `WM_DPICHANGED` window/layout invalidation, and an
@@ -197,8 +200,8 @@ module remain later work. No claim is made that those services exist.
 
 ## Current verification boundary
 
-- Portable g++ tests: **192 checks, 0 failures**; CLI builds and smoke tests pass.
-- ASan/UBSan portable tests: **192 checks, 0 failures**; portable CTest: **1/1 passed**.
+- Portable g++ tests: **205 checks, 0 failures**; CLI builds and valid DOCX smoke tests pass.
+- ASan/UBSan portable tests: **205 checks, 0 failures**; portable CTest: **1/1 passed**.
 - Current correction details and remaining layout edge cases: `CORRECTIONS_2026-12-25.md`.
 - Portable CMake configure/build/CTest: **passed**.
 - Windows CMake cross-compile/link with temporary Zig 0.17.1 for

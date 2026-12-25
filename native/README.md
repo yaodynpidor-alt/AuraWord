@@ -12,7 +12,7 @@ make test
 make cli
 ```
 
-Current result: **192 checks, 0 failures**. The CLI builds as `build/auraword`.
+Current result: **205 checks, 0 failures**. The CLI builds as `build/auraword`.
 The Makefile tracks core headers so header edits trigger a rebuild. See
 [`CORRECTIONS_2026-12-25.md`](CORRECTIONS_2026-12-25.md) for the current
 correction scope, verification evidence, and remaining limitations.
@@ -41,9 +41,9 @@ The P0 source scope is intentionally small:
 
 - real DOCX import/export through the portable core;
 - text input, Enter, real tab/line-break inlines, Backspace/Delete (including
-  adjacent top-level paragraph merge), arrows, undo/redo, and registered
-  formatting/alignment commands, including safe top-level multi-paragraph
-  selection deletion;
+  adjacent top-level paragraph merge), arrows, visual-line Home/End navigation
+  (with Shift selection), undo/redo, and registered formatting/alignment
+  commands, including safe top-level multi-paragraph selection deletion;
 - DirectWrite `NATURAL` metrics converted explicitly as **15 twips per DIP**
   through the shared `core/layout/units.hpp` boundary;
   Direct2D uses DIP coordinates and the current window DPI;
@@ -78,10 +78,10 @@ The desktop target links `d2d1`, `dwrite`, `comdlg32`, `comctl32`, `gdi32`,
 
 | Evidence | Status |
 |---|---|
-| Portable g++ tests | **192 checks, 0 failures** |
+| Portable g++ tests | **205 checks, 0 failures** |
 | Portable CMake configure/build/CTest | **Passed (1/1)** |
-| ASan/UBSan portable tests | **192 checks, 0 failures** |
-| Randomized layout fuzz smoke | **3,000 cases; no additional overflow beyond an individually oversized line** |
+| ASan/UBSan portable tests | **205 checks, 0 failures** |
+| Randomized layout fuzz diagnostics | Overflow observations remain; **no clean final 3,000-case result is claimed** |
 | Windows cross-compile/link | **Passed with temporary Zig 0.17.1, target `x86_64-windows-gnu`, through CMake 4.5.1** |
 | Windows executable imports | System `DWrite.dll`, `d2d1.dll`, `GDI32.dll`, `comdlg32.dll`, `ole32.dll`, `IMM32.dll` confirmed by PE import inspection |
 | Windows PE subsystem | **Windows GUI (`0x0002`)** confirmed after explicit Zig linker subsystem flag |
@@ -91,10 +91,12 @@ The desktop target links `d2d1`, `dwrite`, `comdlg32`, `comctl32`, `gdi32`,
 | DOCX opened/saved by a real Word-created fixture in the shell | **Not run** |
 | Word pagination/parity | **NOT_VERIFIED_IN_WORD** |
 
-The cross-compiled executable was produced during verification. It is not a
-claim that the application launches or that Word accepts its output. A Windows
-runtime smoke test and paired Word-open/pagination tests remain mandatory
-before P0 can exit.
+The current cross-compiled executable is
+`/tmp/auraword-cmake-win/auraword_desktop.exe` (SHA-256
+`2c5fbb885ac7364c4622bd9239ccc67f4ac8eb110cecd49af7f86638ba308f90`).
+It was produced during verification. It is not a claim that the application
+launches or that Word accepts its output. A Windows runtime smoke test and
+paired Word-open/pagination tests remain mandatory before P0 can exit.
 
 ## Portable Windows deliverable
 
