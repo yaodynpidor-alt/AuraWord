@@ -1,7 +1,7 @@
-Source commit: 427f3d75530867864549fa7cc10cebfee5472a27
-Native source fingerprint: 73b2b3e57cdc5f74ecc1c3ab59131fdef503f2ecfaf7860ee043686c46660d6e
+Source commit: d6a4307d4ddaf94cc26c49076ece7ea3321c2c4f
+Native source fingerprint: ecc70e289f8b9e927a9bc8cd67611e3671225c9f4940793dcfb25d76fc970661
 Toolchain: MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime
 Build/test summary: MSVC x64 Release build; CTest Release; Windows CLI DOCX smoke; native DOCX fixture round-trip/layout
 Runtime summary: Windows GUI smoke: PASS (blank document and DOCX fixture); see native/dist/smoke-report.txt, native/dist/docx-smoke/smoke-report.txt, and screenshots.
-EXE SHA256: 95c8bef4867e1eeb1905f2077b243c2923bb2e7d68e6e7d46c651178ee80bb05
-ZIP SHA256: 61ea379f30da3f85b2e50ea0f3378cc7c3316134926405f3e088a8fb6b033be1
+EXE SHA256: c55f1438481c2b29344eef0655a920c63a0df0062dc1c02f6a93bd338dd25346
+ZIP SHA256: 899abec2a80d579c2d29dcc78aaef9b6ffd08ec085d8d59f131e6364d855cde4

@@ -1,8 +1,8 @@
 AuraWord Windows GUI smoke
 Launch method: CreateProcessW on the native EXE; not a physical double-click.
-Source commit: 427f3d75530867864549fa7cc10cebfee5472a27
-Workflow run ID: 51844781219
-EXE SHA256: 95C8BEF4867E1EEB1905F2077B243C2923BB2E7D68E6E7D46C651178EE80BB05
+Source commit: d6a4307d4ddaf94cc26c49076ece7ea3321c2c4f
+Workflow run ID: 51845233106
+EXE SHA256: C55F1438481C2B29344EEF0655A920C63A0DF0062DC1C02F6A93BD338DD25346
 PASS native EXE process creation
 PASS separate visible AuraWord window
 PASS non-empty native window bounds
