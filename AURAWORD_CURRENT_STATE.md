@@ -21,7 +21,7 @@ No visual success, Word parity, double-click launch verification, or 8/10 score 
 - The repository was unshallowed with `git fetch origin --unshallow`; `git rev-parse --is-shallow-repository` returned `false`.
 - Available git history, branches, PRs, historical `src/components`, web sources, historical reports, and binary artifacts were inspected. No explicit rating marker or screenshot set identifying an AuraWord 8/10 version was found.
 - Historical `artifacts/ui/*.png` references do not correspond to files available in the working tree or a recovered baseline screenshot set.
-- Genuine Windows runtime evidence is available from GitHub `windows-2022`: run `51836085881` passed the basic GUI smoke and a generated DOCX fixture-launch smoke. Reports and PNGs are under `native/dist/` and `native/dist/docx-smoke/`. These are basic smoke artifacts, not Word/pixel parity or full visual acceptance.
+- Genuine Windows runtime evidence is available from GitHub `windows-2022`. The basic GUI smoke and generated DOCX fixture-launch smoke passed; the current run, source commit, reports, PNGs, and EXE hash are recorded under `native/dist/` and `native/dist/docx-smoke/`. These are basic smoke artifacts, not Word/pixel parity or full visual acceptance.
 
 ## Implementation inventory
 
@@ -43,10 +43,10 @@ The current source results are recorded separately from historical research and 
 | Portable `make test` | **209 checks, 0 failures** | Current portable-core result, including the table round-trip regression. |
 | Portable ASan/UBSan tests | Earlier **205 checks, 0 failures** | Historical sanitizer evidence; not rerun for the latest fixture/CI change. |
 | Portable CMake/CTest | **1/1 passed** | Local portable build evidence; valid CLI DOCX smoke also passed. |
-| Windows MSVC x64 Release and CTest | **Passed** in runs `51835889330`, `51835895628`, and `51836085881` | Genuine Windows build/test evidence; GUI was skipped in the first two runs. |
+| Windows MSVC x64 Release and CTest | **Passed on GitHub `windows-2022`** | Genuine Windows build/test evidence; current source/run identity is in `native/dist/VERIFICATION.txt`. |
 | Windows CLI DOCX smoke and native fixture round-trip/layout | **Passed** | Includes mixed runs, tables, sections, notes, hyperlinks/fields, and multipage layout. |
-| Windows basic GUI smoke | **PASS, failures=0** in run `51836085881` | Real EXE launch via `CreateProcessW`, Unicode input, exact undo/redo, cut/paste, maximize/restore, and resize. Not physical double-click verification. |
-| Windows DOCX fixture-launch smoke | **PASS, failures=0** in run `51836085881` | Real EXE opened the generated fixture; 1,549 characters were copied and top/final-page captures were produced. Not Word rendering parity. |
+| Windows basic GUI smoke | **PASS, failures=0** in the current Windows smoke report | Real EXE launch via `CreateProcessW`, Unicode input, exact undo/redo, cut/paste, maximize/restore, and resize. Not physical double-click verification. |
+| Windows DOCX fixture-launch smoke | **PASS, failures=0** in the current DOCX smoke report | Real EXE opened the generated fixture; 1,549 characters were copied and top/final-page captures were produced. Not Word rendering parity. |
 | Windows cross-build | succeeded with temporary Zig/CMake toolchain | Build evidence only; the delivery artifact is the MSVC output recorded in `native/dist/VERIFICATION.txt`. |
 | Layout fuzz diagnostics | initial 799 overflow lines; post-fix 183; a 20-case debug sample had 3 oversized-line reports | Diagnostic evidence, not a clean final 3,000-case result. Do not quote the historical unsupported clean-fuzz claim as verified. |
 | Historical web checks | `npm test` 13/13, typecheck, production build, API smoke | Web-only evidence; not native desktop acceptance. |

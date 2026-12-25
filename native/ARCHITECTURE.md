@@ -205,7 +205,7 @@ module remain later work. No claim is made that those services exist.
 - Current correction details and remaining layout edge cases: `CORRECTIONS_2026-12-25.md`.
 - Portable CMake configure/build/CTest: **passed**.
 - Windows CMake cross-compile/link with temporary Zig/CMake toolchain: **passed locally**; this is not the delivery artifact.
-- MSVC x64 Release build and CTest: **passed on GitHub Windows 2022**. Basic GUI smoke and generated-DOCX fixture-launch smoke passed in run `51836085881`; reports and exact artifact hashes are in `native/dist/`.
+- MSVC x64 Release build and CTest: **passed on GitHub Windows 2022**. Basic GUI smoke and generated-DOCX fixture-launch smoke passed; the current run, reports, and exact artifact hashes are in `native/dist/`.
 - Real DirectWrite metric validation, a Word-created DOCX shell open/edit/save/close/reopen workflow, physical double-click verification, and real-Word pagination remain **not run**. Pagination remains **NOT_VERIFIED_IN_WORD**.
 
 ## Non-goals and invariants

@@ -80,6 +80,8 @@ baseline documentation. It does not claim Microsoft Word parity.
 - CI removes stale binaries/reports/screenshots at job start, validates report
   source/run/EXE identity before packaging a pass, and uploads runtime evidence
   separately. PR/push packages without a GUI run explicitly say smoke was not run.
-- GitHub `windows-2022` run `51836085881` passed both GUI modes and publication.
-  This is basic runtime evidence, not Word/pixel parity, physical double-click
-  verification, or a Word-created DOCX edit/save/reopen acceptance result.
+- The GitHub `windows-2022` fixture-validation run `51836085881` passed both GUI
+  modes and publication. The current publication's run identity and hashes are
+  in `native/dist/`. This is basic runtime evidence, not Word/pixel parity,
+  physical double-click verification, or a Word-created DOCX edit/save/reopen
+  acceptance result.
