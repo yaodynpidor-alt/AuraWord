@@ -171,10 +171,7 @@ void LogWindowState(std::ofstream& output, HWND hwnd, const char* label) {
     RECT client{};
     GetWindowRect(hwnd, &window);
     GetClientRect(hwnd, &client);
-    wchar_t title[512]{};
-    GetWindowTextW(hwnd, title, static_cast<int>(std::size(title)));
     output << "INFO " << label
-           << " title=" << Narrow(title)
            << " foreground=" << (GetForegroundWindow() == hwnd)
            << " zoomed=" << (IsZoomed(hwnd) != 0)
            << " iconic=" << (IsIconic(hwnd) != 0)
@@ -380,11 +377,13 @@ int wmain(int argc, wchar_t** argv) {
     PressKey(hwnd, 'Z', true);
     copied = CopyAll(hwnd);
     reporter.output << "INFO clipboard after one undo: " << ClipboardDescription(copied) << "\n";
-    reporter.Check(copied.find(L"Hello AuraWord") == std::wstring::npos, "Undo removes inserted text");
+    // Each Unicode key is a separate editor transaction. One undo removes the
+    // final typed space; it must not be asserted as removal of the whole phrase.
+    reporter.Check(copied == L"Hello AuraWord", "Undo removes last typed character");
     PressKey(hwnd, 'Y', true);
     copied = CopyAll(hwnd);
     reporter.output << "INFO clipboard after redo: " << ClipboardDescription(copied) << "\n";
-    reporter.Check(copied.find(L"Hello AuraWord") != std::wstring::npos, "Redo restores inserted text");
+    reporter.Check(copied == L"Hello AuraWord ", "Redo restores last typed character");
 
     PressKey(hwnd, 'X', true);
     PressKey(hwnd, 'V', true);
@@ -411,47 +410,18 @@ int wmain(int argc, wchar_t** argv) {
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"14-scroll-zoom.bmp")),
                    "vertical/horizontal scroll and zoom commands");
 
+    // Reset the viewport before visual window-state captures.
+    SendMessageW(hwnd, WM_VSCROLL, SB_TOP, 0);
+    SendMessageW(hwnd, WM_HSCROLL, SB_LEFT, 0);
     RECT client{};
     GetClientRect(hwnd, &client);
     const int width = client.right - client.left;
-    POINT clientOrigin{};
-    ClientToScreen(hwnd, &clientOrigin);
-    reporter.output << "INFO client origin: " << clientOrigin.x << ',' << clientOrigin.y << "\n";
-    for (const int probeX : {width - 69, width - 56, width - 45}) {
-        POINT screenPoint{probeX, 18};
-        ClientToScreen(hwnd, &screenPoint);
-        const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0,
-                                         MAKELPARAM(screenPoint.x, screenPoint.y));
-        reporter.output << "INFO hit-test client-x=" << probeX << " screen="
-                        << screenPoint.x << ',' << screenPoint.y << " code=" << hit << "\n";
-    }
     const bool maximizeClick = RealClick(hwnd, width - 69, 18);
     Sleep(250);
     LogWindowState(reporter.output, hwnd, "after maximize click");
     reporter.Check(maximizeClick && IsZoomed(hwnd) != 0, "Title Bar maximize command");
-    if (!IsZoomed(hwnd)) {
-        Click(hwnd, width - 69, 18);
-        Sleep(250);
-        reporter.output << "INFO direct mouse-message maximize click delivered\n";
-        LogWindowState(reporter.output, hwnd, "after direct mouse-message maximize click");
-    }
-    if (!IsZoomed(hwnd)) {
-        const bool alternateClick = RealClick(hwnd, width - 56, 18);
-        Sleep(250);
-        reporter.output << "INFO alternate maximize click delivered=" << alternateClick << "\n";
-        LogWindowState(reporter.output, hwnd, "after alternate maximize click");
-    }
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"16-maximized.bmp")),
                    "capture maximized window");
-    // Diagnostic probe: distinguish a missed hit test from the system command
-    // path. Keep the window restored before the actual restore-button check.
-    const LRESULT directMaximize = SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
-    Sleep(250);
-    reporter.output << "INFO direct SC_MAXIMIZE returned=" << directMaximize << "\n";
-    LogWindowState(reporter.output, hwnd, "after direct SC_MAXIMIZE");
-    SendMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
-    Sleep(250);
-    LogWindowState(reporter.output, hwnd, "after direct SC_RESTORE");
     GetClientRect(hwnd, &client);
     const bool restoreClick = RealClick(hwnd, (client.right - client.left) - 69, 18);
     Sleep(250);
@@ -460,13 +430,28 @@ int wmain(int argc, wchar_t** argv) {
 
     GetWindowRect(hwnd, &windowRect);
     const int oldWidth = windowRect.right - windowRect.left;
-    const BOOL moved = MoveWindow(hwnd, windowRect.left, windowRect.top, 1366, 768, TRUE);
-    const DWORD moveError = GetLastError();
+    const int oldHeight = windowRect.bottom - windowRect.top;
+    RECT work{};
+    const BOOL haveWorkArea = SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int workWidth = haveWorkArea ? work.right - work.left : GetSystemMetrics(SM_CXSCREEN);
+    const int workHeight = haveWorkArea ? work.bottom - work.top : GetSystemMetrics(SM_CYSCREEN);
+    // The hosted runner is only 1024x768. Choose a target that fits its work
+    // area instead of claiming a 1366-pixel resize that Windows had to clamp.
+    const int targetWidth = std::max(320, std::min(900, workWidth - 16));
+    const int targetHeight = std::max(240, std::min(650, workHeight - 16));
+    reporter.output << "INFO work area: " << workWidth << 'x' << workHeight
+                    << " resize target: " << targetWidth << 'x' << targetHeight << "\n";
+    const BOOL moved = MoveWindow(hwnd, windowRect.left, windowRect.top,
+                                  targetWidth, targetHeight, TRUE);
     Sleep(250);
     GetWindowRect(hwnd, &windowRect);
-    reporter.output << "INFO MoveWindow returned=" << moved << " error=" << moveError << "\n";
+    const int newWidth = windowRect.right - windowRect.left;
+    const int newHeight = windowRect.bottom - windowRect.top;
+    reporter.output << "INFO MoveWindow returned=" << moved << " old=" << oldWidth << 'x'
+                    << oldHeight << " new=" << newWidth << 'x' << newHeight << "\n";
     LogWindowState(reporter.output, hwnd, "after MoveWindow");
-    reporter.Check(moved && windowRect.right - windowRect.left != oldWidth, "window resize command");
+    reporter.Check(moved && (newWidth != oldWidth || newHeight != oldHeight),
+                   "window resize command");
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"15-resized.bmp")),
                    "capture resized window");
 

@@ -809,29 +809,22 @@ bool DesktopApplication::title_bar_hit(POINT point) {
 void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
     if (!editor_) return;
     const ShellHit shell_hit = shell_.hit_test(point);
-    // Temporary runtime diagnostic for the Windows smoke harness. Remove this
-    // instrumentation after the title-bar hit-test defect is corrected.
-    const std::wstring debug_title = L"AuraWord debug hit=" +
-        std::to_wstring(static_cast<int>(shell_hit.kind)) + L" command=" +
-        std::to_wstring(shell_hit.command) + L" point=" + std::to_wstring(point.x) +
-        L"," + std::to_wstring(point.y);
-    SetWindowTextW(hwnd_, debug_title.c_str());
+    // Window commands must not be issued while the document drag capture owns
+    // the mouse button. Win32 can ignore SC_MAXIMIZE/SC_MINIMIZE during this
+    // mouse-down sequence; close also needs a clean capture state for its dialog.
+    if ((shell_hit.kind == ShellHitKind::Minimize ||
+         shell_hit.kind == ShellHitKind::Maximize ||
+         shell_hit.kind == ShellHitKind::Close) && GetCapture() == hwnd_) {
+        ReleaseCapture();
+    }
     switch (shell_hit.kind) {
         case ShellHitKind::Minimize:
             (void)SendMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0);
             return;
-        case ShellHitKind::Maximize: {
-            // Window commands must not be issued while the document drag
-            // capture owns the mouse button. Release it before SC_MAXIMIZE;
-            // otherwise Win32 can ignore the command during this mouse-down.
-            if (GetCapture() == hwnd_) ReleaseCapture();
-            const LRESULT result = SendMessageW(hwnd_, WM_SYSCOMMAND,
+        case ShellHitKind::Maximize:
+            (void)SendMessageW(hwnd_, WM_SYSCOMMAND,
                                IsZoomed(hwnd_) ? SC_RESTORE : SC_MAXIMIZE, 0);
-            SetWindowTextW(hwnd_, (debug_title + L" after-command result=" +
-                                   std::to_wstring(result) + L" zoomed=" +
-                                   std::to_wstring(IsZoomed(hwnd_) != 0)).c_str());
             return;
-        }
         case ShellHitKind::Close:
             close_requested();
             return;
@@ -889,10 +882,6 @@ void DesktopApplication::mouse_move(POINT point) {
 void DesktopApplication::mouse_up() {
     dragging_ = false;
     shell_.set_pressed(SC_NONE);
-    wchar_t previous[512]{};
-    GetWindowTextW(hwnd_, previous, static_cast<int>(std::size(previous)));
-    SetWindowTextW(hwnd_, (std::wstring(previous) + L" | mouse-up zoomed=" +
-                           std::to_wstring(IsZoomed(hwnd_) != 0)).c_str());
 }
 
 void DesktopApplication::clamp_scroll() {
