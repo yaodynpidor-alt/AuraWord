@@ -114,3 +114,57 @@ A feature counts as implemented only when:
    automatable; by Word/LibreOffice opens where claimed),
 4. tests covering 1–3 exist or the manual checks above were executed and
    recorded.
+
+
+---
+
+## Addendum 2026-12-25 — per-command acceptance & Word-parity scenarios
+
+Environment honesty (unchanged): Rust suite **written, not executed**
+(no toolchain in sandbox); web suite 13/13 executed 2026-12-25. No
+Word-created corpus exists yet — creating it is P0 step 2 in
+AURAWORD_MIGRATION_PLAN.md. Compatibility status until then:
+`NOT_VERIFIED_IN_WORD`.
+
+### Per-command test-case template (mandatory format, §12 of master prompt)
+For every catalog command, a case records: preconditions (document state,
+selection, settings) → action (click/keystroke/menu path) → expected
+document-model result → expected display → Undo restores → Save/reopen
+persists → DOCX structure expectation (element names) → Word-open check
+(once corpus exists) → UI state (enabled/disabled/mixed/hover/focus).
+Example (Increase Indent, HOME-PARA-004): caret in paragraph, indent 0 →
+command → ind 0.5" (w:ind w:left=720), ruler/status update, Undo → 0,
+save/reopen keeps, DOCX contains w:pPr/w:ind, Ctrl+M parity checked.
+
+### Required scenario corpus (§11.2) — status
+Tables (complex/nested/merge/split/style/resize/paginate/repeat-header/
+sort/formula/save/reopen/Word-open): **designed, not run** — desktop
+table *model+ooxml* exists; UI ops absent. SmartArt multi-category
+create/restructure/recolor/save/Word-open: **not run** (model nodes+raw
+only). Charts types/series/axes/workbook-cache: **not run** (generated
+part unverified in Word). Equations (fractions/matrices/roots/integrals):
+**not run** (raw preservation only). Sections (orient/margins/columns/
+headers/first-even/numbering formats): **partially modeled, first/even
+known-loss**. Track Changes (insert/delete/move/format × accept/reject
+single/all × authors/dates × round-trip): paragraph-level only today.
+Comments (create/reply/mention/resolve/reopen/delete/anchors): subset in
+model. Styles (create/inherit/BasedOn/Next/apply/export): raw round-trip
+only. Big document (100s of pages, memory/typing/scroll/search/pagination
+timings): **not run** — performance test harness is P1 work.
+Corrupted DOCX (bad zip entries, dangling rels, malformed XML, unknown
+content types): **designed** — fuzz targets for zip/xml parsers required
+before release; app must error recoverably, never hang/destroy source.
+
+### Test types still to add
+Property-based parser tests (zip/xml/model invariants), fuzz jobs
+(cargo-fuzz or corpus replays), UI automation for the Win32 shell
+(UIA/WinAppDriver or native message injection), visual regression once
+WORD_VISUAL_SPEC [MEASURE] tokens exist, accessibility checks (keyboard-only
+task completion per WORD_SHORTCUTS_CATALOG), security tests (macro parts
+inert, zip-slip path handling in unzip — entry names must be sanitized
+before any filesystem use; XML parser must reject entity-expansion bombs).
+
+### Build commands (unchanged, still blocked for Rust in sandbox)
+cargo fmt --all -- --check · cargo check --workspace --all-targets ·
+cargo test --workspace · cargo clippy --workspace --all-targets
+--all-features -- -D warnings · cargo build --release -p auraword-desktop

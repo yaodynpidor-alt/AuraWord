@@ -172,3 +172,41 @@ tested (`npm test` 13/13, typecheck, production build — see the web parity
 report). Its token-based DOCX surgery (`docxPrepare`/`docxAugment`) is the
 reference behavior the Rust importer was modeled on. Removal criteria and
 per-feature transfer explanations live in `AURAWORD_FEATURE_MATRIX.md`.
+
+
+---
+
+## Addendum 2026-12-25 — target architecture decisions (master prompt Phases A–C)
+
+Research baseline: `WORD_COMPLETE_FEATURE_CATALOG.md` (252 items, DOC-class),
+`WORD_RIBBON_AND_DIALOG_CATALOG.md`, `WORD_OPTIONS_CATALOG.md`,
+`WORD_SHORTCUTS_CATALOG.md`, `WORD_VISUAL_SPEC.md`. Forward plan:
+`AURAWORD_MIGRATION_PLAN.md`.
+
+1. **Command registry** becomes the UI↔core contract: every ribbon/menu/
+   accelerator action is a registered command with `can_execute` state
+   derived from selection/model; the shell (main.rs) is refactored from
+   direct WM_KEYDOWN handling into dispatch. No command → no button.
+2. **DirectWrite measurer** (`auraword-layout`, `#[cfg(windows)]` FFI to
+   dwrite.dll) behind existing `Measurer` trait; `ApproxMeasurer` retained
+   for tests/headless runs. Adds shaping/bidi/grapheme-correct metrics and
+   hit-testing for mouse caret. Direct2D replaces GDI TextOut for canvas
+   (retained fallback: current GDI path until D2D lands).
+3. **OPC package model**: ooxml read/write refactored around an explicit
+   package graph (parts + rels + content types) so preservation is
+   structural; numbering, header variants (default/first/even), sdt, and
+   shape/textbox inlines join the model crate (currently: numbering
+   preserved-only, sdt flattened, shapes raw-fallback).
+4. **Dependency policy** (prompt §8.5): hand-written ZIP/XML stay until
+   first green build + corrupted-input tests; then evaluate `zip` and
+   `roxmltree`/`quick-xml` replacements against fuzz/corpus results.
+   PDF via evaluated crate or own writer behind layout result.
+5. **Module split growth**: desktop modules ribbon/backstage/canvas/
+   statusbar/dialogs/theme; editor gains search + clipboard ops;
+   storage module (file dialogs, MRU, AutoRecover, atomic save) separate
+   from shell window code.
+6. **Audit corrections applied** (commit 81f79a1): model Inline variants,
+   Section.ends_at_paragraph, Document.preserved_rels restored (were
+   lost to same-file parallel-edit races); FieldState unified; desktop
+   Measurer call + real registry dark-mode. Workspace still **uncompiled**
+   pending a Rust toolchain — see AURAWORD_TEST_PLAN.md.

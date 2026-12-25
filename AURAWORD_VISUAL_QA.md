@@ -20,3 +20,17 @@
 6. Кнопка «Вставить» — одна большая split-кнопка, Cut/Copy/Format Painter расположены столбцом, как в Word, но без точной подгонки.
 7. Нет вертикальной линейки, нет режима чтения.
 8. Не просмотрены скриншоты всех диалогов (Font, Paragraph, Page Setup и др.) — их визуальная проверка не выполнялась.
+
+
+## 2026-12-25 — research-round addendum (master prompt visual parity)
+- **No Word screenshots or pixel measurements exist.** This sandbox has no
+  installed Word and no browser; `WORD_VISUAL_SPEC.md` is the DOC-class
+  baseline (structure, known tokens, [MEASURE] list).
+- The measurements above (header 44px, tabs 36px, ribbon 116px, ruler 24px,
+  status bar 32px) describe the **web implementation against its own task
+  grid**, not against Word. They must not be cited as Word-parity evidence.
+- Icons (lucide) and Segoe UI fallback differences remain as listed.
+- Desktop shell visual state: no ribbon/rulers/status bar exists yet, so
+  there is nothing to diff. Visual acceptance starts after (1) a Windows
+  build exists and (2) the §4.1 screenshot set is captured from real Word
+  at 1920×1080/100% (+125/150/200%). Until then visual parity = NOT MEASURED.
