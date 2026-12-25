@@ -820,10 +820,14 @@ void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
         case ShellHitKind::Minimize:
             (void)SendMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0);
             return;
-        case ShellHitKind::Maximize:
-            (void)SendMessageW(hwnd_, WM_SYSCOMMAND,
+        case ShellHitKind::Maximize: {
+            const LRESULT result = SendMessageW(hwnd_, WM_SYSCOMMAND,
                                IsZoomed(hwnd_) ? SC_RESTORE : SC_MAXIMIZE, 0);
+            SetWindowTextW(hwnd_, (debug_title + L" after-command result=" +
+                                   std::to_wstring(result) + L" zoomed=" +
+                                   std::to_wstring(IsZoomed(hwnd_) != 0)).c_str());
             return;
+        }
         case ShellHitKind::Close:
             close_requested();
             return;
@@ -881,6 +885,10 @@ void DesktopApplication::mouse_move(POINT point) {
 void DesktopApplication::mouse_up() {
     dragging_ = false;
     shell_.set_pressed(SC_NONE);
+    wchar_t previous[512]{};
+    GetWindowTextW(hwnd_, previous, static_cast<int>(std::size(previous)));
+    SetWindowTextW(hwnd_, (std::wstring(previous) + L" | mouse-up zoomed=" +
+                           std::to_wstring(IsZoomed(hwnd_) != 0)).c_str());
 }
 
 void DesktopApplication::clamp_scroll() {
