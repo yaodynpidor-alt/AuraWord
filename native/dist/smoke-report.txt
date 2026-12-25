@@ -34,6 +34,9 @@ PASS vertical/horizontal scroll and zoom commands
 INFO after maximize click foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1011x732 style=0x14ff0000
 FAIL Title Bar maximize command
 PASS capture maximized window
+INFO direct SC_MAXIMIZE returned=0
+INFO after direct SC_MAXIMIZE foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1011x732 style=0x15ff0000
+INFO after direct SC_RESTORE foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1011x732 style=0x14ff0000
 INFO after restore click foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1011x732 style=0x14ff0000
 PASS Title Bar restore command
 INFO MoveWindow returned=1 error=5
