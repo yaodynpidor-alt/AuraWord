@@ -427,6 +427,12 @@ int wmain(int argc, wchar_t** argv) {
     LogWindowState(reporter.output, hwnd, "after maximize click");
     reporter.Check(maximizeClick && IsZoomed(hwnd) != 0, "Title Bar maximize command");
     if (!IsZoomed(hwnd)) {
+        Click(hwnd, width - 69, 18);
+        Sleep(250);
+        reporter.output << "INFO direct mouse-message maximize click delivered\n";
+        LogWindowState(reporter.output, hwnd, "after direct mouse-message maximize click");
+    }
+    if (!IsZoomed(hwnd)) {
         const bool alternateClick = RealClick(hwnd, width - 56, 18);
         Sleep(250);
         reporter.output << "INFO alternate maximize click delivered=" << alternateClick << "\n";
