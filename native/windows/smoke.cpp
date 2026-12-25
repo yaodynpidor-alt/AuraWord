@@ -125,6 +125,64 @@ void Click(HWND hwnd, int x, int y) {
     SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
 }
 
+// Use the real Win32 input queue for window-command checks. SendMessageW is
+// useful for tab/editor probes, but it bypasses the system's mouse and focus
+// handling and can hide title-bar defects.
+bool RealClick(HWND hwnd, int x, int y) {
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    else ShowWindow(hwnd, SW_SHOW);
+    BringWindowToTop(hwnd);
+    SetForegroundWindow(hwnd);
+    SetFocus(hwnd);
+    POINT point{x, y};
+    if (!ClientToScreen(hwnd, &point) || !SetCursorPos(point.x, point.y)) return false;
+    INPUT input{};
+    input.type = INPUT_MOUSE;
+    input.mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    if (SendInput(1, &input, sizeof(input)) != 1) return false;
+    Sleep(30);
+    input.mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    return SendInput(1, &input, sizeof(input)) == 1;
+}
+
+std::string ClipboardDescription(const std::wstring& value) {
+    if (value.empty()) return "<empty>";
+    std::string result;
+    for (const WCHAR ch : value) {
+        if (ch == L'\r') result += "\\r";
+        else if (ch == L'\n') result += "\\n";
+        else if (ch == L'\t') result += "\\t";
+        else if (ch < 32 || ch == 127) {
+            result += "\\u";
+            const wchar_t digits[] = L"0123456789ABCDEF";
+            result.push_back(digits[(ch >> 12) & 15]);
+            result.push_back(digits[(ch >> 8) & 15]);
+            result.push_back(digits[(ch >> 4) & 15]);
+            result.push_back(digits[ch & 15]);
+        } else {
+            result += Narrow(std::wstring(1, ch));
+        }
+    }
+    return result;
+}
+
+void LogWindowState(std::ofstream& output, HWND hwnd, const char* label) {
+    RECT window{};
+    RECT client{};
+    GetWindowRect(hwnd, &window);
+    GetClientRect(hwnd, &client);
+    output << "INFO " << label
+           << " foreground=" << (GetForegroundWindow() == hwnd)
+           << " zoomed=" << (IsZoomed(hwnd) != 0)
+           << " iconic=" << (IsIconic(hwnd) != 0)
+           << " window=" << window.left << ',' << window.top << ' '
+           << window.right << ',' << window.bottom
+           << " client=" << client.right - client.left << 'x' << client.bottom - client.top
+           << " style=0x" << std::hex
+           << static_cast<unsigned long>(GetWindowLongPtrW(hwnd, GWL_STYLE)) << std::dec << '\n';
+    output.flush();
+}
+
 void Drag(HWND hwnd, int fromX, int fromY, int toX, int toY) {
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(fromX, fromY));
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(toX, toY));
@@ -141,7 +199,9 @@ bool RawKey(WORD key, bool down, bool unicode = false, WCHAR character = 0) {
 }
 
 void Focus(HWND hwnd) {
-    ShowWindow(hwnd, SW_RESTORE);
+    // Do not silently restore a maximized window while testing keyboard input.
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    else ShowWindow(hwnd, SW_SHOW);
     BringWindowToTop(hwnd);
     SetForegroundWindow(hwnd);
     SetFocus(hwnd);
@@ -215,6 +275,7 @@ struct TabInfo {
 };
 
 void ClickTab(HWND hwnd, const TabInfo& tab, int index, const TabInfo* tabs, size_t count) {
+    (void)tab;
     RECT client{};
     GetClientRect(hwnd, &client);
     const UINT dpi = GetDpiForWindow(hwnd);
@@ -284,6 +345,11 @@ int wmain(int argc, wchar_t** argv) {
     reporter.output << "INFO window DPI: " << dpi << "\n";
     reporter.output << "INFO window rect: " << windowRect.left << ',' << windowRect.top << ' '
                     << windowRect.right << ',' << windowRect.bottom << "\n";
+    reporter.output << "INFO screen: " << GetSystemMetrics(SM_CXSCREEN) << 'x'
+                    << GetSystemMetrics(SM_CYSCREEN) << " work="
+                    << GetSystemMetrics(SM_CXSCREEN) << 'x' << GetSystemMetrics(SM_CYSCREEN)
+                    << "\n";
+    LogWindowState(reporter.output, hwnd, "initial");
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"01-home.bmp")),
                    "capture Home window");
 
@@ -305,13 +371,16 @@ int wmain(int argc, wchar_t** argv) {
     Click(hwnd, 400, 300);
     reporter.Check(TypeText(hwnd, L"Hello AuraWord "), "Unicode keyboard input delivery");
     std::wstring copied = CopyAll(hwnd);
+    reporter.output << "INFO clipboard initial: " << ClipboardDescription(copied) << "\n";
     reporter.Check(copied.find(L"Hello AuraWord") != std::wstring::npos, "select all and copy text");
 
     PressKey(hwnd, 'Z', true);
     copied = CopyAll(hwnd);
+    reporter.output << "INFO clipboard after one undo: " << ClipboardDescription(copied) << "\n";
     reporter.Check(copied.find(L"Hello AuraWord") == std::wstring::npos, "Undo removes inserted text");
     PressKey(hwnd, 'Y', true);
     copied = CopyAll(hwnd);
+    reporter.output << "INFO clipboard after redo: " << ClipboardDescription(copied) << "\n";
     reporter.Check(copied.find(L"Hello AuraWord") != std::wstring::npos, "Redo restores inserted text");
 
     PressKey(hwnd, 'X', true);
@@ -342,20 +411,27 @@ int wmain(int argc, wchar_t** argv) {
     RECT client{};
     GetClientRect(hwnd, &client);
     const int width = client.right - client.left;
-    Click(hwnd, width - 69, 18);
+    const bool maximizeClick = RealClick(hwnd, width - 69, 18);
     Sleep(250);
-    reporter.Check(IsZoomed(hwnd) != 0, "Title Bar maximize command");
+    LogWindowState(reporter.output, hwnd, "after maximize click");
+    reporter.Check(maximizeClick && IsZoomed(hwnd) != 0, "Title Bar maximize command");
+    reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"16-maximized.bmp")),
+                   "capture maximized window");
     GetClientRect(hwnd, &client);
-    Click(hwnd, (client.right - client.left) - 69, 18);
+    const bool restoreClick = RealClick(hwnd, (client.right - client.left) - 69, 18);
     Sleep(250);
-    reporter.Check(IsZoomed(hwnd) == 0, "Title Bar restore command");
+    LogWindowState(reporter.output, hwnd, "after restore click");
+    reporter.Check(restoreClick && IsZoomed(hwnd) == 0, "Title Bar restore command");
 
     GetWindowRect(hwnd, &windowRect);
     const int oldWidth = windowRect.right - windowRect.left;
-    MoveWindow(hwnd, windowRect.left, windowRect.top, 1366, 768, TRUE);
+    const BOOL moved = MoveWindow(hwnd, windowRect.left, windowRect.top, 1366, 768, TRUE);
+    const DWORD moveError = GetLastError();
     Sleep(250);
     GetWindowRect(hwnd, &windowRect);
-    reporter.Check(windowRect.right - windowRect.left != oldWidth, "window resize command");
+    reporter.output << "INFO MoveWindow returned=" << moved << " error=" << moveError << "\n";
+    LogWindowState(reporter.output, hwnd, "after MoveWindow");
+    reporter.Check(moved && windowRect.right - windowRect.left != oldWidth, "window resize command");
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"15-resized.bmp")),
                    "capture resized window");
 
