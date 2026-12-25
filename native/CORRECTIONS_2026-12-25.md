@@ -34,18 +34,18 @@ baseline documentation. It does not claim Microsoft Word parity.
 
 ## Verification performed
 
-- `make test`: **205 checks, 0 failures** after the Stage 1 edit.
+- `make test`: **209 checks, 0 failures** after the table round-trip and native fixture changes.
 - `make cli` and valid CLI `new`/`roundtrip`/`text`/`layout` smoke: passed;
   the DOCX output re-opened successfully. (`--help` is not a supported CLI
   command and is not counted as a smoke pass.)
-- ASan/UBSan portable test build: **205 checks, 0 failures**.
+- Earlier ASan/UBSan portable test build: **205 checks, 0 failures**; not rerun for the latest fixture/CI change.
 - Portable CMake configure/build and CTest: **1/1 passed**.
 - Windows x86_64 CMake cross-build of `auraword_desktop`: **passed**.
 - Resulting PE inspection: `pei-x86-64`, subsystem **Windows GUI (0x0002)**;
   imports include `d2d1.dll`, `DWrite.dll`, `comdlg32.dll`, `GDI32.dll`,
-  `USER32.dll`, `ole32.dll`, and `IMM32.dll`. Current cross-built artifact:
-  `/tmp/auraword-cmake-win/auraword_desktop.exe`, SHA-256
-  `2c5fbb885ac7364c4622bd9239ccc67f4ac8eb110cecd49af7f86638ba308f90`.
+  `USER32.dll`, `ole32.dll`, and `IMM32.dll`. The cross-built PE is build evidence,
+  not the delivery artifact; current MSVC artifact identity is recorded in
+  `native/dist/VERIFICATION.txt` and `native/dist/PROVENANCE.txt`.
 - Diagnostic layout fuzz runs remain non-clean evidence: earlier runs reported
   overflow lines (799 initially, 183 after a fix, and 3 in a 20-case debug
   sample). The historical clean 3,000-case claim is withdrawn; no final clean
@@ -54,13 +54,32 @@ baseline documentation. It does not claim Microsoft Word parity.
 
 ## Verification boundaries and remaining defects
 
-- No Windows or Wine runtime was available. The EXE has **not** been launched
-  on Windows, double-click launch is not verified, and no AuraWord runtime
-  screenshots or 100%/125%/150% DPI visual comparisons are claimed.
+- Earlier in this correction slice no Windows or Wine runtime was available.
+  GitHub `windows-2022` run `51836085881` subsequently launched the real EXE and
+  passed basic GUI and generated-DOCX fixture smoke, producing genuine PNGs.
+  Physical double-click launch and 100%/125%/150% DPI visual comparisons remain
+  unverified.
 - No independent Microsoft Word run or pixel/pagination parity comparison was
   performed. Cross-compilation is not runtime or Word compatibility evidence.
 - Complete Word feature parity, native object rendering, complete table/cell
   semantics, headers/footers, columns, printing/PDF, and all IME composition
   behavior remain outside this slice.
-- The existing `native/dist` and root EXE/ZIP artifacts are stale relative to
-  this source correction and were not regenerated for this PR.
+- Earlier `native/dist` and root EXE/ZIP artifacts were stale relative to older
+  source corrections. Current CI regenerates the delivery artifacts and removes
+  stale runtime evidence before packaging; exact provenance is in `native/dist/`.
+
+## Current native fixture and CI correction
+
+- Fixed repeated synthetic paragraphs after tables: compatibility paragraphs are
+  emitted only at closing/adjacent-table boundaries, and explicit following
+  paragraphs are preserved. Portable tests now report **209 checks, 0 failures**.
+- Added `native/tests/runtime_fixture.cpp` and optional command-line DOCX opening
+  for the Windows smoke harness. The generated fixture covers mixed runs,
+  hyperlink/footnote references, tables, two sections, and multipage content;
+  its structural and second-round-trip validation passes.
+- CI removes stale binaries/reports/screenshots at job start, validates report
+  source/run/EXE identity before packaging a pass, and uploads runtime evidence
+  separately. PR/push packages without a GUI run explicitly say smoke was not run.
+- GitHub `windows-2022` run `51836085881` passed both GUI modes and publication.
+  This is basic runtime evidence, not Word/pixel parity, physical double-click
+  verification, or a Word-created DOCX edit/save/reopen acceptance result.

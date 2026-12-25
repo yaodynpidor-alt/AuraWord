@@ -181,8 +181,8 @@ Not implemented by P0: Backstage, native object rendering, full IME composition
 UI, printing/PDF, multi-document windows, and complete touch/input semantics.
 Run-aware mixed formatting, rulers/status information, and horizontal/vertical
 scrolling are present in this correction slice. Unsupported catalog commands
-are not exposed as working commands. The shell is cross-compiled but has not
-been runtime-smoke-tested.
+are not exposed as working commands. The shell has passed basic Windows GUI smoke and generated-DOCX fixture-launch
+smoke on GitHub Windows 2022; this is not a claim of complete Word parity.
 
 ## 8. Storage and future services
 
@@ -200,16 +200,13 @@ module remain later work. No claim is made that those services exist.
 
 ## Current verification boundary
 
-- Portable g++ tests: **205 checks, 0 failures**; CLI builds and valid DOCX smoke tests pass.
-- ASan/UBSan portable tests: **205 checks, 0 failures**; portable CTest: **1/1 passed**.
+- Portable g++ tests: **209 checks, 0 failures**; CLI builds and valid DOCX smoke tests pass.
+- ASan/UBSan portable tests: earlier **205 checks, 0 failures**; not rerun for the latest fixture/CI change. Portable CTest: **1/1 passed**.
 - Current correction details and remaining layout edge cases: `CORRECTIONS_2026-12-25.md`.
 - Portable CMake configure/build/CTest: **passed**.
-- Windows CMake cross-compile/link with temporary Zig 0.17.1 for
-  `x86_64-windows-gnu`: **passed**; PE imports include `DWrite.dll` and `d2d1.dll`;
-  PE subsystem is **Windows GUI (`0x0002`)**.
-- MSVC build, Windows runtime smoke test, real DirectWrite metric validation,
-  Word-created DOCX shell open/save, and real-Word pagination: **not run**.
-  Pagination remains **NOT_VERIFIED_IN_WORD**.
+- Windows CMake cross-compile/link with temporary Zig/CMake toolchain: **passed locally**; this is not the delivery artifact.
+- MSVC x64 Release build and CTest: **passed on GitHub Windows 2022**. Basic GUI smoke and generated-DOCX fixture-launch smoke passed in run `51836085881`; reports and exact artifact hashes are in `native/dist/`.
+- Real DirectWrite metric validation, a Word-created DOCX shell open/edit/save/close/reopen workflow, physical double-click verification, and real-Word pagination remain **not run**. Pagination remains **NOT_VERIFIED_IN_WORD**.
 
 ## Non-goals and invariants
 

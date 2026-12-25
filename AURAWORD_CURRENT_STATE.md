@@ -21,7 +21,7 @@ No visual success, Word parity, double-click launch verification, or 8/10 score 
 - The repository was unshallowed with `git fetch origin --unshallow`; `git rev-parse --is-shallow-repository` returned `false`.
 - Available git history, branches, PRs, historical `src/components`, web sources, historical reports, and binary artifacts were inspected. No explicit rating marker or screenshot set identifying an AuraWord 8/10 version was found.
 - Historical `artifacts/ui/*.png` references do not correspond to files available in the working tree or a recovered baseline screenshot set.
-- Windows/Wine runtime and genuine application screenshots remain unavailable. Visual acceptance cannot currently pass.
+- Genuine Windows runtime evidence is available from GitHub `windows-2022`: run `51836085881` passed the basic GUI smoke and a generated DOCX fixture-launch smoke. Reports and PNGs are under `native/dist/` and `native/dist/docx-smoke/`. These are basic smoke artifacts, not Word/pixel parity or full visual acceptance.
 
 ## Implementation inventory
 
@@ -32,29 +32,32 @@ The relevant implementation is under `native/`:
 - `tests/test_main.cpp` contains portable regression scenarios.
 - `src/components` and `src/app` are historical/current web implementations used only for UX investigation. They are not the target application interface.
 
-The native shell already contains substantial editing and layout code. Stage 1 addressed one deliberately narrow defect: **Home/End used paragraph boundaries instead of visual-line boundaries in wrapped paragraphs**. The desktop shell now uses the portable `visual_line_boundary` helper, while Ctrl+Home/Ctrl+End remain document-boundary commands and Shift selection continues through the existing caret path. Portable regression coverage includes wrapped lines, explicit breaks, and empty trailing lines; real Windows keyboard/visual verification remains blocked.
+The native shell already contains substantial editing and layout code. Stage 1 addressed one deliberately narrow defect: **Home/End used paragraph boundaries instead of visual-line boundaries in wrapped paragraphs**. The desktop shell now uses the portable `visual_line_boundary` helper, while Ctrl+Home/Ctrl+End remain document-boundary commands and Shift selection continues through the existing caret path. Portable regression coverage includes wrapped lines, explicit breaks, and empty trailing lines. The Windows basic smoke subsequently passed Unicode input, exact undo/redo, cut/paste, maximize/restore, and resize; visual Word parity remains unverified.
 
 ## Verification ledger
 
-The Stage 0 research pass did not rerun tests. After the Stage 1 edit, the following current results were executed; the earlier 192-check results are superseded for this source state:
+The current source results are recorded separately from historical research and cross-build evidence:
 
-| Evidence | Current recorded result | Current interpretation |
+| Evidence | Recorded result | Interpretation |
 |---|---|---|
-| Portable `make test` | **205 checks, 0 failures** | Portable-core evidence for the Stage 1 source state. |
-| Portable ASan/UBSan tests | **205 checks, 0 failures** | Current sanitizer evidence for the portable core. |
-| Portable CMake/CTest | **1/1 passed** | Current portable build evidence; valid CLI DOCX smoke also passed. |
-| Windows cross-build | succeeded with temporary Zig/CMake toolchain | Build evidence is not Windows runtime validation. |
-| Current cross-built PE | `/tmp/auraword-cmake-win/auraword_desktop.exe`; SHA-256 `2c5fbb885ac7364c4622bd9239ccc67f4ac8eb110cecd49af7f86638ba308f90` | Cross-built artifact; not executed and not a delivery candidate. |
+| Portable `make test` | **209 checks, 0 failures** | Current portable-core result, including the table round-trip regression. |
+| Portable ASan/UBSan tests | Earlier **205 checks, 0 failures** | Historical sanitizer evidence; not rerun for the latest fixture/CI change. |
+| Portable CMake/CTest | **1/1 passed** | Local portable build evidence; valid CLI DOCX smoke also passed. |
+| Windows MSVC x64 Release and CTest | **Passed** in runs `51835889330`, `51835895628`, and `51836085881` | Genuine Windows build/test evidence; GUI was skipped in the first two runs. |
+| Windows CLI DOCX smoke and native fixture round-trip/layout | **Passed** | Includes mixed runs, tables, sections, notes, hyperlinks/fields, and multipage layout. |
+| Windows basic GUI smoke | **PASS, failures=0** in run `51836085881` | Real EXE launch via `CreateProcessW`, Unicode input, exact undo/redo, cut/paste, maximize/restore, and resize. Not physical double-click verification. |
+| Windows DOCX fixture-launch smoke | **PASS, failures=0** in run `51836085881` | Real EXE opened the generated fixture; 1,549 characters were copied and top/final-page captures were produced. Not Word rendering parity. |
+| Windows cross-build | succeeded with temporary Zig/CMake toolchain | Build evidence only; the delivery artifact is the MSVC output recorded in `native/dist/VERIFICATION.txt`. |
 | Layout fuzz diagnostics | initial 799 overflow lines; post-fix 183; a 20-case debug sample had 3 oversized-line reports | Diagnostic evidence, not a clean final 3,000-case result. Do not quote the historical unsupported clean-fuzz claim as verified. |
 | Historical web checks | `npm test` 13/13, typecheck, production build, API smoke | Web-only evidence; not native desktop acceptance. |
 
-Stale historical EXE/ZIP hashes (`ca51c88a…` and `201f2a6f…`) and `native/dist/` artifacts must not be delivered as current output.
+Use `native/dist/VERIFICATION.txt` and `native/dist/PROVENANCE.txt` for the exact source commit, native fingerprint, run-linked smoke reports, EXE hash, and ZIP hash. Historical EXE/ZIP hashes and artifacts from earlier source states must not be delivered as current output.
 
 ## Current blockers and exit criteria
 
-1. **Baseline blocker:** no verified AuraWord 8/10 baseline or genuine native screenshot set was found.
-2. **Runtime blocker:** no Windows/Wine runtime is available for a real launch, input smoke test, screenshot, DPI comparison, or Word-created DOCX round-trip in the shell.
-3. **Reference blocker:** Design/Mailings and alternate window/DPI/theme reference sets are missing from the supplied uploads.
-4. **Delivery blocker:** current source, executable, ZIP, real screenshots, fixed/remaining defect lists, test report, and updated documentation must be produced and independently verified; stale artifacts are insufficient.
+1. **Baseline blocker:** no verified AuraWord 8/10 baseline or matched reference screenshot set was found. Genuine basic smoke captures now exist, but they are not an 8/10 baseline.
+2. **Runtime scope blocker:** basic GUI and generated-DOCX fixture smoke passed on Windows, but physical double-click launch, a Word-created DOCX open/edit/save/close/reopen workflow, DPI/theme comparisons, and Word pagination/pixel parity remain unverified.
+3. **Reference blocker:** Design/Mailings and alternate window/DPI/theme reference sets are missing from the supplied uploads; reference commands are not implemented merely because a reference marker imports.
+4. **Delivery blocker:** current source, executable, ZIP, real screenshots, fixed/remaining defect lists, test report, and updated documentation must remain provenance-matched and independently verified; basic smoke artifacts are not full-product acceptance.
 
-Stage 0 is therefore evidence-complete only for the available uploads and repository history. It is **not** visual-acceptance-complete. Stage 1 source changes and portable/build verification are recorded; the next sequential step remains gated on honest verification and, for visual acceptance, an actual Windows runtime and genuine screenshots.
+Stage 0 is therefore evidence-complete only for the available uploads and repository history. It is **not** visual-acceptance-complete. Stage 1 and the basic Windows smoke are recorded; mixed-run/section/table/pagination fixture coverage is partial and does not by itself complete those stages or justify an 8/10 score.
