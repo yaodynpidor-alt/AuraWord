@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { blocksInRange, currentRange } from "@/lib/dom";
+import { buildChartSvg, parseChartData, type ChartType } from "@/lib/chart";
+import { blocksInRange, cleanHtml, currentRange } from "@/lib/dom";
+import { linearToHtml } from "@/lib/equation";
+import { mergeTemplate, parseCsv } from "@/lib/mailmerge";
 import { DEFAULT_SETTINGS, type Settings } from "@/lib/settings";
 import { CM, FONTS, LANGUAGES, PAGE_SIZES, SIZES, pageDims, type PageSettings } from "@/lib/types";
 import { buildTableHtml } from "@/lib/tables";
@@ -27,6 +30,10 @@ export function Dialogs({ app }: { app: App }) {
     case "zoom": return <ZoomDlg app={app} close={close} />;
     case "link": return <LinkDlg app={app} close={close} />;
     case "bookmark": return <BookmarkDlg app={app} close={close} />;
+    case "crossref": return <CrossRefDlg app={app} close={close} />;
+    case "chart": return <ChartDlg app={app} close={close} />;
+    case "equation": return <EquationDlg app={app} close={close} />;
+    case "mailmerge": return <MailMergeDlg app={app} close={close} />;
     case "comment": return <CommentDlg app={app} close={close} />;
     case "headerfooter": return <HFDlg app={app} close={close} />;
     case "symbol": return <SymbolDlg app={app} close={close} />;
@@ -295,6 +302,173 @@ function BookmarkDlg({ app, close }: { app: App; close: () => void }) {
     setTimeout(() => app.act.bookmark(name), 0);
   };
   return <Dialog title="Закладка" width={420} onClose={close} onOk={ok}><div className="aw-form" style={{ gridTemplateColumns: "110px 1fr" }}><label>Имя закладки</label><input className="aw-field" value={name} onChange={(e) => setName(e.target.value)} /></div><small style={{ color: "var(--text2)" }}>Ссылка на закладку: адрес вида #bm-имя.</small></Dialog>;
+}
+
+function CrossRefDlg({ app, close }: { app: App; close: () => void }) {
+  const ed = app.edRef.current;
+  const [targets] = useState(() => {
+    const list: { id: string; label: string; text: string }[] = [];
+    ed?.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach((h, i) => {
+      const el = h as HTMLElement;
+      if (!el.id) el.id = `aw-h-${i + 1}`;
+      list.push({ id: el.id, label: `Заголовок ${el.tagName[1]}`, text: el.textContent?.trim() ?? "" });
+    });
+    ed?.querySelectorAll("a[data-bookmark]").forEach((b) => {
+      const el = b as HTMLElement;
+      if (el.id) list.push({ id: el.id, label: "Закладка", text: el.getAttribute("data-bookmark") ?? el.id });
+    });
+    ed?.querySelectorAll("p.caption").forEach((c, i) => {
+      const el = c as HTMLElement;
+      if (!el.id) el.id = `aw-cap-${i + 1}`;
+      list.push({ id: el.id, label: "Название", text: el.textContent?.trim() ?? "" });
+    });
+    ed?.querySelectorAll("p.aw-fn-entry").forEach((c) => {
+      const el = c as HTMLElement;
+      if (el.id) list.push({ id: el.id, label: "Сноска", text: el.textContent?.trim().slice(0, 60) ?? "" });
+    });
+    return list;
+  });
+  const [sel, setSel] = useState(0);
+  const [text, setText] = useState("");
+  const ok = () => {
+    const t = targets[sel];
+    if (!t) return app.toastMsg("В документе нет заголовков, закладок или названий для ссылки", "error");
+    const display = (text.trim() || t.text || t.id).replace(/</g, "&lt;");
+    close();
+    setTimeout(() => app.act.html(`<a class="aw-xref" href="#${t.id}">${display}</a>`), 0);
+  };
+  return (
+    <Dialog title="Перекрёстная ссылка" width={520} onClose={close} onOk={ok} okLabel="Вставить">
+      {targets.length === 0 ? (
+        <p style={{ color: "var(--warning)" }}>Нет объектов: примените стили заголовков, вставьте закладку (Вставка → Закладка) или название объекта.</p>
+      ) : (
+        <>
+          <label>Ссылка на</label>
+          <select className="aw-field" size={8} style={{ width: "100%", height: 170, margin: "6px 0" }} value={sel} onChange={(e) => setSel(Number(e.target.value))} aria-label="Объект перекрёстной ссылки">
+            {targets.map((t, i) => <option key={t.id + i} value={i}>{t.label}: {t.text || t.id}</option>)}
+          </select>
+          <div className="aw-form" style={{ gridTemplateColumns: "110px 1fr" }}>
+            <label>Вставить текст ссылки</label>
+            <input className="aw-field" value={text} onChange={(e) => setText(e.target.value)} placeholder={targets[sel]?.text ?? ""} />
+          </div>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+function ChartDlg({ app, close }: { app: App; close: () => void }) {
+  const [type, setType] = useState<ChartType>("bar");
+  const [dataText, setDataText] = useState("Январь: 12\nФевраль: 19\nМарт: 7\nАпрель: 15");
+  const [caption, setCaption] = useState("Динамика по месяцам");
+  const data = parseChartData(dataText);
+  const ok = () => {
+    if (!data.values.length) return app.toastMsg("Не удалось прочитать данные: формат строки «Метка: значение»", "error");
+    close();
+    setTimeout(() => app.act.chart(data, type, caption.trim() || "Диаграмма"), 0);
+  };
+  return (
+    <Dialog title="Диаграмма" width={640} onClose={close} onOk={ok} okLabel="Вставить">
+      <div className="aw-form" style={{ gridTemplateColumns: "110px 1fr" }}>
+        <label>Тип</label>
+        <select className="aw-field" value={type} onChange={(e) => setType(e.target.value as ChartType)}>
+          <option value="bar">Гистограмма</option><option value="line">График (линейная)</option><option value="pie">Круговая</option>
+        </select>
+        <label>Данные</label>
+        <textarea className="aw-field" style={{ height: 110, padding: 6 }} value={dataText} onChange={(e) => setDataText(e.target.value)} aria-label="Данные диаграммы" />
+        <label>Название</label>
+        <input className="aw-field" value={caption} onChange={(e) => setCaption(e.target.value)} />
+      </div>
+      <p style={{ color: "var(--text2)" }}>Строки вида «Метка: значение» (также допустимы ; , или таб). Предпросмотр:</p>
+      <div style={{ textAlign: "center", border: "1px solid var(--line)", padding: 8, overflow: "auto" }} dangerouslySetInnerHTML={{ __html: buildChartSvg(data, type) }} />
+    </Dialog>
+  );
+}
+
+function EquationDlg({ app, close }: { app: App; close: () => void }) {
+  const [src, setSrc] = useState("a^2 + b_1 = c^2");
+  const html = linearToHtml(src);
+  const ok = () => {
+    if (!html) return app.toastMsg("Введите уравнение, например: a^2 + x/y = √(a+b)", "error");
+    close();
+    setTimeout(() => app.act.equation(html), 0);
+  };
+  return (
+    <Dialog title="Уравнение" width={560} onClose={close} onOk={ok} okLabel="Вставить">
+      <div className="aw-form" style={{ gridTemplateColumns: "120px 1fr" }}>
+        <label>Линейная запись</label>
+        <input className="aw-field" value={src} onChange={(e) => setSrc(e.target.value)} aria-label="Уравнение линейной записью" placeholder="a^2 + b_1 = c^2, x/y, √(a+b)" />
+      </div>
+      <p style={{ color: "var(--text2)" }}>Поддерживаются: ^ степень, _ индекс, / дробь, √(…) корень, скобки. Предпросмотр:</p>
+      <div className="aw-equation" style={{ textAlign: "center", fontSize: 20, border: "1px solid var(--line)", padding: "10px 6px", minHeight: 44 }} dangerouslySetInnerHTML={{ __html: html || "…" }} />
+    </Dialog>
+  );
+}
+
+function MailMergeDlg({ app, close }: { app: App; close: () => void }) {
+  const [csv, setCsv] = useState("Имя;Город;Сумма\nИван Петров;Москва;1500\nАнна Соколова;Казань;2300");
+  const [busy, setBusy] = useState(false);
+  const parsed = parseCsv(csv);
+  const insertField = (h: string) => {
+    app.act.text(`{{${h}}}`);
+    setTimeout(() => document.querySelector<HTMLTextAreaElement>('[aria-label="CSV данные слияния"]')?.focus(), 30);
+  };
+  const run = async () => {
+    if (!parsed.rows.length) return app.toastMsg("Нет строк данных: нужна первая строка заголовков и хотя бы одна строка", "error");
+    if (parsed.rows.length > 200) return app.toastMsg("За один запуск создаётся не более 200 документов", "error");
+    const ed = app.edRef.current;
+    if (!ed) return;
+    const template = cleanHtml(ed);
+    if (!/\{\{[^}]+\}\}/.test(template)) {
+      app.toastMsg("В шаблоне нет полей вида {{Имя}} — вставьте поля кнопками ниже или вручную в текст документа", "error");
+      return;
+    }
+    setBusy(true);
+    close();
+    let created = 0;
+    let failed = 0;
+    for (let i = 0; i < parsed.rows.length; i++) {
+      const row = parsed.rows[i];
+      const title = `${app.doc.title} — ${row[parsed.headers[0]] || String(i + 1)}`.slice(0, 200);
+      try {
+        const r = await fetch("/api/documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, html: mergeTemplate(template, row), page: app.doc.page, comments: [], language: app.doc.language }),
+        });
+        if (!r.ok) throw new Error(await r.text());
+        created++;
+      } catch {
+        failed++;
+      }
+    }
+    app.refreshDocs();
+    app.toastMsg(`Слияние выполнено: создано документов ${created}${failed ? `, ошибок: ${failed}` : ""}. Найти их можно в Файл → Открыть.`, failed ? "error" : "ok");
+  };
+  return (
+    <Dialog title="Слияние почты" width={640} onClose={close} onOk={busy ? undefined : () => void run()} okLabel={busy ? "Создание…" : "Создать документы"}>
+      <p style={{ color: "var(--text2)", marginTop: 0 }}>
+        1) В тексте шаблона вставьте поля вида <b>{"{{Имя}}"}</b> кнопками ниже (курсор — в документе). 2) Вставьте CSV (разделитель , или ;) или выберите файл.
+        3) Нажмите «Создать документы» — для каждой строки будет создан отдельный документ в хранилище.
+      </p>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        {parsed.headers.map((h) => (
+          <button key={h} className="aw-pbtn" onClick={() => insertField(h)} aria-label={`Вставить поле ${h}`}>{`{{${h}}}`}</button>
+        ))}
+        <label className="aw-pbtn" style={{ display: "inline-flex", alignItems: "center", cursor: "pointer" }}>
+          Файл CSV…
+          <input type="file" accept=".csv,text/csv" hidden onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            f.text().then(setCsv).catch(() => app.toastMsg("Не удалось прочитать CSV", "error"));
+            e.target.value = "";
+          }} />
+        </label>
+      </div>
+      <textarea className="aw-field" style={{ width: "100%", height: 130, padding: 6 }} value={csv} onChange={(e) => setCsv(e.target.value)} aria-label="CSV данные слияния" />
+      <p style={{ color: "var(--text2)" }}>Столбцы: {parsed.headers.join(", ") || "—"}. Строк данных: <b>{parsed.rows.length}</b>.</p>
+    </Dialog>
+  );
 }
 
 function CommentDlg({ app, close }: { app: App; close: () => void }) {

@@ -19,6 +19,7 @@ export type Settings = {
   defaultZoom: number;
   collapsedRibbon: boolean;
   showStatusWords: boolean;
+  viewMode: "print" | "web" | "read" | "outline";
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -39,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultZoom: 100,
   collapsedRibbon: false,
   showStatusWords: true,
+  viewMode: "print",
 };
 
 const KEY = "auraword.settings.v1";

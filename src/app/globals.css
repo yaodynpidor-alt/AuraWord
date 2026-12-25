@@ -169,7 +169,10 @@ select.aw-field { padding: 0 2px; }
 /* ---------- Document content ---------- */
 .aw-editor p, .aw-editor li, .aw-editor td, .aw-editor th { line-height: 1.08; }
 .aw-editor p { margin: 0 0 8pt; }
-.aw-editor h1, .aw-editor h2, .aw-editor h3, .aw-editor h4, .aw-editor h5, .aw-editor h6 { font-family: "Calibri Light", Calibri, Carlito, sans-serif; font-weight: 400; color: #2f5496; margin: 12pt 0 0; }
+.aw-editor h1, .aw-editor h2, .aw-editor h3, .aw-editor h4, .aw-editor h5, .aw-editor h6 { font-family: "Calibri Light", Calibri, Carlito, sans-serif; font-weight: 400; color: var(--aw-h1, #2f5496); margin: 12pt 0 0; }
+.aw-editor p.aw-h7 { font-size: 11pt; font-weight: 700; color: var(--aw-h1, #2f5496); margin: 10pt 0 0; }
+.aw-editor p.aw-h8 { font-size: 11pt; font-weight: 700; font-style: italic; color: var(--aw-h1, #2f5496); margin: 10pt 0 0; }
+.aw-editor p.aw-h9 { font-size: 11pt; color: var(--aw-h1, #2f5496); margin: 10pt 0 0; }
 .aw-editor h1 { font-size: 16pt; }
 .aw-editor h2 { font-size: 13pt; }
 .aw-editor h3 { font-size: 12pt; color: #1f3763; }
