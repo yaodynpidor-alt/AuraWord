@@ -1,0 +1,23 @@
+AuraWord Windows GUI smoke
+Launch method: CreateProcessW on the native EXE; not a physical double-click.
+Source commit: 5fb01bdae086605f89a8b2301c92117c549cdf10
+Workflow run ID: 51836085881
+EXE SHA256: F2E23F55BF8A6B1ACDDE85921EE2419E8D62F723096E61A6224E279BB6335C08
+DOCX fixture: generated native runtime fixture
+Fixture SHA256: 0CA4A46DC48F7A36F2F1FD2EFC703D0EF579B7E43BCDC72B8DA3598A76CC39CC
+PASS native EXE process creation
+PASS separate visible AuraWord window
+PASS non-empty native window bounds
+PASS no child browser/server process
+INFO window DPI: 96
+INFO window rect: 0,0 1044,788
+INFO screen: 1024x768 work=1024x768
+INFO initial foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ef0000
+PASS capture Home window
+INFO imported characters: 1549
+PASS DOCX mixed-run and hyperlink import
+PASS DOCX table import
+PASS DOCX sections and multipage content import
+PASS capture DOCX mixed runs, table, and references
+PASS capture DOCX final page
+RESULT PASS failures=0

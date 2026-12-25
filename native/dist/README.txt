@@ -9,8 +9,8 @@ ordinary use. Windows system Direct2D/DirectWrite/GDI libraries are required.
 
 Source provenance
 -----------------
-Source commit: aed5e045612935dd3438afaf35cb2dc4d2b2f550
-Native source fingerprint: 9aa89a053ec8b7e5b1b6c33309a4a35cc48c91b7d5174bc1ca27a7ec22e09c04
+Source commit: 5fb01bdae086605f89a8b2301c92117c549cdf10
+Native source fingerprint: f3f4450997cb667ea87b860e2ba0447b6e5cb3c3a19c3ead78f71ef4cd693b4b
 Toolchain: MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime
 
 The exact build and verification boundaries are recorded in VERIFICATION.txt
