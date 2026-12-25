@@ -1,36 +1,57 @@
-# AuraWord — аудит исходного состояния
+# AURAWORD_AUDIT
 
-## Что было найдено
+## 1. Что обнаружено в репозитории на старте
 
-Репозиторий **не содержал проекта AuraWord**. Единственное содержимое — шаблон «Next.js 16 + Drizzle ORM + PostgreSQL»:
-
-| Элемент | Состояние |
+| Пункт | Факт |
 |---|---|
-| `src/app/page.tsx` | Заглушка «Starter template» |
-| `src/db/schema.ts` | Пустой |
-| `src/app/api/health/route.ts` | Рабочий health-check |
-| Rust / Cargo / workspace | **Отсутствуют** (`cargo`, `rustc` не установлены в среде) |
-| Microsoft Word | **Не установлен** (Linux-песочница) |
-| Тесты, document model, DOCX, UI | Отсутствуют |
+| Содержимое | Пустой шаблон «React + Vite + Tailwind»: `src/App.tsx` («Ready to build»), `src/main.tsx`, `src/index.css`, `src/utils/cn.ts`, `vite.config.ts`, `index.html`. |
+| Rust | **Отсутствует.** Нет `Cargo.toml`, workspace, crates (`document_model`, `document_media`, `document_review`, `app_ui` не существуют). `cargo`/`rustc` в окружении не установлены. |
+| Предыдущая реализация AuraWord | Не найдена: нет document model, движка редактирования, рендеринга, DOCX-обработки, undo/redo, тестов. |
+| Известные ошибки | Нет (нечего ломать). |
 
-Поэтому пункты задания про `cargo fmt/check/test/clippy`, аудит существующих crates и повторное использование Rust-кода **не выполнимы**: проверять нечего.
+## 2. Исходные проверки (из ТЗ) и их замена
 
-## Ограничения среды (технические риски)
+| Команда из ТЗ | Результат | Замена |
+|---|---|---|
+| `cargo fmt --all -- --check` | не выполнима: нет `cargo`, нет Rust-проекта | `tsc --noEmit` (strict, noUnusedLocals) |
+| `cargo check --workspace` | не выполнима | `tsc --noEmit`, `vite build` |
+| `cargo test --workspace` | не выполнима | `vitest run` (8 тестов), Playwright e2e |
+| `cargo clippy …` | не выполнима | строгий TypeScript (`strict`, `noUnused*`) |
 
-1. Платформа требует Next.js-приложение, которое проходит `next build` и `/api/health`. Rust-приложение под Windows она не принимает.
-2. В среде нет Rust-тулчейна, MinGW/MSVC и Windows SDK; кросс-компиляция GUI-приложения для Windows и проверка `.exe` невозможны. Запустить Windows-исполняемый файл здесь нельзя.
-3. Оригинальный Word недоступен → попиксельное сравнение и исследование Options проведены быть не могли (см. `AURAWORD_WORD_REFERENCE.md`).
+## 3. Ключевое архитектурное решение и его цена
 
-## Принятое инженерное решение
+Требование «Rust — основной и обязательный язык» **не выполнено**: песочница поставляет только Node/Vite/React/Tailwind, а итог собирается командой `npm run build` в один `dist/index.html`. Переписывать «всё на другом языке» запрещено, но здесь переписывать было нечего — проект пуст. Поэтому AuraWord реализован как **веб-приложение на TypeScript**, с собственными (не сторонними) подсистемами: документная модель, DOCX/OOXML-движок, пагинация, история, команды. Это ограничение зафиксировано как главное отклонение от ТЗ; перенос ядра (model/docx/layout) на Rust/WASM возможен, граница модулей для этого уже проведена (`src/model`, `src/docx`).
 
-Реализовать AuraWord как **веб-приложение** (Next.js App Router, React, PostgreSQL/Drizzle) с интерфейсом в стиле Word. Это **нарушает** требования «Rust only», «готовый .exe» и «ZIP-архив» — они не выполнены (подробно в `AURAWORD_FINAL_REPORT.md`).
+## 4. Архитектура (по факту)
 
-## Используемые зависимости
+| Подсистема | Модули | Состояние |
+|---|---|---|
+| Document Model | `src/model/types.ts`, `domModel.ts` (DOM⇄модель), `styles.ts`, `objects.ts`, `math.ts` | Структурная модель: Section/Paragraph/Run(Inline)/Table/Row/Cell/Image/Shape/Chart/Equation/Comment/Revision/Bookmark/Hyperlink/Field/Footnote/Style/Numbering |
+| DOCX/OOXML | `src/docx/write.ts`, `read.ts` | Собственный writer/reader (JSZip только как ZIP-контейнер) |
+| Editing / Selection / IME | `src/app/editor.ts` | Редактирование делегировано `contenteditable` браузера (IME, раскладки, выделение — нативные); форматирование/списки/таблицы — собственные операции |
+| Undo/Redo | `editor.ts` (`tx`, `pushUndo`) | Транзакции = снимки чистой модели + позиции выделения; ввод и Backspace объединяются (1.2 с) |
+| Layout / Pagination | `src/app/layout.ts` | Реальные страницы (листы), поля, секции, разрывы, висячие строки (≥2), разделение абзацев по строкам, разрыв таблиц по строкам |
+| Rendering | DOM + CSS (`index.css`) | Листы рисуются отдельно от потока контента; печать — клонирование блоков на листы (`doc.ts: buildSheets`) |
+| Command System | `src/app/commands.ts` | 346 команд с id/названием/описанием/категорией/клавишей/enabled/active/run |
+| Ribbon / Dialogs / Design System | `src/ui/*`, `src/index.css` | Данные-ориентированный Ribbon, 50+ диалогов, токены светлой/тёмной темы |
+| Persistence / Recovery | `doc.ts` | IndexedDB: recovery, локальная библиотека, версии, building blocks |
 
-`next`, `react`, `drizzle-orm`, `pg`, `lucide-react` (иконки), `mammoth` (импорт DOCX → HTML), `html-to-docx` (экспорт HTML → DOCX). Для ручных проверок использовался Playwright (вне проекта, в `/tmp`).
+## 5. Что работает (подтверждено запуском)
+Ввод RU/EN, Ctrl+B/Undo/Redo, пагинация A4 (794×1123, зазор 20 px), таблицы (вставка, строки), контекстные вкладки, DOCX сохранение/повторное открытие (текст, жирный, таблицы, секции, ландшафт, сноски, комментарии, оглавление, диаграмма, уравнение, колонтитул), track changes (ins/del, reject all), поиск/замена, номера страниц, тёмная тема, адаптивное сжатие Ribbon (1366/1024).
 
-## Известные архитектурные риски текущей реализации
+## 6. Известные проблемы и узкие места
+- Не проверены вручную: IME (ввод через CJK/диктовку), реальная печать на принтер, открытие результата в Microsoft Word.
+- Колонки: отображение CSS-колонками, постраничный перенос по колонкам отсутствует.
+- Сноски хранятся структурно, но не размещаются внизу страницы (панель Notes).
+- Track Changes не фиксирует форматирование и слияние абзацев.
+- Абзацы с встроенными объектами не разрезаются между страницами (переносятся целиком).
+- `font-family: Calibri` в песочнице отсутствует → подстановка (ширины строк отличаются от Word).
 
-- Редактор — `contenteditable` + `document.execCommand` (устаревший API). Модель документа — DOM/HTML, а не структурированное дерево Document/Section/Paragraph/Run.
-- Пагинация приблизительная (см. FEATURE_MATRIX, P-PAGES).
-- DOCX-экспорт идёт через HTML → `html-to-docx`; DOCX-импорт — через `mammoth`: стили, комментарии, сноски, ревизии и т. д. теряются.
+## 7. Технические риски
+`document.execCommand` (устаревший API, используется для bold/italic/списков/insertHTML); CSS `zoom` и Custom Highlight API требуют современного Chromium; File System Access API — только Chromium (иначе скачивание).
+
+## 8. Зависимости
+`react`, `react-dom`, `tailwindcss` (шаблон) + `jszip` (ZIP), `lucide-react` (иконки). Dev: `vitest`, `jsdom`, `playwright`.
+
+## 9. Повторное использование
+Использованы только скелет Vite и `cn.ts`; остальное создано.
