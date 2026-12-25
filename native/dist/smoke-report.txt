@@ -1,0 +1,33 @@
+AuraWord Windows GUI smoke
+Launch method: CreateProcessW on the native EXE; not a physical double-click.
+PASS native EXE process creation
+PASS separate visible AuraWord window
+PASS non-empty native window bounds
+PASS no child browser/server process
+INFO window DPI: 96
+INFO window rect: 0,0 1044,788
+PASS capture Home window
+PASS capture tab 02-home.png
+PASS capture tab 03-insert.png
+PASS capture tab 04-draw.png
+PASS capture tab 05-design.png
+PASS capture tab 06-layout.png
+PASS capture tab 07-references.png
+PASS capture tab 08-mailings.png
+PASS capture tab 09-review.png
+PASS capture tab 10-view.png
+PASS capture tab 11-help.png
+PASS Unicode keyboard input delivery
+PASS select all and copy text
+FAIL Undo removes inserted text
+PASS Redo restores inserted text
+PASS Cut and paste round-trip
+PASS capture formatting state
+PASS mouse drag selection and copy
+PASS capture mouse selection
+PASS vertical/horizontal scroll and zoom commands
+FAIL Title Bar maximize command
+PASS Title Bar restore command
+FAIL window resize command
+PASS capture resized window
+RESULT FAIL failures=3
