@@ -417,6 +417,15 @@ int wmain(int argc, wchar_t** argv) {
     reporter.Check(maximizeClick && IsZoomed(hwnd) != 0, "Title Bar maximize command");
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"16-maximized.bmp")),
                    "capture maximized window");
+    // Diagnostic probe: distinguish a missed hit test from the system command
+    // path. Keep the window restored before the actual restore-button check.
+    const LRESULT directMaximize = SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE, 0);
+    Sleep(250);
+    reporter.output << "INFO direct SC_MAXIMIZE returned=" << directMaximize << "\n";
+    LogWindowState(reporter.output, hwnd, "after direct SC_MAXIMIZE");
+    SendMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0);
+    Sleep(250);
+    LogWindowState(reporter.output, hwnd, "after direct SC_RESTORE");
     GetClientRect(hwnd, &client);
     const bool restoreClick = RealClick(hwnd, (client.right - client.left) - 69, 18);
     Sleep(250);
