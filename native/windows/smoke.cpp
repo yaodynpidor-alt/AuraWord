@@ -411,10 +411,27 @@ int wmain(int argc, wchar_t** argv) {
     RECT client{};
     GetClientRect(hwnd, &client);
     const int width = client.right - client.left;
+    POINT clientOrigin{};
+    ClientToScreen(hwnd, &clientOrigin);
+    reporter.output << "INFO client origin: " << clientOrigin.x << ',' << clientOrigin.y << "\n";
+    for (const int probeX : {width - 69, width - 56, width - 45}) {
+        POINT screenPoint{probeX, 18};
+        ClientToScreen(hwnd, &screenPoint);
+        const LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0,
+                                         MAKELPARAM(screenPoint.x, screenPoint.y));
+        reporter.output << "INFO hit-test client-x=" << probeX << " screen="
+                        << screenPoint.x << ',' << screenPoint.y << " code=" << hit << "\n";
+    }
     const bool maximizeClick = RealClick(hwnd, width - 69, 18);
     Sleep(250);
     LogWindowState(reporter.output, hwnd, "after maximize click");
     reporter.Check(maximizeClick && IsZoomed(hwnd) != 0, "Title Bar maximize command");
+    if (!IsZoomed(hwnd)) {
+        const bool alternateClick = RealClick(hwnd, width - 56, 18);
+        Sleep(250);
+        reporter.output << "INFO alternate maximize click delivered=" << alternateClick << "\n";
+        LogWindowState(reporter.output, hwnd, "after alternate maximize click");
+    }
     reporter.Check(CaptureWindow(hwnd, JoinPath(screenshotDirectory, L"16-maximized.bmp")),
                    "capture maximized window");
     // Diagnostic probe: distinguish a missed hit test from the system command
