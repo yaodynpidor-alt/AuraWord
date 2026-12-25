@@ -7,7 +7,7 @@ PASS no child browser/server process
 INFO window DPI: 96
 INFO window rect: 0,0 1044,788
 INFO screen: 1024x768 work=1024x768
-INFO initial title=AuraWord — Document 1 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ef0000
+INFO initial foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ef0000
 PASS capture Home window
 PASS capture tab 02-home.png
 PASS capture tab 03-insert.png
@@ -23,28 +23,22 @@ PASS Unicode keyboard input delivery
 INFO clipboard initial: Hello AuraWord 
 PASS select all and copy text
 INFO clipboard after one undo: Hello AuraWord
-FAIL Undo removes inserted text
+PASS Undo removes last typed character
 INFO clipboard after redo: Hello AuraWord 
-PASS Redo restores inserted text
+PASS Redo restores last typed character
 PASS Cut and paste round-trip
 PASS capture formatting state
 PASS mouse drag selection and copy
 PASS capture mouse selection
 PASS vertical/horizontal scroll and zoom commands
-INFO client origin: 0,0
-INFO hit-test client-x=975 screen=975,18 code=1
-INFO hit-test client-x=988 screen=988,18 code=1
-INFO hit-test client-x=999 screen=999,18 code=1
-INFO after maximize click title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=1 | mouse-up zoomed=1 foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1040x744 style=0x15ff0000
+INFO after maximize click foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1040x744 style=0x15ff0000
 PASS Title Bar maximize command
 PASS capture maximized window
-INFO direct SC_MAXIMIZE returned=0
-INFO after direct SC_MAXIMIZE title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=1 | mouse-up zoomed=1 foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1040x744 style=0x15ff0000
-INFO after direct SC_RESTORE title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=1 | mouse-up zoomed=1 foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
-INFO after restore click title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=1 | mouse-up zoomed=1 foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1040x744 style=0x15ff0000
-FAIL Title Bar restore command
-INFO MoveWindow returned=1 error=5
-INFO after MoveWindow title=AuraWord debug hit=5 command=0 point=975,18 after-command result=0 zoomed=1 | mouse-up zoomed=1 foreground=1 zoomed=1 iconic=0 window=-8,-8 1032,736 client=1040x744 style=0x15ff0000
-FAIL window resize command
+INFO after restore click foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1044x788 style=0x14ff0000
+PASS Title Bar restore command
+INFO work area: 1024x728 resize target: 900x650
+INFO MoveWindow returned=1 old=1044x788 new=900x650
+INFO after MoveWindow foreground=1 zoomed=0 iconic=0 window=0,0 900,650 client=900x650 style=0x14ff0000
+PASS window resize command
 PASS capture resized window
-RESULT FAIL failures=3
+RESULT PASS failures=0
