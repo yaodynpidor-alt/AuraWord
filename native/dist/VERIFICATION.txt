@@ -1,11 +1,11 @@
 AuraWord Windows x64 verification
 
-Source commit: 04d1e452cadecd3912eb024c0e4f01d99569fe0b
-Native source fingerprint: 2b93b9e82347c493d9a5e126129dea79ca4b443728714a68f002125b5fb83bad
+Source commit: 5b4c2f1166fa98ec80ced3c01c558702c99535f3
+Native source fingerprint: a35a77400ced37b8e8939c03079a950cb8ec994674e214c1e011d6b16e37c2b8
 Toolchain: MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime
 Build/test summary: MSVC x64 Release build; CTest Release; Windows CLI DOCX smoke
 Runtime summary: Windows GUI smoke: FAIL (exit 1); see native/dist/smoke-report.txt and native/dist/screenshots.
-EXE SHA256: e986b40e4428de3df7cb5670b2cc47ed270b0174ee0a20a23f26aa90e575c3b8
+EXE SHA256: d070ee7deff5339e8d28ea8177b117f7d16df926581d765c15f8a28666343e7d
 
 The ZIP contains AuraWord.exe, README.txt, and VERIFICATION.txt. The packaging
 step verifies that the EXE entry in the ZIP is byte-identical to the standalone
