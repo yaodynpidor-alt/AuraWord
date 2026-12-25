@@ -10,7 +10,7 @@
 
 | Путь | Описание |
 |------|----------|
-| `dist/index.html` | Собранное одноклавиатурное веб-приложение (~799 KB, vite-plugin-singlefile) |
+| `dist/index.html` | Собранное веб-приложение (~799 KB, vite-plugin-singlefile) |
 | `src/` | Исходный код TypeScript/React (модель документа, DOCX reader/writer, редактор, лента, диалоги, автосохранение) |
 | `tests/` | Тесты (vitest, Playwright e2e) |
 | `artifacts/` | Скриншоты интерфейса + образец DOCX |
