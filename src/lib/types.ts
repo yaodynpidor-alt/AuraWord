@@ -12,6 +12,17 @@ export type PageSettings = {
   fontFamily: string;
   fontSize: number; // pt
   hyphenation: boolean;
+  // Optional fields below are persisted inside the existing `page` JSONB column,
+  // so no schema migration is required to store them.
+  trackChanges?: boolean; // режим записи исправлений (Track Changes)
+  theme?: string; // id темы документа (см. THEMES)
+};
+
+export const THEMES: Record<string, { label: string; fontFamily: string; fontSize: number; heading: string }> = {
+  office: { label: "Тема Office", fontFamily: "Calibri", fontSize: 11, heading: "#2f5496" },
+  academic: { label: "Академическая", fontFamily: "Times New Roman", fontSize: 12, heading: "#000000" },
+  modern: { label: "Современная", fontFamily: "Segoe UI", fontSize: 11, heading: "#185abd" },
+  contrast: { label: "Контрастная", fontFamily: "Arial", fontSize: 11, heading: "#000000" },
 };
 
 export type CommentItem = {

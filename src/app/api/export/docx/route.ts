@@ -1,4 +1,5 @@
 import HTMLtoDOCX from "html-to-docx";
+import { augmentDocx, stripDocxTokens, type DocxMeta } from "@/lib/docxAugment";
 
 export const runtime = "nodejs";
 
@@ -8,6 +9,8 @@ const SIZES: Record<string, [number, number]> = {
   Letter: [12240, 15840],
   Legal: [12240, 20160],
 };
+
+type ExportMeta = DocxMeta;
 
 export async function POST(req: Request) {
   try {
@@ -23,6 +26,7 @@ export async function POST(req: Request) {
         footer?: string;
         pageNumbers?: boolean;
       };
+      meta?: ExportMeta;
     };
     if (typeof body.html !== "string") {
       return Response.json({ error: "html is required" }, { status: 400 });
@@ -52,12 +56,27 @@ export async function POST(req: Request) {
       },
       p?.footer ? `<p>${p.footer}</p>` : undefined,
     );
-    const data = buf instanceof Buffer ? buf : Buffer.from(await (buf as Blob).arrayBuffer());
+    let data: Buffer | Uint8Array = buf instanceof Buffer ? buf : Buffer.from(await (buf as Blob).arrayBuffer());
+    const meta = body.meta;
+    const warnings: string[] = [];
+    if (meta && (meta.comments?.length || meta.notes?.length || meta.revisions?.length || meta.toc || meta.trackChanges)) {
+      try {
+        data = await augmentDocx(data, meta);
+      } catch (e) {
+        warnings.push(`Не удалось записать комментарии/сноски/исправления в DOCX: ${(e as Error).message}`);
+        try {
+          data = await stripDocxTokens(data);
+        } catch {
+          /* plain DOCX without editor tokens on a best-effort basis */
+        }
+      }
+    }
     const name = encodeURIComponent((body.title || "Document") + ".docx");
     return new Response(new Uint8Array(data), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "Content-Disposition": `attachment; filename*=UTF-8''${name}`,
+        ...(warnings.length ? { "X-AuraWord-Warnings": encodeURIComponent(warnings.join(" | ")) } : {}),
       },
     });
   } catch (e) {

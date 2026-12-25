@@ -6,10 +6,10 @@ import {
   Pilcrow, Printer, Replace, Ruler as RulerIcon, Scissors, Search, Shapes, Square, Strikethrough, Subscript, Superscript, Table as TableIcon, Trash2,
   Type, Underline, Omega, RemoveFormatting, Palette, PanelTop, PanelBottom, Hash, SeparatorHorizontal, Droplet, Moon, ZoomIn, Maximize, Sparkles,
   Merge, Split, ListChecks, Rows3, Columns3, ArrowUpToLine, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, RotateCw, RotateCcw, SpellCheck,
-  ChevronUp, MessageSquareOff, CaseSensitive, Heading, ListMinus,
+  ChevronUp, MessageSquareOff, CaseSensitive, Heading, ListMinus, BarChart3, Sigma, Network, Mail, Check, X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { FONTS, LANGUAGES, PAGE_SIZES, SIZES, type PageSettings } from "@/lib/types";
+import { FONTS, LANGUAGES, PAGE_SIZES, SIZES, THEMES, type PageSettings } from "@/lib/types";
 import { TABLE_STYLES } from "@/lib/tables";
 import { STYLE_DEFS, type App } from "./AuraWord";
 import { Btn, Col, ColorMenu, Group, MenuItem, MenuLabel, MenuSep, Popover, Row, Sep } from "./ui";
@@ -327,6 +327,17 @@ function Insert({ app }: { app: App }) {
       <Group label="Иллюстрации">
         <Btn large icon={ImageIcon} label="Рисунок" tip={{ name: "Рисунки", desc: "Вставить рисунок из файла (PNG, JPEG, GIF, BMP, WebP, SVG)" }} onClick={() => document.getElementById("aw-img-input")?.click()} />
         <Btn large icon={Shapes} label="Фигуры" tip={{ name: "Фигуры", desc: "Вставить линию или текстовую фигуру" }} menu={(close) => <>{shapes.map(([n, h]) => <MenuItem key={n} label={n} close={close} onClick={() => act.block(h)} />)}</>} />
+        <Col>
+          <CB app={app} id="chart" icon={BarChart3} label="Диаграмма" />
+          <CB app={app} id="equation" icon={Sigma} label="Уравнение" />
+          <Btn icon={Network} label="SmartArt" tip={{ name: "SmartArt", desc: "Вставить блок-схему, организационную или циклическую диаграмму; тексты блоков редактируются в документе" }} menu={(close) => (
+            <>
+              <MenuItem label="Процесс (блоки со стрелками)" close={close} onClick={() => act.diagram("process")} />
+              <MenuItem label="Организационная схема" close={close} onClick={() => act.diagram("org")} />
+              <MenuItem label="Цикл" close={close} onClick={() => act.diagram("cycle")} />
+            </>
+          )} />
+        </Col>
       </Group>
       <Group label="Ссылки">
         <Btn large icon={LinkIcon} label="Ссылка" tip={{ name: "Ссылка", desc: "Вставить гиперссылку", shortcut: "Ctrl+K" }} onClick={app.commands.link.run} />
@@ -371,6 +382,15 @@ function Design({ app }: { app: App }) {
   const presets: [string, number, number][] = [["По умолчанию (1,08 / 8 пт)", 1.08, 8], ["Без интервалов", 1, 0], ["Компактный (1,0 / 4 пт)", 1, 4], ["Свободный (1,5 / 10 пт)", 1.5, 10], ["Двойной (2,0 / 0 пт)", 2, 0]];
   return (
     <>
+      <Group label="Темы документа">
+        <Btn large icon={Palette} label="Тема" tip={{ name: "Тема документа", desc: "Пресет шрифта по умолчанию и цвета заголовков для всего документа" }} menu={(close) => (
+          <>
+            {Object.entries(THEMES).map(([id, t]) => (
+              <MenuItem key={id} label={`${t.label}: ${t.fontFamily}, ${t.fontSize} пт`} checked={(p.theme ?? "office") === id} close={close} onClick={() => act.pageSettings({ theme: id, fontFamily: t.fontFamily, fontSize: t.fontSize })} />
+            ))}
+          </>
+        )} />
+      </Group>
       <Group label="Форматирование документа">
         <Btn large icon={Type} label="Шрифты" tip={{ name: "Шрифты документа", desc: "Шрифт по умолчанию для всего документа" }} menu={(close) => <div style={{ maxHeight: 320, overflow: "auto" }}>{FONTS.map((f) => <MenuItem key={f} label={f} checked={p.fontFamily === f} close={close} onClick={() => act.pageSettings({ fontFamily: f })} />)}</div>} />
         <Btn large icon={ListMinus} label="Интервал" tip={{ name: "Интервал между абзацами", desc: "Применить ко всем абзацам документа" }} menu={(close) => (
@@ -422,6 +442,13 @@ function References({ app }: { app: App }) {
         <Btn large icon={ListChecks} label="Оглавление" tip={{ name: "Оглавление", desc: "Вставляет оглавление по стилям «Заголовок 1–3» или обновляет существующее" }} onClick={app.act.toc} />
         <Btn large icon={Replace} label="Обновить" disabled={!app.edRef.current?.querySelector("[data-toc]")} tip={{ name: "Обновить таблицу", desc: "Пересчитать заголовки и номера страниц" }} onClick={app.act.toc} />
       </Group>
+      <Group label="Сноски">
+        <CB app={app} id="footnote" icon={Superscript} large label="Сноска" />
+        <CB app={app} id="endnote" icon={Subscript} large label="Концевая сноска" />
+      </Group>
+      <Group label="Ссылки">
+        <CB app={app} id="crossref" icon={LinkIcon} large label="Перекрёстная ссылка" />
+      </Group>
       <Group label="Название">
         <Btn large icon={Hash} label="Название" tip={{ name: "Вставить название", desc: "Подпись с автоматической нумерацией" }} menu={(close) => (
           <>
@@ -463,7 +490,28 @@ function Review({ app }: { app: App }) {
         </Col>
       </Group>
       <Group label="Запись исправлений">
-        <Btn large icon={Pilcrow} label="Исправления" disabled tip={{ name: "Исправления", desc: "Не реализовано в этой версии (см. AURAWORD_FEATURE_MATRIX.md)" }} />
+        <Btn large icon={Pilcrow} label="Исправления" active={app.doc.page.trackChanges} tip={{ name: "Исправления", desc: "Записывать вставки и удаления как исправления (Track Changes). Ctrl+Shift+E", shortcut: "Ctrl+Shift+E" }} onClick={app.commands.toggleTrack.run} />
+        <Col>
+          <Btn icon={Check} label="Принять" tip={{ name: "Принять исправление", desc: "Применить исправление под курсором" }} onClick={app.commands.acceptChange.run} />
+          <Btn icon={X} label="Отклонить" tip={{ name: "Отклонить исправление", desc: "Отменить исправление под курсором" }} onClick={app.commands.rejectChange.run} />
+        </Col>
+        <Col>
+          <Btn label="Принять все" tip={{ name: "Принять все исправления" }} onClick={app.commands.acceptAllChanges.run} />
+          <Btn label="Отклонить все" tip={{ name: "Отклонить все исправления" }} onClick={app.commands.rejectAllChanges.run} />
+        </Col>
+      </Group>
+    </>
+  );
+}
+
+function Mailings({ app }: { app: App }) {
+  return (
+    <>
+      <Group label="Слияние">
+        <CB app={app} id="mailmerge" icon={Mail} large label="Слияние почты" />
+        <Col>
+          <Btn icon={Mail} label="Поля слияния" tip={{ name: "Поля слияния", desc: "Шаблон: вставьте {{Поле}} в текст документа, данные — CSV (заголовки + строки). Для каждой строки создаётся отдельный документ." }} onClick={() => app.setDialog({ name: "mailmerge" })} />
+        </Col>
       </Group>
     </>
   );
@@ -471,10 +519,19 @@ function Review({ app }: { app: App }) {
 
 function View({ app }: { app: App }) {
   const { settings, setSettings } = app;
+  const mode = settings.viewMode;
+  const setMode = (m: typeof mode) => {
+    setSettings({ viewMode: m });
+    if (m === "read") setTimeout(() => app.fitWidth(), 60);
+    if (m === "web" || m === "print") setTimeout(() => app.scheduleLayout(30), 30);
+  };
   return (
     <>
       <Group label="Режимы">
-        <Btn large icon={FileText} label="Разметка" active tip={{ name: "Разметка страницы", desc: "Единственный реализованный режим просмотра" }} />
+        <Btn large icon={FileText} label="Разметка" active={mode === "print"} tip={{ name: "Разметка страницы", desc: "Страницы с полями и колонтитулами" }} onClick={() => setMode("print")} />
+        <Btn large icon={BookOpen} label="Чтение" active={mode === "read"} tip={{ name: "Режим чтения", desc: "Документ только для просмотра, без линейки" }} onClick={() => setMode("read")} />
+        <Btn large icon={Columns3} label="Веб" active={mode === "web"} tip={{ name: "Веб-разметка", desc: "Непрерывный поток без разбивки на страницы" }} onClick={() => setMode("web")} />
+        <Btn large icon={ListTree} label="Структура" active={mode === "outline"} tip={{ name: "Структура", desc: "Показаны только заголовки; основной текст скрыт (в печати и экспорте не затрагивается)" }} onClick={() => setMode("outline")} />
       </Group>
       <Group label="Показать">
         <Col>
@@ -645,6 +702,7 @@ export function Ribbon({ app, tab }: { app: App; tab: string }) {
       {tab === "layout" && <Layout app={app} />}
       {tab === "references" && <References app={app} />}
       {tab === "review" && <Review app={app} />}
+      {tab === "mailings" && <Mailings app={app} />}
       {tab === "view" && <View app={app} />}
       {tab === "help" && <Help app={app} />}
       {tab === "tableDesign" && <TableDesign app={app} />}

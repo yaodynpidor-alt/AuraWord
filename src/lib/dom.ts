@@ -324,6 +324,142 @@ function gapBg(start: number, height: number) {
   return `linear-gradient(to bottom, transparent ${a}px, var(--aw-gap) ${a}px, var(--aw-gap) ${b}px, transparent ${b}px)`;
 }
 
+/**
+ * Range that a pending deletion input event would remove (used by
+ * Track Changes to wrap deleted text in <del> instead of deleting it).
+ * Returns null for deletions we do not track (paragraph merges, at
+ * document boundaries, empty selections).
+ */
+export function deletionRange(ed: HTMLElement, range: Range, inputType: string): Range | null {
+  if (!range.collapsed) return range.cloneRange();
+  const backward = inputType.includes("Backward");
+  const forward = inputType.includes("Forward");
+  if (!backward && !forward) return null;
+  const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement?.closest(".aw-pagegap") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const segs: { node: Text | null; start: number; len: number }[] = [];
+  let text = "";
+  let lastBlock: Element | null = null;
+  while (walker.nextNode()) {
+    const t = walker.currentNode as Text;
+    const blk = t.parentElement?.closest(BLOCK_SEL) ?? null;
+    if (lastBlock && blk !== lastBlock) {
+      segs.push({ node: null, start: text.length, len: 1 });
+      text += "\n";
+    }
+    lastBlock = blk;
+    segs.push({ node: t, start: text.length, len: t.data.length });
+    text += t.data;
+  }
+  let pos: number | null = null;
+  const sc = range.startContainer;
+  if (sc.nodeType === 3) {
+    const seg = segs.find((s) => s.node === sc);
+    if (seg) pos = seg.start + range.startOffset;
+  } else {
+    const el = sc as Element;
+    const pickText = (node: Node | null): Text | null => {
+      if (!node) return null;
+      if (node.nodeType === 3) return node as Text;
+      for (const ch of Array.from(node.childNodes)) {
+        const f = pickText(ch);
+        if (f) return f;
+      }
+      return null;
+    };
+    const child = Array.from(el.childNodes)[range.startOffset] ?? null;
+    const tNode = pickText(child) ?? pickText(el);
+    const seg = tNode ? segs.find((s) => s.node === tNode) : segs.find((s) => s.node && (el.compareDocumentPosition(s.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    if (seg) pos = seg.start;
+  }
+  if (pos == null) return null;
+  let s = pos;
+  let e = pos;
+  const stepBack = (from: number) => {
+    if (from <= 0) return from;
+    let i = from - 1;
+    const code = text.charCodeAt(i);
+    if (code >= 0xdc00 && code <= 0xdfff && i > 0) i--; // surrogate pair
+    return i;
+  };
+  const stepFwd = (from: number) => {
+    if (from >= text.length) return from;
+    const code = text.charCodeAt(from);
+    return code >= 0xd800 && code <= 0xdbff ? from + 2 : from + 1;
+  };
+  if (backward) {
+    if (inputType.includes("Word")) {
+      const m = text.slice(0, pos).match(/(\s*\S+|\s+)$/);
+      s = m ? pos - m[1].length : stepBack(pos);
+    } else if (inputType.includes("Line")) {
+      const nl = text.slice(0, pos).lastIndexOf("\n");
+      s = nl + 1;
+    } else s = stepBack(pos);
+  } else {
+    if (inputType.includes("Word")) {
+      const m = text.slice(pos).match(/^(\S+\s*|\s+)/);
+      e = m ? pos + m[1].length : stepFwd(pos);
+    } else if (inputType.includes("Line")) {
+      const nl = text.indexOf("\n", pos);
+      e = nl === -1 ? text.length : nl;
+    } else e = stepFwd(pos);
+  }
+  if (s >= e) return null;
+  const locate = (idx: number, isEnd: boolean) => {
+    for (const seg of segs) {
+      if (!seg.node) continue;
+      if (idx >= seg.start && (isEnd ? idx <= seg.start + seg.len : idx < seg.start + seg.len)) return { n: seg.node, o: idx - seg.start };
+    }
+    return null;
+  };
+  const a = locate(s, false);
+  const b = locate(e, true);
+  if (!a || !b) return null;
+  const b1 = a.n.parentElement?.closest(BLOCK_SEL);
+  const b2 = b.n.parentElement?.closest(BLOCK_SEL);
+  if (b1 && b2 && b1 !== b2) return null; // do not track paragraph merges
+  const out = document.createRange();
+  out.setStart(a.n, a.o);
+  out.setEnd(b.n, b.o);
+  return out;
+}
+
+/* ---------- Footnotes / endnotes ---------- */
+
+export function renumberFootnotes(ed: HTMLElement) {
+  const counters: Record<string, number> = { footnote: 0, endnote: 0 };
+  const byId = new Map<string, { kind: string; n: number }>();
+  ed.querySelectorAll<HTMLElement>("sup.aw-fn[data-fn]").forEach((marker) => {
+    const kind = marker.dataset.kind === "endnote" ? "endnote" : "footnote";
+    const n = ++counters[kind];
+    byId.set(marker.dataset.fn ?? "", { kind, n });
+    const a = marker.querySelector("a");
+    const anchor = kind === "footnote" ? "fn" : "en";
+    if (a) {
+      a.textContent = String(n);
+      a.setAttribute("href", `#${anchor}-${n}`);
+    } else marker.textContent = String(n);
+  });
+  ed.querySelectorAll<HTMLElement>("p.aw-fn-entry[data-fn]").forEach((entry) => {
+    const known = byId.get(entry.dataset.fn ?? "");
+    const kind = entry.dataset.kind === "endnote" ? "endnote" : known?.kind ?? "footnote";
+    const n = known?.n ?? ++counters[kind];
+    const anchor = kind === "footnote" ? "fn" : "en";
+    entry.id = `${anchor}-${n}`;
+    const sup = entry.querySelector(":scope > sup");
+    if (sup) sup.textContent = String(n);
+  });
+  // Footnote sections always live at the very end of the document
+  // (Word shows footnotes at page bottom / endnotes at document end).
+  const sections = Array.from(ed.querySelectorAll<HTMLElement>("section.aw-footnotes"));
+  sections
+    .sort((a, b) => (a.dataset.kind === "endnote" ? 1 : 0) - (b.dataset.kind === "endnote" ? 1 : 0))
+    .forEach((sec) => {
+      if (sec.parentElement === ed) ed.appendChild(sec);
+    });
+}
+
 export function textStats(text: string) {
   const words = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’\-]*/gu) ?? []).length;
   return { words, chars: text.replace(/\s/g, "").length, charsWithSpaces: text.length };

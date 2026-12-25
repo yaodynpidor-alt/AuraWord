@@ -2,15 +2,19 @@
 import { FileText, Redo2, Save, Search, Undo2 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BLOCK_SEL, blocksInRange, cleanHtml, currentRange, elementOf, findRanges, fixFontSizes, getOffsets,
-  layoutPages, mapTextInRange, normalizeEditor, sanitizeHtml, setHighlights, setOffsets, stripGaps, textStats, wrapSelection,
+  BLOCK_SEL, blocksInRange, cleanHtml, currentRange, deletionRange, elementOf, findRanges, fixFontSizes, getOffsets,
+  layoutPages, mapTextInRange, normalizeEditor, renumberFootnotes, sanitizeHtml, setHighlights, setOffsets, stripGaps, textStats, wrapSelection,
 } from "@/lib/dom";
+import { buildChartHtml, buildDiagramHtml, type ChartData, type ChartType, type DiagramKind } from "@/lib/chart";
+import type { DocxMeta } from "@/lib/docxAugment";
 import { useSettings, type Settings } from "@/lib/settings";
 import {
   buildTableHtml, deleteCol, deleteRow, equalizeCols, equalizeRows, insertCol, insertRow, mergeCells, restyleTable,
   setBorders, sortTable, splitCell, type Cell,
 } from "@/lib/tables";
-import { CM, DEFAULT_PAGE, GAP, SIZES, pageDims, type CommentItem, type DocState, type PageSettings } from "@/lib/types";
+import { CM, DEFAULT_PAGE, GAP, SIZES, THEMES, pageDims, type CommentItem, type DocState, type PageSettings } from "@/lib/types";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 import { Backstage } from "./Backstage";
 import { Dialogs, FindPanel, type DialogState } from "./Dialogs";
 import { Ribbon, ribbonTabs } from "./Ribbon";
@@ -118,6 +122,13 @@ function useAppInternal() {
     const ed = edRef.current;
     if (!ed || composing.current) return;
     const p = docRef.current.page;
+    if (settingsRef.current.viewMode === "web") {
+      stripGaps(ed);
+      ed.style.minHeight = "";
+      const res = { pages: 1, stride: pageDims(p).h + GAP, contentH: pageDims(p).h };
+      setLayout((prev) => (prev.pages === 1 ? prev : res));
+      return;
+    }
     const res = layoutPages(ed, p, zoomRef.current);
     const total = res.pages * res.stride - GAP;
     ed.style.minHeight = Math.max(total, pageDims(p).h) + "px";
@@ -565,7 +576,19 @@ function useAppInternal() {
       const r = await fetch("/api/import/docx", { method: "POST", body: fd });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
-      loadDoc({ ...blankDoc(), title: j.title }, j.html, true);
+      const page = { ...blankDoc().page, ...(j.page ?? {}), margins: { ...DEFAULT_PAGE.margins, ...(j.page?.margins ?? {}) } };
+      let html = j.html as string;
+      const notes = (Array.isArray(j.notes) ? j.notes : []) as { id: number; kind: string; text: string }[];
+      const buildSection = (kind: string) => {
+        const list = notes.filter((n) => n.kind === kind);
+        if (!list.length) return "";
+        const anchor = kind === "footnote" ? "fn" : "en";
+        return `<section class="aw-footnotes" data-kind="${kind}"><hr>${list
+          .map((n, i) => `<p class="aw-fn-entry" data-fn="${n.id}" data-kind="${kind}" id="${anchor}-${i + 1}"><sup>${i + 1}</sup> ${n.text.split(/\n+/).filter(Boolean).map(esc).join("<br>") || "…"}</p>`)
+          .join("")}</section>`;
+      };
+      html += buildSection("footnote") + buildSection("endnote");
+      loadDoc({ ...blankDoc(), title: j.title, page, comments: Array.isArray(j.comments) ? j.comments : [] }, html, true);
       setBackstage(null);
       toastMsg(`Импортирован «${file.name}»` + (j.warnings?.length ? `. Предупреждений импорта: ${j.warnings.length}` : ""), j.warnings?.length ? "info" : "ok");
     } catch (e) {
@@ -573,32 +596,129 @@ function useAppInternal() {
     }
   }), [guard, loadDoc, toastMsg]);
 
-  const exportHtmlForDocx = useCallback(() => {
+  const exportHtmlForDocx = useCallback((): { html: string; meta: DocxMeta } => {
     const ed = edRef.current!;
     const c = document.createElement("div");
     c.innerHTML = cleanHtml(ed);
+    const meta: DocxMeta = {};
     const st: Record<string, string> = {
       title: "font-size:28pt;margin:0;", subtitle: "font-size:11pt;color:#5a5a5a;", caption: "font-size:9pt;font-style:italic;color:#44546a;", nospace: "margin:0;",
+      "aw-h7": "font-size:11pt;font-weight:bold;", "aw-h8": "font-size:11pt;font-weight:bold;font-style:italic;", "aw-h9": "font-size:11pt;",
     };
     c.querySelectorAll<HTMLElement>("p").forEach((p) => {
       for (const k of Object.keys(st)) if (p.classList.contains(k)) p.setAttribute("style", st[k] + (p.getAttribute("style") ?? ""));
     });
     c.querySelectorAll<HTMLElement>("blockquote").forEach((b) => b.setAttribute("style", "font-style:italic;margin-left:40px;margin-right:40px;" + (b.getAttribute("style") ?? "")));
-    c.querySelectorAll("[data-toc]").forEach((t) => t.removeAttribute("contenteditable"));
+    // Equations: fractions -> (num)/(den), script spans -> real sup/sub.
+    c.querySelectorAll<HTMLElement>("span.aw-equation").forEach((eq) => {
+      eq.querySelectorAll<HTMLElement>(".eq-frac").forEach((f) => {
+        const num = f.querySelector(".eq-num")?.textContent ?? "";
+        const den = f.querySelector(".eq-den")?.textContent ?? "";
+        f.replaceWith(document.createTextNode(`(${num})/(${den})`));
+      });
+      eq.querySelectorAll<HTMLElement>("span.eq-sup").forEach((s) => {
+        const sup = document.createElement("sup");
+        sup.append(...Array.from(s.childNodes));
+        s.replaceWith(sup);
+      });
+      eq.querySelectorAll<HTMLElement>("span.eq-sub").forEach((s) => {
+        const sub = document.createElement("sub");
+        sub.append(...Array.from(s.childNodes));
+        s.replaceWith(sub);
+      });
+    });
+    // Charts: DOCX cannot hold our inline SVG editably — emit the data table.
+    c.querySelectorAll<HTMLElement>("div.aw-chart").forEach((ch) => {
+      let tableHtml = "";
+      try {
+        const data = JSON.parse(decodeURIComponent(ch.dataset.chart ?? "")) as ChartData;
+        const rows = data.labels.map((l, i) => `<tr><td>${esc(l)}</td><td>${data.values[i] ?? ""}</td></tr>`).join("");
+        tableHtml = `<table border="1"><tbody>${rows}</tbody></table>`;
+      } catch {
+        tableHtml = "";
+      }
+      if (tableHtml) {
+        const wrap = document.createElement("div");
+        wrap.innerHTML = tableHtml;
+        ch.replaceWith(...Array.from(wrap.childNodes));
+      } else ch.remove();
+    });
+    // TOC field tokens around the cached entries.
+    const toc = c.querySelector("[data-toc]");
+    if (toc) {
+      toc.removeAttribute("contenteditable");
+      const paras = Array.from(toc.querySelectorAll("p"));
+      const first = paras[0];
+      const last = paras[paras.length - 1];
+      if (first) first.insertBefore(document.createTextNode("§TOC§"), first.firstChild);
+      if (last) last.appendChild(document.createTextNode("§/TOC§"));
+      meta.toc = true;
+    }
+    // Footnotes/endnotes: markers become tokens, entries leave the body.
+    const notes: NonNullable<DocxMeta["notes"]> = [];
+    c.querySelectorAll<HTMLElement>("section.aw-footnotes p.aw-fn-entry").forEach((entry) => {
+      const id = Number(entry.dataset.fn) || 0;
+      const kind = entry.dataset.kind === "endnote" ? "endnote" : "footnote";
+      const clone = entry.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll("sup").forEach((s) => s.remove());
+      clone.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
+      notes.push({ id, kind, text: (clone.textContent ?? "").trim() });
+    });
+    if (notes.length) {
+      meta.notes = notes;
+      c.querySelectorAll<HTMLElement>("sup.aw-fn[data-fn]").forEach((marker) => {
+        const id = Number(marker.dataset.fn) || 0;
+        const tok = marker.dataset.kind === "endnote" ? `§EN${id}§` : `§FN${id}§`;
+        marker.replaceWith(document.createTextNode(tok));
+      });
+      c.querySelectorAll("section.aw-footnotes").forEach((s) => s.remove());
+    }
+    // Comments: token-wrapped anchors + structured metadata.
+    const comments: NonNullable<DocxMeta["comments"]> = [];
+    c.querySelectorAll<HTMLElement>("span.aw-comment[data-cid]").forEach((span) => {
+      const cid = Number(span.dataset.cid) || 0;
+      const found = docRef.current.comments.find((x) => x.id === cid);
+      if (found) comments.push({ id: cid, author: found.author, date: found.date, text: found.text, replies: found.replies });
+      span.insertBefore(document.createTextNode(`§CM${cid}§`), span.firstChild);
+      span.appendChild(document.createTextNode(`§/CM${cid}§`));
+    });
+    if (comments.length) meta.comments = comments;
+    // Tracked revisions: token-wrapped insertions/deletions.
+    const revisions: NonNullable<DocxMeta["revisions"]> = [];
+    let revSeq = 0;
+    c.querySelectorAll("ins.aw-ins, del.aw-del, ins[data-author], del[data-author]").forEach((el) => {
+      const seq = ++revSeq;
+      revisions.push({
+        id: seq,
+        kind: el.tagName === "DEL" ? "del" : "ins",
+        author: el.getAttribute("data-author") ?? undefined,
+        date: el.getAttribute("data-date") || undefined,
+      });
+      const upper = el.tagName === "DEL" ? "DEL" : "INS";
+      el.insertBefore(document.createTextNode(`§${upper}${seq}§`), el.firstChild);
+      el.appendChild(document.createTextNode(`§/${upper}${seq}§`));
+    });
+    if (revisions.length) meta.revisions = revisions;
+    meta.trackChanges = !!docRef.current.page.trackChanges || revisions.length > 0;
     c.querySelectorAll<HTMLElement>("img").forEach((img) => {
       const w = img.style.width || (img.getAttribute("width") ? img.getAttribute("width") + "px" : "");
       if (w) img.setAttribute("width", String(parseInt(w)));
       if (img.style.height && img.style.height !== "auto") img.setAttribute("height", String(parseInt(img.style.height)));
     });
-    return c.innerHTML;
+    return { html: c.innerHTML, meta };
   }, []);
 
   const exportDocx = useCallback(async () => {
     flush();
     const d = docRef.current;
     try {
-      const r = await fetch("/api/export/docx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: d.title, html: exportHtmlForDocx(), page: d.page }) });
+      const { html, meta } = exportHtmlForDocx();
+      const r = await fetch("/api/export/docx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: d.title, html, page: d.page, meta }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `HTTP ${r.status}`);
+      const warnHeader = r.headers.get("X-AuraWord-Warnings");
+      if (warnHeader) {
+        try { toastMsg(decodeURIComponent(warnHeader), "info"); } catch { /* ignore */ }
+      }
       const blob = await r.blob();
       if (blob.size < 100) throw new Error("Получен пустой файл");
       const a = document.createElement("a");
@@ -981,6 +1101,82 @@ function useAppInternal() {
           }
         });
       },
+      /* track changes */
+      toggleTrack: () => {
+        const on = !docRef.current.page.trackChanges;
+        updateDoc({ page: { ...docRef.current.page, trackChanges: on } });
+        pushState(true);
+        toastMsg(on ? "Запись исправлений включена: ввод и удаления будут помечаться" : "Запись исправлений выключена", "info");
+      },
+      resolveChange: (accept: boolean, scope: "cursor" | "all") => {
+        edit(() => {
+          const ed = edRef.current!;
+          const applyTo = (el: Element) => {
+            const isIns = el.tagName === "INS";
+            const keep = isIns === accept;
+            if (keep) el.replaceWith(...Array.from(el.childNodes));
+            else el.remove();
+          };
+          const isRev = (el: Element) => el.matches("ins.aw-ins, del.aw-del, ins[data-author], del[data-author]");
+          if (scope === "all") {
+            const all = Array.from(ed.querySelectorAll("ins,del")).filter(isRev);
+            if (!all.length) return "В документе нет исправлений для обработки";
+            [...all].reverse().forEach((el) => { if (ed.contains(el)) applyTo(el); });
+            toastMsg(accept ? `Принято исправлений: ${all.length}` : `Отклонено исправлений: ${all.length}`, "ok");
+            return;
+          }
+          const r = currentRange(ed) ?? savedRange.current;
+          const el = elementOf(r?.startContainer ?? null)?.closest("ins,del");
+          if (!el || !isRev(el)) return "Поставьте курсор внутрь исправления (подчёркнутой вставки или зачёркнутого удаления)";
+          applyTo(el);
+        });
+      },
+      /* footnotes / endnotes */
+      footnote: (kind: "footnote" | "endnote") => {
+        edit(() => {
+          const ed = edRef.current!;
+          const ids = Array.from(ed.querySelectorAll<HTMLElement>("sup.aw-fn[data-fn]")).map((e) => Number(e.dataset.fn) || 0);
+          const entries = Array.from(ed.querySelectorAll<HTMLElement>("p.aw-fn-entry[data-fn]")).map((e) => Number(e.dataset.fn) || 0);
+          const id = Math.max(0, ...ids, ...entries) + 1;
+          let sec = ed.querySelector<HTMLElement>(`section.aw-footnotes[data-kind="${kind}"]`);
+          if (!sec) {
+            sec = document.createElement("section");
+            sec.className = "aw-footnotes";
+            sec.dataset.kind = kind;
+            sec.innerHTML = "<hr>";
+            ed.appendChild(sec);
+          }
+          const entry = document.createElement("p");
+          entry.className = "aw-fn-entry";
+          entry.dataset.fn = String(id);
+          entry.dataset.kind = kind;
+          entry.innerHTML = `<sup>•</sup> Текст ${kind === "footnote" ? "сноски" : "концевой сноски"}`;
+          sec.appendChild(entry);
+          document.execCommand("insertHTML", false, `<sup class="aw-fn" data-fn="${id}" data-kind="${kind}"><a href="#${kind === "footnote" ? "fn" : "en"}-0">0</a></sup>&nbsp;`);
+          renumberFootnotes(ed);
+          const rg = document.createRange();
+          rg.selectNodeContents(entry);
+          rg.collapse(false);
+          const s = window.getSelection();
+          s?.removeAllRanges();
+          s?.addRange(rg);
+          savedRange.current = rg.cloneRange();
+          ed.appendChild(sec);
+          renumberFootnotes(ed);
+        });
+      },
+      /* charts / diagrams / equations */
+      chart: (data: ChartData, type: ChartType, caption?: string) => A.block(buildChartHtml(data, type, caption)),
+      diagram: (kind: DiagramKind) => {
+        const defaults: Record<DiagramKind, string[]> = {
+          process: ["Шаг 1", "Шаг 2", "Шаг 3"],
+          org: ["Руководитель", "Отдел 1", "Отдел 2", "Отдел 3"],
+          cycle: ["Этап 1", "Этап 2", "Этап 3"],
+        };
+        A.block(buildDiagramHtml(kind, defaults[kind]));
+        toastMsg("Схема вставлена — тексты блоков можно редактировать прямо в документе", "info");
+      },
+      equation: (innerHtml: string) => A.html(`<span class="aw-equation">${innerHtml}</span>`),
       /* tables */
       withCell: (fn: (t: HTMLTableElement, cell: Cell) => string | void) => {
         edit(() => {
@@ -1192,6 +1388,7 @@ const KEYMAP: Record<string, string> = {
   "ctrl+b": "bold", "ctrl+i": "italic", "ctrl+u": "underline", "ctrl+l": "alignL", "ctrl+e": "alignC", "ctrl+r": "alignR", "ctrl+j": "alignJ",
   "ctrl+=": "sub", "ctrl+shift++": "sup", "ctrl+shift+=": "sup", "ctrl+z": "undo", "ctrl+y": "redo", "ctrl+shift+z": "redo", "ctrl+shift+v": "pasteText",
   "ctrl+k": "link", "ctrl+d": "fontDialog", "ctrl+enter": "pageBreak", "ctrl+shift+>": "grow", "ctrl+shift+<": "shrink", "ctrl+n": "new", "ctrl+shift+8": "marks",
+  "ctrl+shift+e": "toggleTrack",
 };
 
 export default function AuraWord() {
@@ -1336,6 +1533,8 @@ export default function AuraWord() {
   const dims = pageDims(doc.page);
   const m = doc.page.margins;
   const totalH = Math.max(layout.pages * layout.stride - GAP, dims.h);
+  const isWeb = settings.viewMode === "web";
+  const showRulerNow = settings.showRuler && settings.viewMode !== "read";
 
   /* editor events */
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1366,13 +1565,69 @@ export default function AuraWord() {
   };
 
   const onBeforeInput = (e: React.FormEvent<HTMLDivElement>) => {
-    const t = (e.nativeEvent as InputEvent).inputType;
+    const ie = e.nativeEvent as InputEvent;
+    const t = ie.inputType;
     if (t === "historyUndo") {
       e.preventDefault();
       app.undo();
-    } else if (t === "historyRedo") {
+      return;
+    }
+    if (t === "historyRedo") {
       e.preventDefault();
       app.redo();
+      return;
+    }
+    // Track Changes: typing becomes <ins>, deletions become <del>.
+    if (!app.doc.page.trackChanges) return;
+    const ed = edRef.current;
+    const sel = window.getSelection();
+    if (!ed || !sel || !sel.rangeCount) return;
+    const range = sel.getRangeAt(0);
+    if (!ed.contains(range.startContainer)) return;
+    const author = app.settings.author;
+    const isRevEl = (el: Element | null) => !!el?.closest("ins.aw-ins, del.aw-del, ins[data-author], del[data-author]");
+    const wrapDeleted = (r: Range) => {
+      const del = document.createElement("del");
+      del.className = "aw-del";
+      del.dataset.author = author;
+      del.dataset.date = new Date().toISOString();
+      del.appendChild(r.cloneContents());
+      r.deleteContents();
+      r.insertNode(del);
+      return del;
+    };
+    if (t === "insertText" && ie.data != null) {
+      const anchorEl = elementOf(range.startContainer);
+      if (isRevEl(anchorEl)) return; // already inside a tracked insertion/deletion
+      e.preventDefault();
+      app.flush();
+      const caret = range.cloneRange();
+      if (!caret.collapsed) {
+        const del = wrapDeleted(caret.cloneRange());
+        caret.setStartAfter(del);
+        caret.collapse(true);
+      }
+      sel.removeAllRanges();
+      sel.addRange(caret);
+      const text = ie.data.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      document.execCommand("insertHTML", false, `<ins class="aw-ins" data-author="${esc(author)}" data-date="${new Date().toISOString()}">${text}</ins>`);
+      app.schedulePush();
+      return;
+    }
+    if (t.startsWith("delete")) {
+      const inDel = Array.from(ed.querySelectorAll("del")).some((d) => d.hasAttribute("data-author") && range.intersectsNode(d));
+      if (inDel) return; // deleting already-deleted text is a real deletion
+      const target = deletionRange(ed, range, t);
+      if (!target || target.collapsed) return;
+      e.preventDefault();
+      app.flush();
+      const del = wrapDeleted(target);
+      const caret = document.createRange();
+      caret.setStartAfter(del);
+      caret.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(caret);
+      app.schedulePush();
     }
   };
 
@@ -1413,6 +1668,13 @@ export default function AuraWord() {
     if (cm) {
       app.setActiveCid(Number(cm.dataset.cid));
       app.setShowComments(true);
+    }
+    const fnLink = t.closest("sup.aw-fn a");
+    if (fnLink) {
+      e.preventDefault();
+      const href = fnLink.getAttribute("href") ?? "";
+      if (href.startsWith("#")) document.getElementById(href.slice(1))?.scrollIntoView({ block: "center" });
+      return;
     }
     const a = t.closest("a");
     if (a && (e.ctrlKey || e.metaKey)) {
@@ -1508,8 +1770,8 @@ export default function AuraWord() {
               <div className="aw-sheet" style={{ width: dims.w, transform: `scale(${zoom})`, background: doc.page.background }}>
                 <div
                   ref={edRef}
-                  className={`aw-editor ${settings.showMarks ? "marks" : ""} ${doc.page.hyphenation ? "hyph" : ""}`}
-                  contentEditable
+                  className={`aw-editor ${settings.showMarks ? "marks" : ""} ${doc.page.hyphenation ? "hyph" : ""} ${isWeb ? "view-web" : ""} ${settings.viewMode === "outline" ? "view-outline" : ""} ${settings.viewMode === "read" ? "view-read" : ""}`}
+                  contentEditable={settings.viewMode !== "read"}
                   suppressContentEditableWarning
                   spellCheck={settings.spellcheck}
                   lang={doc.language}
@@ -1525,17 +1787,19 @@ export default function AuraWord() {
                   onCompositionStart={() => (app.composing.current = true)}
                   onCompositionEnd={() => { app.composing.current = false; app.schedulePush(); }}
                   style={{
-                    width: dims.w, minHeight: dims.h,
-                    padding: `${m.top * CM}px ${m.right * CM}px ${m.bottom * CM}px ${m.left * CM}px`,
+                    width: isWeb ? "100%" : dims.w,
+                    minHeight: isWeb ? undefined : dims.h,
+                    padding: isWeb ? "36px 52px" : `${m.top * CM}px ${m.right * CM}px ${m.bottom * CM}px ${m.left * CM}px`,
                     fontFamily: `"${doc.page.fontFamily}", Carlito, Calibri, "Segoe UI", Arial, sans-serif`,
                     fontSize: doc.page.fontSize + "pt",
-                    columnCount: doc.page.columns > 1 ? doc.page.columns : undefined,
+                    columnCount: !isWeb && doc.page.columns > 1 ? doc.page.columns : undefined,
                     columnGap: doc.page.columns > 1 ? "1cm" : undefined,
-                    boxShadow: doc.page.pageBorder ? "inset 0 0 0 1px #000, inset 0 0 0 4px #fff, inset 0 0 0 5px #000" : undefined,
-                    background: "transparent",
+                    boxShadow: !isWeb && doc.page.pageBorder ? "inset 0 0 0 1px #000, inset 0 0 0 4px #fff, inset 0 0 0 5px #000" : undefined,
+                    background: isWeb ? "var(--ribbon)" : "transparent",
+                    ...({ "--aw-h1": THEMES[doc.page.theme ?? "office"]?.heading ?? "#2f5496" } as React.CSSProperties),
                   }}
                 />
-                <div className="aw-overlay" aria-hidden>
+                {!isWeb && (<div className="aw-overlay" aria-hidden>
                   {Array.from({ length: layout.pages }).map((_, k) => (
                     <div key={k}>
                       {doc.page.header && <div className="hf" style={{ top: k * layout.stride + (m.top * CM) / 2 - 8 }}>{doc.page.header}</div>}
@@ -1547,7 +1811,7 @@ export default function AuraWord() {
                       {doc.page.watermark && <div className="wm" style={{ top: k * layout.stride + dims.h / 2 - 50 }}>{doc.page.watermark}</div>}
                     </div>
                   ))}
-                </div>
+                </div>)}
               </div>
             </div>
           </div>
@@ -1707,7 +1971,8 @@ function StatusBar({ app }: { app: App }) {
       <button className="stat" onClick={() => app.setDialog({ name: "language" })} title="Язык">{doc.language}</button>
       <span style={{ color: "var(--text2)" }}>{app.dirty ? "Есть несохранённые изменения" : "Все изменения сохранены"}</span>
       <span style={{ flex: 1 }} />
-      <button className="aw-btn" aria-label="Режим разметки" aria-pressed="true" title="Разметка страницы" style={{ fontSize: 11 }}>Разметка</button>
+      <button className="aw-btn" aria-label="Режим просмотра" aria-pressed="true" title="Режим просмотра (вкладка «Вид»)" style={{ fontSize: 11 }} onClick={() => app.setTab("view")}>{app.settings.viewMode === "read" ? "Чтение" : app.settings.viewMode === "web" ? "Веб" : app.settings.viewMode === "outline" ? "Структура" : "Разметка"}</button>
+      {app.doc.page.trackChanges && <span style={{ color: "var(--error)", fontWeight: 600 }} title="Идёт запись исправлений (Track Changes)">Исправления: запись</span>}
       <button className="aw-btn" aria-label="Уменьшить масштаб" onClick={() => app.setZoom(zoom - 0.1)}>−</button>
       <input type="range" min={10} max={300} value={Math.round(zoom * 100)} aria-label="Масштаб" onChange={(e) => app.setZoom(Number(e.target.value) / 100)} />
       <button className="aw-btn" aria-label="Увеличить масштаб" onClick={() => app.setZoom(zoom + 0.1)}>+</button>
