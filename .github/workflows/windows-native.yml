@@ -1,0 +1,83 @@
+name: Windows native Release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [arena/46455f6b-auraword]
+  workflow_dispatch:
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure MSVC x64 Release
+        shell: pwsh
+        run: |
+          cmake -S native -B build/windows -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+
+      - name: Build Windows Release and portable tests
+        shell: pwsh
+        run: |
+          cmake --build build/windows --config Release --target auraword_desktop auraword_core_tests auraword_cli --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "Windows Release build failed" }
+          ctest --test-dir build/windows -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "Windows CTest failed" }
+
+      - name: Windows CLI DOCX smoke
+        shell: pwsh
+        run: |
+          $cli = Join-Path $PWD 'build/windows/Release/auraword_cli.exe'
+          $inputDocx = Join-Path $env:RUNNER_TEMP 'auraword-ci-input.docx'
+          $outputDocx = Join-Path $env:RUNNER_TEMP 'auraword-ci-output.docx'
+          & $cli new $inputDocx 'Windows CI'
+          if ($LASTEXITCODE -ne 0) { throw "CLI new failed" }
+          & $cli roundtrip $inputDocx $outputDocx
+          if ($LASTEXITCODE -ne 0) { throw "CLI roundtrip failed" }
+          & $cli text $outputDocx
+          if ($LASTEXITCODE -ne 0) { throw "CLI text failed" }
+          & $cli layout $outputDocx
+          if ($LASTEXITCODE -ne 0) { throw "CLI layout failed" }
+
+      - name: Record native source fingerprint
+        shell: pwsh
+        run: |
+          $fingerprint = & "$PWD/native/windows/source-fingerprint.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "Source fingerprint failed" }
+          $fingerprint | Set-Content -NoNewline (Join-Path $env:RUNNER_TEMP 'auraword-source-fingerprint.txt')
+
+      - name: Package and verify candidate archive
+        shell: pwsh
+        run: |
+          $fingerprint = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'auraword-source-fingerprint.txt')
+          $commit = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Could not determine source commit" }
+          $exe = Join-Path $PWD 'build/windows/Release/auraword_desktop.exe'
+          & "$PWD/native/windows/package.ps1" `
+            -ExePath $exe `
+            -OutputDir "$PWD/native/dist" `
+            -Commit $commit `
+            -SourceFingerprint $fingerprint `
+            -Toolchain 'MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime' `
+            -TestSummary 'MSVC x64 Release build; CTest Release; Windows CLI DOCX smoke' `
+            -RuntimeSummary 'Windows runtime smoke test: NOT RUN in this workflow.'
+          if ($LASTEXITCODE -ne 0) { throw "Packaging or ZIP verification failed" }
+
+      - name: Upload Windows candidate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraword-windows-x64-${{ github.sha }}
+          path: |
+            native/dist/AuraWord.exe
+            native/dist/AuraWord-Windows-x64.zip
+            native/dist/README.txt
+            native/dist/VERIFICATION.txt
+            native/dist/PROVENANCE.txt
+          if-no-files-found: warn
