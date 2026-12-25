@@ -1,7 +1,7 @@
-Source commit: 5aec063cbfe91d80997a15ffe7f1bb8a60da74c8
-Native source fingerprint: 43db0c7e19d324a0f3982de2b154bc28a15ae7ba096ebc526dc4a5a1d3f3f876
+Source commit: dd5a6c2623a6057c862c79523c81b609f6daec94
+Native source fingerprint: b2ba9446d7e65bc1b51e086747d2c0e8c6b9f3c3d56df8b1d53b2c6c565422a9
 Toolchain: MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime
 Build/test summary: MSVC x64 Release build; CTest Release; Windows CLI DOCX smoke
 Runtime summary: Windows GUI smoke: FAIL (exit 1); see native/dist/smoke-report.txt and native/dist/screenshots.
-EXE SHA256: 0d82751571358201f1fd4ff8fdd5b29ad08420e9e43494de468f4bd0a6c6322c
-ZIP SHA256: a222a60d68fd55b0df3dd89e21c770f5ef44abf247e7261fc5d5dcf23d386c70
+EXE SHA256: 625cdb771ec3ad38d406fc75e3180fb7de314a8d645c42d109cb72b972041e7f
+ZIP SHA256: b49792998c0a83ce694630fbc0acb8bf1ebb561b76f5e5b09bbd54274925e454

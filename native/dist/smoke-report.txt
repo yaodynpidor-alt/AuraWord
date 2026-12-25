@@ -6,6 +6,8 @@ PASS non-empty native window bounds
 PASS no child browser/server process
 INFO window DPI: 96
 INFO window rect: 0,0 1044,788
+INFO screen: 1024x768 work=1024x768
+INFO initial foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1011x732 style=0x14ef0000
 PASS capture Home window
 PASS capture tab 02-home.png
 PASS capture tab 03-insert.png
@@ -18,16 +20,24 @@ PASS capture tab 09-review.png
 PASS capture tab 10-view.png
 PASS capture tab 11-help.png
 PASS Unicode keyboard input delivery
+INFO clipboard initial: Hello AuraWord 
 PASS select all and copy text
+INFO clipboard after one undo: Hello AuraWord
 FAIL Undo removes inserted text
+INFO clipboard after redo: Hello AuraWord 
 PASS Redo restores inserted text
 PASS Cut and paste round-trip
 PASS capture formatting state
 PASS mouse drag selection and copy
 PASS capture mouse selection
 PASS vertical/horizontal scroll and zoom commands
+INFO after maximize click foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1011x732 style=0x14ff0000
 FAIL Title Bar maximize command
+PASS capture maximized window
+INFO after restore click foreground=1 zoomed=0 iconic=0 window=0,0 1044,788 client=1011x732 style=0x14ff0000
 PASS Title Bar restore command
+INFO MoveWindow returned=1 error=5
+INFO after MoveWindow foreground=1 zoomed=0 iconic=0 window=0,0 1044,768 client=1011x732 style=0x14ff0000
 FAIL window resize command
 PASS capture resized window
 RESULT FAIL failures=3
