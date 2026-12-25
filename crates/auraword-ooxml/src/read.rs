@@ -522,7 +522,7 @@ enum FieldState {
     #[default]
     Idle,
     Instr(String),
-    Placeholder(String),
+    Placeholder { instr: String, text: String },
 }
 
 fn parse_paragraph(ctx: &mut Ctx, p_el: &Element) -> Paragraph {
@@ -801,16 +801,21 @@ fn parse_run_into(
             "fldChar" => {
                 match val_attr(child) {
                     Some("begin") => *field = FieldState::Instr(String::new()),
-                    Some("separate") => *field = FieldState::Placeholder(String::new()),
+                    Some("separate") => {
+                        let instr = match std::mem::replace(field, FieldState::Idle) {
+                            FieldState::Instr(s) => s,
+                            _ => String::new(),
+                        };
+                        *field = FieldState::Placeholder {
+                            instr,
+                            text: String::new(),
+                        };
+                    }
                     Some("end") => {
-                        if let FieldState::Placeholder(ph) = std::mem::replace(
-                            field,
-                            FieldState::Idle,
-                        ) {
-                            let instr = String::new();
-                            // instr was retained below via placeholder state?
-                            let _ = instr;
-                            para.inlines.push(make_field("", &ph));
+                        if let FieldState::Placeholder { instr, text } =
+                            std::mem::replace(field, FieldState::Idle)
+                        {
+                            para.inlines.push(make_field(instr.trim(), &text));
                         } else {
                             *field = FieldState::Idle;
                         }

@@ -330,7 +330,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>, OoxmlError> {
         if doc.notes.values().any(|n| n.kind == NoteKind::Endnote) {
             ov("/word/endnotes.xml", CT_ENDNOTES, &mut root);
         }
-        if !core_props.is_empty() without_unused(core_props_is_empty(&core_props)) {
+        if !core_props.is_empty() {
             ov("/docProps/core.xml", CT_CORE_PROPS, &mut root);
         }
         if has_headers {

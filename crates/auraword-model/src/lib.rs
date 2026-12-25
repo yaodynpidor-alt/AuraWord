@@ -110,6 +110,26 @@ pub enum Inline {
     /// Line break inside a paragraph.
     Break,
     Tab,
+    /// Reference to a footnote/endnote body stored in `Document::notes`.
+    FootnoteRef(u32),
+    EndnoteRef(u32),
+    /// Comment range marker (start attached to following text run).
+    CommentMark(u32),
+    /// Hyperlink with target URL and editable display text.
+    Hyperlink {
+        url: String,
+        text: String,
+        props: CharProps,
+    },
+    /// Embedded picture. `drawing_xml` is the verbatim `<wp:inline>`/
+    /// `<wp:anchor>` fragment; the image bytes live in
+    /// `Document::preserved_parts[part_name]` and its relationship is kept
+    /// in `Document::preserved_rels`, so the picture round-trips exactly.
+    Image {
+        drawing_xml: String,
+        part_name: String,
+        alt: String,
+    },
 }
 
 impl Inline {
@@ -119,16 +139,20 @@ impl Inline {
             Inline::Text { text, .. } => text,
             Inline::Field { placeholder, .. } => placeholder,
             Inline::Break | Inline::Tab => "",
-            Inline::Chart(_) | Inline::Diagram(_) | Inline::Equation { .. } => {
-                ""
-            }
+            Inline::FootnoteRef(_) | Inline::EndnoteRef(_) | Inline::CommentMark(_) => "",
+            Inline::Hyperlink { text, .. } => text,
+            Inline::Chart(_) | Inline::Diagram(_) | Inline::Equation { .. } => "",
+            Inline::Image { .. } => "",
         }
     }
 
     pub fn is_object(&self) -> bool {
         matches!(
             self,
-            Inline::Chart(_) | Inline::Diagram(_) | Inline::Equation { .. }
+            Inline::Chart(_)
+                | Inline::Diagram(_)
+                | Inline::Equation { .. }
+                | Inline::Image { .. }
         )
     }
 }
@@ -287,6 +311,9 @@ pub struct Section {
     pub footer: String,
     pub header_story: Option<Vec<Block>>,
     pub footer_story: Option<Vec<Block>>,
+    /// Paragraph id at whose end this section terminates (section break).
+    /// `None` for the final section, whose `sectPr` ends the body.
+    pub ends_at_paragraph: Option<NodeId>,
 }
 
 /// A named style.
@@ -391,6 +418,9 @@ pub struct Document {
     /// Content-Type overrides for preserved parts (partname -> content type),
     /// so unknown parts keep their declarations on save.
     pub content_types: BTreeMap<String, String>,
+    /// Relationships (id -> (type, target)) belonging to preserved parts,
+    /// kept verbatim so unknown parts and pictures stay reachable.
+    pub preserved_rels: BTreeMap<String, (String, String)>,
 }
 
 impl Default for Document {
@@ -404,6 +434,7 @@ impl Default for Document {
                 footer: String::new(),
                 header_story: None,
                 footer_story: None,
+                ends_at_paragraph: None,
             }],
             body: Story::default(),
             styles: BTreeMap::new(),

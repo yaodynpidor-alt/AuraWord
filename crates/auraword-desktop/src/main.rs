@@ -16,7 +16,7 @@
 #![windows_subsystem = "windows"]
 
 use auraword_editor::{Anchor, Editor};
-use auraword_layout::{layout_document, ApproxMeasurer, LayoutResult};
+use auraword_layout::{layout_document, ApproxMeasurer, LayoutResult, Measurer};
 use auraword_model::Document;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -152,6 +152,19 @@ extern "system" {
     fn GetModuleHandleW(module_name: *const u16) -> HINSTANCE;
 }
 
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegGetValueW(
+        key: *mut c_void,
+        sub_key: *const u16,
+        value: *const u16,
+        flags: u32,
+        reserved: *mut u32,
+        data: *mut c_void,
+        size: *mut u32,
+    ) -> i32;
+}
+
 #[link(name = "imm32")]
 extern "system" {
     fn ImmGetCompositionStringW(
@@ -203,7 +216,6 @@ struct App {
     layout: LayoutResult,
     dpi: u32,
     dirty: bool,
-    seek_line: Option<(u32, usize)>, // (paragraph id, char offset) for caret
 }
 
 impl App {
@@ -338,7 +350,6 @@ impl App {
                 });
             }
         }
-        self.sync_caret_line();
     }
 }
 
@@ -395,10 +406,38 @@ fn ensure_font(dpi: u32) {
     });
 }
 
+thread_local! {
+    static DARK_CACHE: RefCell<Option<bool>> = const { RefCell::new(None) };
+}
+
 fn dark_mode_system() -> bool {
-    // No registry FFI in v0 shell: default to light UI. The full shell reads
-    // HKCU\...\Themes\Personalize\AppsUseLightTheme via winreg-equivalent FFI.
-    false
+    DARK_CACHE.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if let Some(v) = *slot {
+            return v;
+        }
+        // HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize
+        // AppsUseLightTheme (REG_DWORD): 0 = dark apps, 1 = light apps.
+        const HKEY_CURRENT_USER: usize = 0x8000_0001;
+        let sub_key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        let value_name = wide("AppsUseLightTheme");
+        let mut data: u32 = 1;
+        let mut size: u32 = 4;
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER as *mut c_void,
+                sub_key.as_ptr(),
+                value_name.as_ptr(),
+                0x0000_0010, // RRF_RT_REG_DWORD
+                std::ptr::null_mut(),
+                &mut data as *mut u32 as *mut c_void,
+                &mut size,
+            )
+        };
+        let dark = rc == 0 && data == 0;
+        *slot = Some(dark);
+        dark
+    })
 }
 
 extern "system" fn wnd_proc(
@@ -460,9 +499,10 @@ extern "system" fn wnd_proc(
                             // Caret marker: draw '|' at the caret column.
                             let col = caret.offset - line.start;
                             let prefix: String = line.text.chars().take(col).collect();
-                            let prefix_w = app.twips_to_px(
-                                auraword_layout::ApproxMeasurer::default_measure(&prefix),
-                            );
+                            let prefix_w = app.twips_to_px(ApproxMeasurer.measure(
+                                &prefix,
+                                &auraword_model::CharProps::default(),
+                            ));
                             let cw = wide("|");
                             unsafe {
                                 TextOutW(hdc, x + prefix_w, y, cw.as_ptr(), 1);
