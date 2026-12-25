@@ -821,6 +821,10 @@ void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
             (void)SendMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0);
             return;
         case ShellHitKind::Maximize: {
+            // Window commands must not be issued while the document drag
+            // capture owns the mouse button. Release it before SC_MAXIMIZE;
+            // otherwise Win32 can ignore the command during this mouse-down.
+            if (GetCapture() == hwnd_) ReleaseCapture();
             const LRESULT result = SendMessageW(hwnd_, WM_SYSCOMMAND,
                                IsZoomed(hwnd_) ? SC_RESTORE : SC_MAXIMIZE, 0);
             SetWindowTextW(hwnd_, (debug_title + L" after-command result=" +
