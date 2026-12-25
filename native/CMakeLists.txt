@@ -71,6 +71,22 @@ if(WIN32)
     else()
         target_compile_options(auraword_desktop PRIVATE -Wall -Wextra -Wpedantic)
     endif()
+
+    # Native Win32 smoke harness. It is a test executable, not part of the
+    # shipped AuraWord.exe, and exercises a real window on a Windows runner.
+    add_executable(auraword_windows_smoke windows/smoke.cpp)
+    target_link_libraries(auraword_windows_smoke PRIVATE user32 gdi32)
+    target_compile_definitions(auraword_windows_smoke PRIVATE
+        UNICODE
+        _UNICODE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+        _WIN32_WINNT=0x0A00
+        WINVER=0x0A00
+    )
+    if(MSVC)
+        target_compile_options(auraword_windows_smoke PRIVATE /W4 /permissive- /EHsc /utf-8)
+    endif()
 else()
     message(STATUS "auraword_desktop requires Windows; portable core and tests remain available")
 endif()

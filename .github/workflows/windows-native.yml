@@ -45,7 +45,7 @@ jobs:
       - name: Build Windows Release and portable tests
         shell: pwsh
         run: |
-          cmake --build build/windows --config Release --target auraword_desktop auraword_core_tests auraword_cli --parallel 2
+          cmake --build build/windows --config Release --target auraword_desktop auraword_core_tests auraword_cli auraword_windows_smoke --parallel 2
           if ($LASTEXITCODE -ne 0) { throw "Windows Release build failed" }
           ctest --test-dir build/windows -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw "Windows CTest failed" }
@@ -65,6 +65,42 @@ jobs:
           & $cli layout $outputDocx
           if ($LASTEXITCODE -ne 0) { throw "CLI layout failed" }
 
+      - name: Windows GUI smoke
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        id: smoke
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $smokeExe = Join-Path $PWD 'build/windows/Release/auraword_windows_smoke.exe'
+          if (-not (Test-Path $smokeExe)) { throw "Windows smoke executable was not built" }
+          $shots = Join-Path $env:RUNNER_TEMP 'auraword-smoke-shots'
+          if (Test-Path $shots) { Remove-Item -Recurse -Force $shots }
+          & $smokeExe (Join-Path $PWD 'build/windows/Release/auraword_desktop.exe') "$PWD/native/dist" $shots
+          $smokeExit = $LASTEXITCODE
+          $smokeExit | Set-Content -NoNewline (Join-Path $env:RUNNER_TEMP 'auraword-smoke-exit.txt')
+          if ($smokeExit -ne 0) { throw "Windows GUI smoke failed; inspect smoke-report.txt" }
+
+      - name: Convert GUI captures to PNG
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'auraword-smoke-shots'
+          $destination = Join-Path $PWD 'native/dist/screenshots'
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          if (Test-Path $source) {
+            Add-Type -AssemblyName System.Drawing
+            Get-ChildItem -LiteralPath $source -Filter '*.bmp' | ForEach-Object {
+              $bitmap = [System.Drawing.Bitmap]::FromFile($_.FullName)
+              try {
+                $png = Join-Path $destination ([System.IO.Path]::GetFileNameWithoutExtension($_.Name) + '.png')
+                $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+              }
+              finally {
+                $bitmap.Dispose()
+              }
+            }
+          }
+
       - name: Record native source fingerprint
         shell: pwsh
         run: |
@@ -79,6 +115,16 @@ jobs:
           $commit = & git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { throw "Could not determine source commit" }
           $exe = Join-Path $PWD 'build/windows/Release/auraword_desktop.exe'
+          $runtimeSummary = 'Windows runtime smoke test: NOT RUN in this workflow.'
+          $smokeExitFile = Join-Path $env:RUNNER_TEMP 'auraword-smoke-exit.txt'
+          if (Test-Path $smokeExitFile) {
+            $smokeExit = [int](Get-Content -Raw $smokeExitFile)
+            if ($smokeExit -eq 0) {
+              $runtimeSummary = 'Windows GUI smoke: PASS; see native/dist/smoke-report.txt and native/dist/screenshots.'
+            } else {
+              $runtimeSummary = "Windows GUI smoke: FAIL (exit $smokeExit); see native/dist/smoke-report.txt and native/dist/screenshots."
+            }
+          }
           & "$PWD/native/windows/package.ps1" `
             -ExePath $exe `
             -OutputDir "$PWD/native/dist" `
@@ -86,7 +132,7 @@ jobs:
             -SourceFingerprint $fingerprint `
             -Toolchain 'MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime' `
             -TestSummary 'MSVC x64 Release build; CTest Release; Windows CLI DOCX smoke' `
-            -RuntimeSummary 'Windows runtime smoke test: NOT RUN in this workflow.'
+            -RuntimeSummary $runtimeSummary
           if ($LASTEXITCODE -ne 0) { throw "Packaging or ZIP verification failed" }
 
       - name: Publish generated dist to the current branch
@@ -146,4 +192,11 @@ jobs:
             native/dist/README.txt
             native/dist/VERIFICATION.txt
             native/dist/PROVENANCE.txt
+            native/dist/smoke-report.txt
+            native/dist/screenshots/*.png
           if-no-files-found: warn
+
+      - name: Enforce GUI smoke result
+        if: steps.smoke.outcome == 'failure'
+        shell: pwsh
+        run: throw 'Windows GUI smoke failed; inspect the published smoke report and screenshots.'
