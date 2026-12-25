@@ -14,7 +14,7 @@ on:
 
 jobs:
   windows-release:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -27,7 +27,11 @@ jobs:
         run: |
           $log = Join-Path $PWD 'configure.log'
           & cmake --version | Tee-Object -FilePath $log
-          & cmake -S native -B build/windows -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded > $log 2>&1
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (Test-Path $vswhere) {
+            & $vswhere -products * -requires Microsoft.Component.MSBuild -property installationPath | Tee-Object -FilePath $log -Append
+          }
+          & cmake -S native -B build/windows -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded >> $log 2>&1
           $configureExit = $LASTEXITCODE
           Get-Content $log
           if ($configureExit -ne 0) { throw "CMake configure failed" }
