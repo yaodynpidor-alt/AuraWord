@@ -358,6 +358,76 @@ void test_layout_break_and_line_height() {
     }
 }
 
+void test_layout_visual_line_boundaries() {
+    struct FixedMeasurer : Measurer {
+        float measure(const std::string& text, const CharProps&) const override {
+            return static_cast<float>(Editor::utf8_len(text)) * 100.0f;
+        }
+    } measurer;
+
+    PageSetup page;
+    page.width_twips = 500;
+    page.height_twips = 10000;
+    page.margin_left_twips = page.margin_right_twips = 0;
+    page.margin_top_twips = page.margin_bottom_twips = 0;
+
+    Document wrapped = Document::blank("visual-line-boundaries");
+    Paragraph wrapped_paragraph(1);
+    wrapped_paragraph.inlines.push_back(Inline::make_text("abcdefghij"));
+    wrapped.body.clear();
+    wrapped.body.push_back(Block::para(std::move(wrapped_paragraph)));
+    const auto result = layout_story(wrapped.body, page, measurer);
+    check(result.pages.size() == 1 && result.pages[0].lines.size() == 2,
+          "fixed-width fixture wraps into two visual lines");
+    if (result.pages.size() == 1 && result.pages[0].lines.size() == 2) {
+        const auto& lines = result.pages[0].lines;
+        check(lines[0].start == 0 && lines[0].end == 5 &&
+              lines[1].start == 5 && lines[1].end == 10,
+              "wrapped lines retain source offsets");
+    }
+
+    Anchor out;
+    check(visual_line_boundary(result, Anchor{1, 7}, true, out) && out == Anchor{1, 5},
+          "Home uses the wrapped visual-line start");
+    check(visual_line_boundary(result, Anchor{1, 7}, false, out) && out == Anchor{1, 10},
+          "End uses the wrapped visual-line end");
+    check(visual_line_boundary(result, Anchor{1, 2}, true, out) && out == Anchor{1, 0},
+          "Home uses the first wrapped line start");
+    check(visual_line_boundary(result, Anchor{1, 2}, false, out) && out == Anchor{1, 5},
+          "End does not jump to the paragraph end");
+    check(!visual_line_boundary(result, Anchor{99, 0}, true, out),
+          "unknown paragraphs do not fabricate a layout anchor");
+
+    Document breaks = Document::blank("visual-line-break-boundaries");
+    Paragraph break_paragraph(1);
+    break_paragraph.inlines.push_back(Inline::make_text("ab"));
+    break_paragraph.inlines.push_back(Inline::make_break());
+    break_paragraph.inlines.push_back(Inline::make_text("ef"));
+    breaks.body.clear();
+    breaks.body.push_back(Block::para(std::move(break_paragraph)));
+    const auto break_result = layout_story(breaks.body, page, measurer);
+    check(visual_line_boundary(break_result, Anchor{1, 2}, true, out) && out == Anchor{1, 0},
+          "Home before an explicit break stays on the preceding line");
+    check(visual_line_boundary(break_result, Anchor{1, 2}, false, out) && out == Anchor{1, 2},
+          "End before an explicit break stays before the break");
+    check(visual_line_boundary(break_result, Anchor{1, 3}, true, out) && out == Anchor{1, 3},
+          "Home after an explicit break uses the following line start");
+    check(visual_line_boundary(break_result, Anchor{1, 3}, false, out) && out == Anchor{1, 5},
+          "End after an explicit break uses the following line end");
+
+    Document trailing = Document::blank("visual-line-trailing-break");
+    Paragraph trailing_paragraph(1);
+    trailing_paragraph.inlines.push_back(Inline::make_text("ab"));
+    trailing_paragraph.inlines.push_back(Inline::make_break());
+    trailing.body.clear();
+    trailing.body.push_back(Block::para(std::move(trailing_paragraph)));
+    const auto trailing_result = layout_story(trailing.body, page, measurer);
+    check(visual_line_boundary(trailing_result, Anchor{1, 3}, true, out) && out == Anchor{1, 3},
+          "Home on the empty trailing line remains at its source position");
+    check(visual_line_boundary(trailing_result, Anchor{1, 3}, false, out) && out == Anchor{1, 3},
+          "End on the empty trailing line remains at its source position");
+}
+
 void test_layout_table_pagination() {
     Document d = Document::blank("table-pagination");
     TableCell cell;
@@ -594,6 +664,15 @@ void test_ooxml_table() {
         check_eq(d2.body[0].rows[0][0].text(), "Cell A", "cell A");
         check_eq(d2.body[0].rows[0][1].text(), "Cell B", "cell B");
     }
+    check(d2.body.size() == 2 && !d2.body[1].is_table &&
+              d2.body[1].paragraph.inlines.empty(),
+          "closing table has one compatibility paragraph");
+    std::vector<uint8_t> bytes2;
+    check(ooxml::write_docx(d2, bytes2, err), "re-write table");
+    Document d3;
+    check(ooxml::read_docx(bytes2, d3, err), "re-read table");
+    check(!d3.body.empty() && d3.body.size() == d2.body.size() && d3.body[0].is_table,
+          "table roundtrip does not accumulate compatibility paragraphs");
 }
 
 void test_ooxml_comments_footnotes() {
@@ -848,6 +927,7 @@ int main() {
     test_layout();
     test_layout_source_offsets();
     test_layout_break_and_line_height();
+    test_layout_visual_line_boundaries();
     test_layout_table_pagination();
     test_layout_mixed_runs();
     test_layout_unicode_runs();

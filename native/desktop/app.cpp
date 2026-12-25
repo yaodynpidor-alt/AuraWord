@@ -660,6 +660,21 @@ void DesktopApplication::move_to_document_boundary(bool first) {
     else set_caret(Anchor{paragraphs.back()->id, paragraphs.back()->char_len()}, shift_pressed());
 }
 
+void DesktopApplication::move_to_visual_line_boundary(bool first, bool extend_selection) {
+    if (!editor_) return;
+
+    Anchor next;
+    bool found = ensure_layout() && visual_line_boundary(layout_, caret_, first, next);
+    if (!found) {
+        // Preserve basic keyboard navigation if a measurement/layout backend
+        // is unavailable or a story is not represented in the layout.
+        const Paragraph* paragraph = editor_->doc.paragraph(caret_.paragraph);
+        if (!paragraph) return;
+        next = Anchor{paragraph->id, first ? 0 : paragraph->char_len()};
+    }
+    set_caret(next, extend_selection);
+}
+
 void DesktopApplication::backspace() {
     if (!editor_) return;
     sync_editor_selection();
@@ -730,16 +745,8 @@ void DesktopApplication::key_down(WPARAM key, LPARAM flags) {
         case VK_RIGHT: move_horizontal(1, shift); return;
         case VK_UP: move_vertical(-1, shift); return;
         case VK_DOWN: move_vertical(1, shift); return;
-        case VK_HOME: {
-            const Paragraph* paragraph = editor_->doc.paragraph(caret_.paragraph);
-            if (paragraph) set_caret(Anchor{paragraph->id, 0}, shift);
-            return;
-        }
-        case VK_END: {
-            const Paragraph* paragraph = editor_->doc.paragraph(caret_.paragraph);
-            if (paragraph) set_caret(Anchor{paragraph->id, paragraph->char_len()}, shift);
-            return;
-        }
+        case VK_HOME: move_to_visual_line_boundary(true, shift); return;
+        case VK_END: move_to_visual_line_boundary(false, shift); return;
         case VK_BACK: backspace(); return;
         case VK_DELETE: forward_delete(); return;
         case VK_RETURN: {
@@ -802,6 +809,14 @@ bool DesktopApplication::title_bar_hit(POINT point) {
 void DesktopApplication::mouse_down(POINT point, bool extend_selection) {
     if (!editor_) return;
     const ShellHit shell_hit = shell_.hit_test(point);
+    // Window commands must not be issued while the document drag capture owns
+    // the mouse button. Win32 can ignore SC_MAXIMIZE/SC_MINIMIZE during this
+    // mouse-down sequence; close also needs a clean capture state for its dialog.
+    if ((shell_hit.kind == ShellHitKind::Minimize ||
+         shell_hit.kind == ShellHitKind::Maximize ||
+         shell_hit.kind == ShellHitKind::Close) && GetCapture() == hwnd_) {
+        ReleaseCapture();
+    }
     switch (shell_hit.kind) {
         case ShellHitKind::Minimize:
             (void)SendMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0);

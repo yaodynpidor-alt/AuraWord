@@ -1,0 +1,299 @@
+name: Windows native Release
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [arena/46455f6b-auraword]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Commit generated native/dist artifacts to the current branch
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  windows-release:
+    runs-on: windows-2022
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Remove generated artifacts and runtime evidence from checkout
+        id: cleanup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $generated = @(
+            'native/dist/AuraWord.exe',
+            'native/dist/AuraWord-Windows-x64.zip',
+            'native/dist/README.txt',
+            'native/dist/VERIFICATION.txt',
+            'native/dist/PROVENANCE.txt',
+            'native/dist/smoke-report.txt',
+            'native/dist/screenshots',
+            'native/dist/docx-smoke'
+          )
+          foreach ($path in $generated) {
+            if (Test-Path -LiteralPath $path) {
+              Remove-Item -Recurse -Force -LiteralPath $path
+            }
+          }
+          $temporary = @(
+            'auraword-smoke-exit.txt',
+            'auraword-source-fingerprint.txt',
+            'auraword-smoke-shots',
+            'auraword-docx-shots',
+            'auraword-runtime.docx',
+            'auraword-runtime-roundtrip.docx'
+          )
+          foreach ($name in $temporary) {
+            $path = Join-Path $env:RUNNER_TEMP $name
+            if (Test-Path -LiteralPath $path) {
+              Remove-Item -Recurse -Force -LiteralPath $path
+            }
+          }
+
+      - name: Configure MSVC x64 Release
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD 'configure.log'
+          & cmake --version | Tee-Object -FilePath $log
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (Test-Path $vswhere) {
+            & $vswhere -products * -requires Microsoft.Component.MSBuild -property installationPath | Tee-Object -FilePath $log -Append
+          }
+          & cmake -S native -B build/windows -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded >> $log 2>&1
+          $configureExit = $LASTEXITCODE
+          Get-Content $log
+          if ($configureExit -ne 0) { throw "CMake configure failed" }
+
+      - name: Build Windows Release and portable tests
+        shell: pwsh
+        run: |
+          cmake --build build/windows --config Release --target auraword_desktop auraword_core_tests auraword_cli auraword_windows_smoke auraword_runtime_fixture --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw "Windows Release build failed" }
+          ctest --test-dir build/windows -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw "Windows CTest failed" }
+
+      - name: Windows CLI DOCX smoke
+        shell: pwsh
+        run: |
+          $cli = Join-Path $PWD 'build/windows/Release/auraword_cli.exe'
+          $inputDocx = Join-Path $env:RUNNER_TEMP 'auraword-ci-input.docx'
+          $outputDocx = Join-Path $env:RUNNER_TEMP 'auraword-ci-output.docx'
+          & $cli new $inputDocx 'Windows CI'
+          if ($LASTEXITCODE -ne 0) { throw "CLI new failed" }
+          & $cli roundtrip $inputDocx $outputDocx
+          if ($LASTEXITCODE -ne 0) { throw "CLI roundtrip failed" }
+          & $cli text $outputDocx
+          if ($LASTEXITCODE -ne 0) { throw "CLI text failed" }
+          & $cli layout $outputDocx
+          if ($LASTEXITCODE -ne 0) { throw "CLI layout failed" }
+
+      - name: Create and validate native DOCX runtime fixture
+        shell: pwsh
+        run: |
+          $fixtureExe = Join-Path $PWD 'build/windows/Release/auraword_runtime_fixture.exe'
+          $fixtureDocx = Join-Path $env:RUNNER_TEMP 'auraword-runtime.docx'
+          $fixtureRoundtrip = Join-Path $env:RUNNER_TEMP 'auraword-runtime-roundtrip.docx'
+          & $fixtureExe $fixtureDocx
+          if ($LASTEXITCODE -ne 0) { throw "Runtime fixture generation failed" }
+          $cli = Join-Path $PWD 'build/windows/Release/auraword_cli.exe'
+          & $cli roundtrip $fixtureDocx $fixtureRoundtrip
+          if ($LASTEXITCODE -ne 0) { throw "Runtime fixture DOCX round-trip failed" }
+          & $cli text $fixtureRoundtrip
+          if ($LASTEXITCODE -ne 0) { throw "Runtime fixture text extraction failed" }
+          & $cli layout $fixtureRoundtrip
+          if ($LASTEXITCODE -ne 0) { throw "Runtime fixture layout failed" }
+
+      - name: Windows GUI smoke
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        id: smoke
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $smokeExe = Join-Path $PWD 'build/windows/Release/auraword_windows_smoke.exe'
+          if (-not (Test-Path $smokeExe)) { throw "Windows smoke executable was not built" }
+          $shots = Join-Path $env:RUNNER_TEMP 'auraword-smoke-shots'
+          if (Test-Path $shots) { Remove-Item -Recurse -Force $shots }
+          $desktopExe = Join-Path $PWD 'build/windows/Release/auraword_desktop.exe'
+          $sourceCommit = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Could not determine smoke source commit" }
+          $env:AURAWORD_SOURCE_COMMIT = $sourceCommit
+          $env:AURAWORD_EXE_SHA256 = (Get-FileHash -LiteralPath $desktopExe -Algorithm SHA256).Hash
+          & $smokeExe $desktopExe "$PWD/native/dist" $shots
+          $basicExit = $LASTEXITCODE
+          $docxShots = Join-Path $env:RUNNER_TEMP 'auraword-docx-shots'
+          if (Test-Path $docxShots) { Remove-Item -Recurse -Force $docxShots }
+          $fixtureDocx = Join-Path $env:RUNNER_TEMP 'auraword-runtime.docx'
+          $env:AURAWORD_FIXTURE_SHA256 = (Get-FileHash -LiteralPath $fixtureDocx -Algorithm SHA256).Hash
+          & $smokeExe $desktopExe "$PWD/native/dist/docx-smoke" $docxShots $fixtureDocx
+          $docxExit = $LASTEXITCODE
+          $combinedExit = if ($basicExit -ne 0) { $basicExit } else { $docxExit }
+          $combinedExit | Set-Content -NoNewline (Join-Path $env:RUNNER_TEMP 'auraword-smoke-exit.txt')
+          if ($combinedExit -ne 0) { throw "Windows GUI smoke failed; inspect basic and DOCX reports" }
+
+      - name: Convert GUI captures to PNG
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: pwsh
+        run: |
+          $jobs = @(
+            @{ Source = Join-Path $env:RUNNER_TEMP 'auraword-smoke-shots'; Destination = Join-Path $PWD 'native/dist/screenshots' },
+            @{ Source = Join-Path $env:RUNNER_TEMP 'auraword-docx-shots'; Destination = Join-Path $PWD 'native/dist/docx-smoke/screenshots' }
+          )
+          Add-Type -AssemblyName System.Drawing
+          foreach ($job in $jobs) {
+            New-Item -ItemType Directory -Path $job.Destination -Force | Out-Null
+            if (Test-Path $job.Source) {
+              Get-ChildItem -LiteralPath $job.Source -Filter '*.bmp' | ForEach-Object {
+                $bitmap = [System.Drawing.Bitmap]::FromFile($_.FullName)
+                try {
+                  $png = Join-Path $job.Destination ([System.IO.Path]::GetFileNameWithoutExtension($_.Name) + '.png')
+                  $bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+                }
+                finally {
+                  $bitmap.Dispose()
+                }
+              }
+            }
+          }
+
+      - name: Record native source fingerprint
+        shell: pwsh
+        run: |
+          $fingerprint = & "$PWD/native/windows/source-fingerprint.ps1"
+          if ($LASTEXITCODE -ne 0) { throw "Source fingerprint failed" }
+          $fingerprint | Set-Content -NoNewline (Join-Path $env:RUNNER_TEMP 'auraword-source-fingerprint.txt')
+
+      - name: Package and verify candidate archive
+        id: package
+        shell: pwsh
+        run: |
+          $fingerprint = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'auraword-source-fingerprint.txt')
+          $commit = & git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Could not determine source commit" }
+          $exe = Join-Path $PWD 'build/windows/Release/auraword_desktop.exe'
+          $runtimeSummary = 'Windows runtime smoke test: NOT RUN in this workflow; no fresh GUI evidence is included.'
+          $smokeExitFile = Join-Path $env:RUNNER_TEMP 'auraword-smoke-exit.txt'
+          if (Test-Path $smokeExitFile) {
+            $smokeExit = [int](Get-Content -Raw $smokeExitFile)
+            if ($smokeExit -eq 0) {
+              $expectedExeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+              foreach ($reportPath in @("$PWD/native/dist/smoke-report.txt", "$PWD/native/dist/docx-smoke/smoke-report.txt")) {
+                if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
+                  throw "Passing smoke run is missing $reportPath"
+                }
+                $reportText = [System.IO.File]::ReadAllText($reportPath)
+                if (-not $reportText.Contains('RESULT PASS failures=0')) {
+                  throw "Smoke report does not contain a passing result: $reportPath"
+                }
+                if (-not $reportText.Contains("Source commit: $commit")) {
+                  throw "Smoke report source commit does not match the packaged source: $reportPath"
+                }
+                if (-not $reportText.Contains("Workflow run ID: $env:GITHUB_RUN_ID")) {
+                  throw "Smoke report run ID does not match this workflow: $reportPath"
+                }
+                if (-not $reportText.Contains("EXE SHA256: $expectedExeHash")) {
+                  throw "Smoke report EXE hash does not match the packaged EXE: $reportPath"
+                }
+              }
+              $runtimeSummary = 'Windows GUI smoke: PASS (blank document and DOCX fixture); see native/dist/smoke-report.txt, native/dist/docx-smoke/smoke-report.txt, and screenshots.'
+            } else {
+              $runtimeSummary = "Windows GUI smoke: FAIL (exit $smokeExit); see the basic and DOCX smoke reports and screenshots."
+            }
+          }
+          & "$PWD/native/windows/package.ps1" `
+            -ExePath $exe `
+            -OutputDir "$PWD/native/dist" `
+            -Commit $commit `
+            -SourceFingerprint $fingerprint `
+            -Toolchain 'MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime' `
+            -TestSummary 'MSVC x64 Release build; CTest Release; Windows CLI DOCX smoke; native DOCX fixture round-trip/layout' `
+            -RuntimeSummary $runtimeSummary
+          if ($LASTEXITCODE -ne 0) { throw "Packaging or ZIP verification failed" }
+
+      - name: Publish generated dist to the current branch
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        shell: pwsh
+        env:
+          PUBLISH_BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          & git add native/dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not stage generated dist files' }
+          & git diff --cached --quiet
+          $diffExit = $LASTEXITCODE
+          if ($diffExit -eq 0) {
+            Write-Output 'Generated dist files are already identical; no publication commit needed.'
+            exit 0
+          }
+          if ($diffExit -ne 1) { throw 'Could not inspect staged dist changes' }
+          & git commit -m 'ci: publish Windows x64 artifacts [skip ci]'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create artifact publication commit' }
+          & git push origin "HEAD:refs/heads/$env:PUBLISH_BRANCH"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not push artifact publication commit' }
+          & git rev-parse HEAD
+
+      - name: Upload configure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraword-configure-diagnostics-${{ github.event.pull_request.head.sha || github.sha }}
+          path: configure.log
+          if-no-files-found: warn
+
+      - name: Publish configure diagnostics to the pull request
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const log = fs.existsSync('configure.log') ? fs.readFileSync('configure.log', 'utf8') : 'No configure log was produced.';
+            const body = 'Windows configure diagnostics (last 12000 characters):\n```text\n' + log.slice(-12000) + '\n```';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.pull_request.number,
+              body: body
+            });
+
+      - name: Upload Windows candidate artifacts
+        if: always() && steps.cleanup.outcome == 'success' && steps.package.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraword-windows-x64-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            native/dist/AuraWord.exe
+            native/dist/AuraWord-Windows-x64.zip
+            native/dist/README.txt
+            native/dist/VERIFICATION.txt
+            native/dist/PROVENANCE.txt
+          if-no-files-found: error
+
+      - name: Upload Windows runtime evidence
+        if: always() && steps.cleanup.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: auraword-windows-runtime-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}
+          path: |
+            native/dist/smoke-report.txt
+            native/dist/screenshots/*.png
+            native/dist/docx-smoke/smoke-report.txt
+            native/dist/docx-smoke/screenshots/*.png
+          if-no-files-found: warn
+
+      - name: Enforce GUI smoke result
+        if: steps.smoke.outcome == 'failure'
+        shell: pwsh
+        run: throw 'Windows GUI smoke failed; inspect the published smoke report and screenshots.'

@@ -6,6 +6,7 @@
 #include <windowsx.h>
 #include <objbase.h>
 #include <imm.h>
+#include <shellapi.h>
 
 #include <vector>
 
@@ -34,9 +35,12 @@ void commit_ime(HWND hwnd, aw::desktop::DesktopApplication* app) {
 }
 
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
-    if (message == WM_NCCALCSIZE && wparam == TRUE) {
-        NCCALCSIZE_PARAMS* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
-        params->rgrc[0] = params->rgrc[2];
+    if (message == WM_NCCALCSIZE) {
+        // Leave the proposed rectangles untouched. For wParam=TRUE this is
+        // the Win32 frameless-window form: the client area covers the proposed
+        // window rectangle and the standard caption/frame is not retained.
+        // Copying rgrc[2] into rgrc[0] would preserve the old client/frame and
+        // produce a second, conventional title bar above AuraWord's chrome.
         return 0;
     }
     auto* app = reinterpret_cast<aw::desktop::DesktopApplication*>(
@@ -105,15 +109,6 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         case WM_VSCROLL:
             app->vertical_scroll(LOWORD(wparam), static_cast<short>(HIWORD(wparam)));
             return 0;
-        case WM_NCCALCSIZE:
-            if (wparam == TRUE) {
-                // Keep the sizing frame, but replace the conventional Windows
-                // caption with the application's own native title bar.
-                NCCALCSIZE_PARAMS* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
-                params->rgrc[0] = params->rgrc[2];
-                return 0;
-            }
-            break;
         case WM_SIZE:
             app->size_changed();
             return 0;
@@ -167,6 +162,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show_command) {
     if (!app.initialize()) {
         DestroyWindow(hwnd);
         return 1;
+    }
+    int argument_count = 0;
+    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argument_count);
+    if (arguments) {
+        if (argument_count > 1 && !app.load_path(arguments[1])) {
+            LocalFree(arguments);
+            DestroyWindow(hwnd);
+            return 1;
+        }
+        LocalFree(arguments);
     }
     ShowWindow(hwnd, show_command);
     UpdateWindow(hwnd);

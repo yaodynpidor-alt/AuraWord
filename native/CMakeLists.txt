@@ -26,6 +26,13 @@ target_link_libraries(auraword_cli PRIVATE auraword_core)
 
 add_executable(auraword_core_tests tests/test_main.cpp)
 target_link_libraries(auraword_core_tests PRIVATE auraword_core)
+
+# Portable fixture generator used only by the Windows GUI verification job.
+# It keeps complex OOXML fixtures reproducible without hand-written ZIP/XML in
+# the workflow or any runtime dependency in AuraWord.exe.
+add_executable(auraword_runtime_fixture tests/runtime_fixture.cpp)
+target_link_libraries(auraword_runtime_fixture PRIVATE auraword_core)
+
 enable_testing()
 add_test(NAME auraword_core_tests COMMAND auraword_core_tests)
 
@@ -43,6 +50,7 @@ if(WIN32)
         dwrite
         comdlg32
         comctl32
+        shell32
         gdi32
         user32
         ole32
@@ -70,6 +78,26 @@ if(WIN32)
             -Wall -Wextra -Wpedantic -Wno-macro-redefined)
     else()
         target_compile_options(auraword_desktop PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    # Native Win32 smoke harness. It is a test executable, not part of the
+    # shipped AuraWord.exe, and exercises a real window on a Windows runner.
+    add_executable(auraword_windows_smoke windows/smoke.cpp)
+    target_link_libraries(auraword_windows_smoke PRIVATE user32 gdi32)
+    target_compile_definitions(auraword_windows_smoke PRIVATE
+        UNICODE
+        _UNICODE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+        _WIN32_WINNT=0x0A00
+        WINVER=0x0A00
+    )
+    if(MSVC)
+        target_compile_options(auraword_windows_smoke PRIVATE /W4 /permissive- /EHsc /utf-8)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        # MinGW's Unicode entry point needs its Unicode CRT startup object.
+        target_link_options(auraword_windows_smoke PRIVATE -municode)
+        target_compile_options(auraword_windows_smoke PRIVATE -Wall -Wextra -Wpedantic -Wno-macro-redefined)
     endif()
 else()
     message(STATUS "auraword_desktop requires Windows; portable core and tests remain available")

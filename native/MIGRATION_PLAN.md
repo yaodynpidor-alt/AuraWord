@@ -67,6 +67,8 @@ portable targets everywhere and `auraword_desktop` only on Windows.
 9. [ ] **Windows runtime smoke test.** Launch the executable on Windows; open a
    Word-created DOCX, type/edit, save, close, and reopen it. Record actual
    results rather than inferring them from cross-compilation.
+   Basic GUI and generated-native-DOCX fixture smoke passed on GitHub Windows
+   2022, but they do not satisfy this Word-created open/edit/save/reopen gate.
 10. [ ] **Word evidence gates.** Validate the output in the pinned Word build;
     compare DirectWrite metrics and line/page positions on real fixtures.
 

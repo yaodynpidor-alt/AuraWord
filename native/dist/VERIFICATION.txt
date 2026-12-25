@@ -1,10 +1,12 @@
-Verification boundary (2026-12-25)
+AuraWord Windows x64 verification
 
-- Portable g++ tests: 148 checks, 0 failures.
-- ASan/UBSan portable tests: 148 checks, 0 failures.
-- Portable CMake/CTest: 1/1 passed.
-- Windows x86_64 cross-build/link: passed.
-- PE architecture: x86-64; subsystem: Windows GUI (0x0002).
-- PE imports are Windows system libraries only.
-- Windows runtime launch and Word interoperability: NOT RUN in this Linux
-  build sandbox. Cross-compilation is not a runtime or Word parity claim.
+Source commit: d6a4307d4ddaf94cc26c49076ece7ea3321c2c4f
+Native source fingerprint: ecc70e289f8b9e927a9bc8cd67611e3671225c9f4940793dcfb25d76fc970661
+Toolchain: MSVC Visual Studio 17 2022, Windows SDK, x64 Release, static runtime
+Build/test summary: MSVC x64 Release build; CTest Release; Windows CLI DOCX smoke; native DOCX fixture round-trip/layout
+Runtime summary: Windows GUI smoke: PASS (blank document and DOCX fixture); see native/dist/smoke-report.txt, native/dist/docx-smoke/smoke-report.txt, and screenshots.
+EXE SHA256: c55f1438481c2b29344eef0655a920c63a0df0062dc1c02f6a93bd338dd25346
+
+The ZIP contains AuraWord.exe, README.txt, and VERIFICATION.txt. The packaging
+step verifies that the EXE entry in the ZIP is byte-identical to the standalone
+EXE. See PROVENANCE.txt (outside the ZIP) for the ZIP hash and provenance.
