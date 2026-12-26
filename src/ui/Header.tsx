@@ -42,7 +42,7 @@ function CommandSearch() {
       ['Создать примечание', 'comment', () => dialog('comment')], ['Печать', 'print pdf', () => act.print()],
       ['Сохранить', 'save', () => act.save()], ['Сохранить как', 'save as', () => act.saveAs()], ['Открыть', 'open', () => act.open()],
       ['Создать документ', 'new', () => act.newDoc()], ['Поля страницы', 'margins', () => dialog('pagesetup')], ['Абзац', 'отступы интервалы', () => dialog('paragraph')],
-      ['Список литературы', 'bibliography источник', () => dialog('source')], ['Закладка', 'bookmark', () => dialog('bookmark')],
+      ['Список литературы', 'bibliography источник', () => dialog('source')], ['Закладка', 'bookmark', () => dialog('bookmark')], ['SmartArt', 'схема диаграмма smartart', () => dialog('smartart')],
       ['Уравнение', 'formula math', () => dialog('equation')], ['Линейка', 'ruler', () => set({ ruler: !ui.ruler })], ['Навигация', 'navigation', () => set({ nav: !ui.nav })],
       ['Главная', 'вкладка', tab('home')], ['Вставка', 'вкладка', tab('insert')], ['Макет', 'вкладка', tab('layout')], ['Ссылки', 'вкладка', tab('refs')], ['Рецензирование', 'вкладка', tab('review')],
       ['Вид', 'вкладка', tab('view')], ['Справка', 'help', () => dialog('help')],
@@ -135,21 +135,30 @@ export function Header() {
           <WindowControls />
         </div>
       </div>
-      <div className="h-[36px] flex items-end justify-between pl-[6px] pr-[6px]">
+      <div className="h-[36px] flex items-end justify-between pl-[6px] pr-[6px] pb-[5px]">
         <div className="flex items-end h-full" role="tablist">
           {TABS.map(([id, label]) => (
             <button
               key={id} role="tab" aria-selected={ui.tab === id}
               onClick={() => { if (id === 'file') dialog('backstage'); else set({ tab: id, ribbonOpen: true }); }}
               onDoubleClick={() => set({ ribbonOpen: !ui.ribbonOpen })}
-              className={cn('relative h-[32px] px-[10px] text-[13px] hover:bg-[#ebebeb] rounded-t', ui.tab === id && id !== 'file' && 'font-semibold')}
+              className={cn('relative h-[28px] px-[10px] text-[13px] hover:bg-[#ebebeb] rounded-t', ui.tab === id && id !== 'file' && 'font-semibold')}
             >
               {label}
               {ui.tab === id && id !== 'file' && <span className="absolute left-[8px] right-[8px] bottom-[2px] h-[2px] bg-[#185abd] rounded" />}
             </button>
           ))}
+          {ed.smartAt() && (
+            <button
+              role="tab" aria-selected={ui.tab === 'smartart'} onClick={() => set({ tab: 'smartart', ribbonOpen: true })}
+              className={cn('relative h-[28px] ml-2 px-[10px] text-[13px] rounded-t border-l-2 border-[#0F9ED5] bg-[#e8f5fb] hover:bg-[#d9eef8] text-[#0b6a8f]', ui.tab === 'smartart' && 'font-semibold')}
+            >
+              Конструктор SmartArt
+              {ui.tab === 'smartart' && <span className="absolute left-[8px] right-[8px] bottom-[2px] h-[2px] bg-[#0F9ED5] rounded" />}
+            </button>
+          )}
         </div>
-        <div className="flex items-center gap-2 pb-[4px]">
+        <div className="flex items-center gap-2 pb-[1px]">
           <TopButton icon={<Comment20Regular />} label="Примечания" onClick={() => set({ comments: !ui.comments })} />
           <TopButton icon={<VideoPerson20Regular />} label="Встреча" onClick={() => dialog('meeting')} />
           <TopButton

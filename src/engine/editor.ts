@@ -9,9 +9,15 @@ import {
   tableDeleteCol, tableDeleteRow, tableDistribute, tableInsertCol, tableInsertRow, tableMergeRight, tableSplitCell, wordLeft, wordRight,
   gridIndex,
 } from './doc';
+import { smartDataUrl, type SmartArtData } from './smartart';
 import { DEFAULT_SIZE, FONT_SIZES, effectivePara, effectiveRun } from './styles';
 
 export interface Snap { doc: Doc; sel: Sel }
+
+function resized(im: ImageData, w: number, h: number): ImageData {
+  const nw = Math.max(8, Math.round(w)), nh = Math.max(8, Math.round(h));
+  return im.smart ? { ...im, w: nw, h: nh, src: smartDataUrl(im.smart, nw, nh) } : { ...im, w: nw, h: nh };
+}
 
 export class Editor {
   doc: Doc;
@@ -578,9 +584,30 @@ export class Editor {
     const d = mapParas(this.doc, (p) => {
       if (p.id !== pid) return undefined;
       let pos = 0;
-      return { ...p, runs: p.runs.map((r) => { const s = pos; pos += r.text.length; return s === off && r.f.img ? { text: r.text, f: { ...r.f, img: { ...r.f.img, w: Math.max(8, Math.round(w)), h: Math.max(8, Math.round(h)) } } } : r; }) };
+      return { ...p, runs: p.runs.map((r) => { const s = pos; pos += r.text.length; return s === off && r.f.img ? { text: r.text, f: { ...r.f, img: resized(r.f.img, w, h) } } : r; }) };
     });
     this.commit(d, this.sel, 'imgsize');
+  }
+
+  /** The SmartArt atom currently selected (exactly one object selected), if any. */
+  smartAt(): { pid: string; off: number; w: number; h: number; data: SmartArtData } | null {
+    const { anchor: a, focus: b } = this.sel;
+    if (a.pid !== b.pid || Math.abs(a.off - b.off) !== 1) return null;
+    const p = findPara(this.doc, a.pid); if (!p) return null;
+    const off = Math.min(a.off, b.off);
+    let pos = 0;
+    for (const r of p.runs) { if (pos === off && r.f.img?.smart) return { pid: a.pid, off, w: r.f.img.w, h: r.f.img.h, data: r.f.img.smart }; pos += r.text.length; }
+    return null;
+  }
+
+  /** Replace the SmartArt model of the atom at (pid, off); the vector picture is regenerated. */
+  setSmart(pid: string, off: number, data: SmartArtData, size?: { w: number; h: number }) {
+    const d = mapParas(this.doc, (p) => {
+      if (p.id !== pid) return undefined;
+      let pos = 0;
+      return { ...p, runs: p.runs.map((r) => { const s = pos; pos += r.text.length; if (s !== off || !r.f.img?.smart) return r; const w = size?.w ?? r.f.img.w, h = size?.h ?? r.f.img.h; return { text: r.text, f: { ...r.f, img: { ...r.f.img, w, h, smart: data, src: smartDataUrl(data, w, h), alt: data.title ?? r.f.img.alt } } }; }) };
+    });
+    this.commit(d, this.sel);
   }
 
   /** IME composition: replace the previous composition text with the new one. */

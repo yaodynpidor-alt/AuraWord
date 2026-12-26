@@ -5,7 +5,7 @@ import {
   TextColorRegular, FontIncreaseRegular, FontDecreaseRegular, TextClearFormattingRegular, TextBulletListRegular, TextNumberListLtrRegular,
   TextIndentDecreaseRegular, TextIndentIncreaseRegular, TextParagraphRegular, TextAlignLeftRegular, TextAlignCenterRegular,
   TextAlignRightRegular, TextAlignJustifyRegular, TextLineSpacingRegular, BorderAllRegular, PaintBucketRegular, SearchRegular, ArrowSwapRegular,
-  CursorHoverRegular, MicRegular, EditRegular, PuzzlePieceRegular, TableRegular, ImageRegular, ShapesRegular, LinkRegular, BookmarkRegular, VideoRegular,
+  CursorHoverRegular, MicRegular, EditRegular, TableRegular, ImageRegular, ShapesRegular, LinkRegular, BookmarkRegular, VideoRegular,
   CommentAddRegular, DocumentHeaderRegular, DocumentPageNumberRegular, MathFormulaRegular, SymbolsRegular, EmojiRegular, DocumentPageBreakRegular,
   PageFitRegular, DocumentMarginsRegular, TextColumnTwoRegular, ArrowMoveRegular, TextBulletListSquareRegular, NotebookRegular, ArrowSyncRegular,
   DeleteRegular, BookRegular, TranslateRegular, CommentRegular, CommentArrowLeftRegular, CommentArrowRightRegular, CommentOffRegular,
@@ -13,7 +13,7 @@ import {
   PersonSupportRegular, PersonFeedbackRegular, AccessibilityRegular, AlertRegular, DocumentCheckmarkRegular, TextWordCountRegular, EyeRegular, BookOpenRegular,
   DocumentSearchRegular, ChevronDownRegular, ChevronUpRegular, CheckmarkRegular, DismissRegular, TextFootnoteRegular, ShieldCheckmarkRegular,
   OrientationRegular, DocumentTextRegular, TextIndentIncreaseRegular as IndRight, TextAddSpaceBeforeRegular, TextAddSpaceAfterRegular, ClipboardRegular,
-  TableAddRegular, TableDismissRegular, TableCellsMergeRegular, TableSplitRegular, ColorRegular, TextDirectionHorizontalLtrRegular, TextDirectionHorizontalRtlRegular,
+  BoardRegular, DiagramRegular, TableAddRegular, TableDismissRegular, TableCellsMergeRegular, TableSplitRegular, ColorRegular, TextDirectionHorizontalLtrRegular, TextDirectionHorizontalRtlRegular,
 } from '@fluentui/react-icons';
 import { useApp } from '@/app/ctx';
 import { FONT_LIST, FONT_SIZES, GALLERY_STYLES, PAGE_SIZES, CM, DEFAULT_STYLES, fontStack } from '@/engine/styles';
@@ -21,6 +21,7 @@ import { findPara, indexDoc } from '@/engine/doc';
 import { Group, HL_PALETTE, MenuItem, PALETTE, Popup, RB, Sep, ColorGrid, useAnchor } from './primitives';
 import { EMOJI, SHAPES, SYMBOLS, shapeDataUrl } from './shapes';
 import { cn } from '@/utils/cn';
+import { SmartTab } from './SmartArtUI';
 
 /* ------------------------------------------------------------------ fields */
 
@@ -100,7 +101,7 @@ function Select({ value, options, onChange, width, title }: { value: string; opt
   );
 }
 
-const Col = ({ children, gap = 2 }: { children: React.ReactNode; gap?: number }) => <div className="flex flex-col" style={{ gap }}>{children}</div>;
+const Col = ({ children, gap = 3 }: { children: React.ReactNode; gap?: number }) => <div className="flex flex-col" style={{ gap }}>{children}</div>;
 const Row = ({ children }: { children: React.ReactNode }) => <div className="flex items-center h-[26px]">{children}</div>;
 
 /* ------------------------------------------------------------------- tabs */
@@ -129,10 +130,10 @@ function HomeTab() {
   return (
     <>
       <Group label="Отменить">
-        <Col gap={0}>
+        <div className="flex flex-col -mt-3">
           <RB kind="ic" icon={<ArrowUndoRegular />} title="Отменить (Ctrl+Z)" disabled={!ed.canUndo || ro} onClick={() => { ed.undo(); act.focusDoc(); }} />
           <RB kind="ic" icon={<ArrowRedoRegular />} title="Вернуть (Ctrl+Y)" disabled={!ed.canRedo || ro} onClick={() => { ed.redo(); act.focusDoc(); }} />
-        </Col>
+        </div>
       </Group>
       <Group label="Буфер обмена">
         <RB kind="big" icon={<ClipboardPasteRegular />} label="Вставить" disabled={ro} menu={(close) => (
@@ -229,13 +230,21 @@ function HomeTab() {
         </Col>
       </Group>
       <Group label="Голос">
-        <RB kind="big" icon={<MicRegular />} label="Диктовать" on={ui.listening} onClick={act.toggleDictation} />
+        <RB kind="big" icon={<MicRegular style={{ color: '#185abd' }} />} label="Диктовать" on={ui.listening || ui.dictation} menu={(close) => (
+          <>
+            <MenuItem icon={<MicRegular />} onClick={() => { close(); set({ dictation: true }); act.toggleDictation(); }}>{ui.listening ? 'Остановить диктовку' : 'Начать диктовку'}</MenuItem>
+            <MenuItem checked={ui.dictation} onClick={() => { close(); set({ dictation: !ui.dictation }); }}>Панель диктовки</MenuItem>
+            <Sep />
+            <MenuItem onClick={() => { close(); dialog('settings'); }}>Параметры диктовки…</MenuItem>
+            <MenuItem onClick={() => { close(); dialog('help'); }}>Справка по диктовке</MenuItem>
+          </>
+        )} />
       </Group>
       <Group label="Проверка правописания">
         <RB kind="big" icon={<EditRegular style={{ color: '#185abd' }} />} label="Редактор" onClick={() => dialog('spelling')} />
       </Group>
       <Group label="Надстройки">
-        <RB kind="big" icon={<PuzzlePieceRegular />} label="Надстройки" menu={(close) => <div className="p-3 text-[12px] w-[260px]">Сторонние надстройки (Office.js) не поддерживаются в автономной версии. <button className="underline text-[#185abd]" onClick={() => { close(); dialog('addins'); }}>Подробнее</button></div>} />
+        <RB kind="big" icon={<BoardRegular style={{ color: '#d83b01' }} />} label="Надстройки" menu={(close) => <div className="p-3 text-[12px] w-[260px]">Сторонние надстройки (Office.js) не поддерживаются в автономной версии. <button className="underline text-[#185abd]" onClick={() => { close(); dialog('addins'); }}>Подробнее</button></div>} />
       </Group>
     </>
   );
@@ -282,6 +291,7 @@ function InsertTab() {
       <Group label="Таблицы"><RB kind="big" icon={<TableRegular />} label="Таблица" disabled={ro} menu={(close) => (<><TablePicker onPick={(r, c) => { ed.insertTable(r, c); close(); act.focusDoc(); }} /><Sep /><MenuItem onClick={() => { close(); dialog('table'); }}>Вставить таблицу…</MenuItem></>)} /></Group>
       <Group label="Иллюстрации">
         <RB kind="big" icon={<ImageRegular />} label="Рисунки" disabled={ro} menu={(close) => (<><MenuItem onClick={() => { close(); act.pickImage(); }}>Это устройство…</MenuItem><MenuItem onClick={() => { close(); dialog('imageUrl'); }}>По адресу (URL)…</MenuItem></>)} />
+        <RB kind="big" icon={<DiagramRegular />} label="SmartArt" disabled={ro} onClick={() => dialog('smartart')} />
         <RB kind="big" icon={<ShapesRegular />} label="Объект" disabled={ro} menu={(close) => (
           <div className="p-1 w-[220px]">
             <div className="px-2 py-1 text-[11px] text-[#616161]">Фигуры</div>
@@ -523,7 +533,7 @@ function ReviewTab() {
         <RB kind="big" icon={<ArrowLeftRegular />} label="Назад" disabled={!changes.length} onClick={() => stepChange(-1)} />
         <RB kind="big" icon={<ArrowRightRegular />} label="Далее" disabled={!changes.length} onClick={() => stepChange(1)} />
       </Group>
-      <Group label="Изменения"><RB kind="big" icon={<DocumentSearchRegular />} label="Пометить все как прочтенные" disabled={!changes.length || ro} onClick={() => ed.resolveChanges(true, true)} /></Group>
+      <Group label="Изменения"><RB kind="big" icon={<DocumentSearchRegular />} label="Пометить все как прочтенные" className="!max-w-[104px]" disabled={!changes.length || ro} onClick={() => ed.resolveChanges(true, true)} /></Group>
     </>
   );
 }
@@ -536,7 +546,7 @@ function ViewTab() {
     <>
       <Group label="Представления документа">
         <RB kind="big" icon={<DocumentRegular />} label="Отдельные страницы" on={ui.view === 'print'} onClick={() => set({ view: 'print' })} />
-        <RB kind="big" icon={<ImmersiveReaderRegular style={{ color: '#185abd' }} />} label="Иммерсивное средство чтения" on={ui.view === 'read'} onClick={() => set({ view: ui.view === 'read' ? 'print' : 'read' })} />
+        <RB kind="big" icon={<ImmersiveReaderRegular style={{ color: '#185abd' }} />} label="Иммерсивное средство чтения" className="!max-w-[140px]" on={ui.view === 'read'} onClick={() => set({ view: ui.view === 'read' ? 'print' : 'read' })} />
       </Group>
       <Group label="Масштаб">
         <div className="flex items-start gap-1 pt-1">
@@ -572,7 +582,7 @@ function HelpTab() {
 }
 
 export function Ribbon() {
-  const { ui } = useApp();
+  const { ui, ed } = useApp();
   return (
     <div className="flex h-full items-stretch overflow-x-auto overflow-y-hidden thin" role="toolbar">
       {ui.tab === 'home' && <HomeTab />}
@@ -582,6 +592,7 @@ export function Ribbon() {
       {ui.tab === 'review' && <ReviewTab />}
       {ui.tab === 'view' && <ViewTab />}
       {ui.tab === 'help' && <HelpTab />}
+      {ui.tab === 'smartart' && (ed.smartAt() ? <SmartTab /> : <InsertTab />)}
     </div>
   );
 }

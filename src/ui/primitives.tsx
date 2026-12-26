@@ -71,7 +71,7 @@ export function RB({ kind, icon, label, title, on, disabled, onClick, className,
     >
       {icon}
       {label && <span>{label}</span>}
-      {kind === 'big' && trigger && chevron !== false && <ChevronDownRegular style={{ width: 12, height: 12, margin: 0 }} />}
+      {kind === 'big' && trigger && chevron !== false && <ChevronDownRegular className="chev" />}
       {kind !== 'big' && trigger && chevron !== false && label && <ChevronDownRegular style={{ width: 12, height: 12 }} />}
     </button>
   );
@@ -137,14 +137,23 @@ export function Dialog({ title, onClose, children, footer, width = 420 }: { titl
 }
 
 export function ColorGrid({ colors, onPick, none }: { colors: string[]; onPick: (c: string | undefined) => void; none?: string }) {
+  // Word-like layout: [automatic / none] · theme colours (first 20) · standard colours (rest) · "More colours…"
+  const theme = colors.length > 30 ? colors.slice(0, 20) : colors;
+  const std = colors.length > 30 ? colors.slice(20) : [];
+  const sw = (c: string) => (
+    <button key={c} title={c} onClick={() => onPick(c)} className="h-[18px] w-[18px] rounded-[3px] border border-black/15 hover:outline hover:outline-2 hover:outline-[#185abd] hover:z-10" style={{ background: c }} />
+  );
   return (
-    <div className="p-1" style={{ width: 188 }}>
-      {none && <MenuItem onClick={() => onPick(undefined)}>{none}</MenuItem>}
-      <div className="grid grid-cols-10 gap-[3px] p-1">
-        {colors.map((c) => (
-          <button key={c} title={c} onClick={() => onPick(c)} className="h-[16px] w-[16px] rounded-[2px] border border-black/20 hover:scale-125 transition-transform" style={{ background: c }} />
-        ))}
-      </div>
+    <div className="p-1" style={{ width: 232 }}>
+      {none && <MenuItem onClick={() => onPick(undefined)} icon={<span className="inline-block w-[18px] h-[18px] rounded-[3px] border border-black/25 bg-[linear-gradient(135deg,#fff_45%,#d13438_46%,#d13438_54%,#fff_55%)]" />}>{none}</MenuItem>}
+      <div className="px-2 pt-1 pb-0.5 text-[11px] text-[#616161]">{std.length ? 'Цвета темы' : 'Цвета'}</div>
+      <div className="grid grid-cols-10 gap-[4px] px-2 pb-1">{theme.map(sw)}</div>
+      {std.length > 0 && (<><div className="px-2 pt-1 pb-0.5 text-[11px] text-[#616161]">Стандартные цвета</div><div className="grid grid-cols-10 gap-[4px] px-2 pb-1">{std.map(sw)}</div></>)}
+      <div className="menu-sep" />
+      <label className="menu-item cursor-default relative">
+        <span className="inline-block w-[18px] h-[18px] rounded-full border border-black/20 bg-[conic-gradient(#ed1c24,#fff200,#22b14c,#00a2e8,#a349a4,#ed1c24)]" />Другие цвета…
+        <input type="color" className="absolute inset-0 opacity-0 w-full h-full cursor-default" onChange={(e) => onPick(e.target.value.toUpperCase())} />
+      </label>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { parseSmart, serializeSmart, smartDataUrl, type SmartArtData } from './smartart';
 import JSZip from 'jszip';
 import {
   type Align, type Block, type Cell, type Comment, type Doc, type Note, type Para, type Row, type Run, type RunFmt, type StyleDef,
@@ -33,7 +34,7 @@ const hex = (c: string) => c.replace('#', '').toUpperCase();
 interface Rel { id: string; type: string; target: string; external?: boolean }
 
 function dataUrl(src: string): { mime: string; b64: string } | null {
-  const m = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(src);
+  const m = /^data:([^;,]+)(?:;[a-z-]+=[^;,]+)*(;base64)?,(.*)$/s.exec(src);
   if (!m) return null;
   if (m[2]) return { mime: m[1], b64: m[3] };
   return { mime: m[1], b64: btoa(unescape(encodeURIComponent(decodeURIComponent(m[3])))) };
@@ -75,6 +76,7 @@ export async function writeDocx(doc: Doc): Promise<Uint8Array> {
   const noteList: Note[] = [];
   const commentNum = new Map<string, number>();
   doc.comments.forEach((c, i) => commentNum.set(c.id, i));
+  const smartList: string[] = [];
   let bmId = 100, trackId = 1, drawId = 1;
   const nums: { id: number }[] = [];
   const anchorTargets = new Set<string>();
@@ -142,7 +144,7 @@ export async function writeDocx(doc: Doc): Promise<Uint8Array> {
         const id = imgIds.get(rid) ?? drawId++;
         imgIds.set(rid, id);
         const cx = Math.round(f.img.w * 9525), cy = Math.round(f.img.h * 9525);
-        inner = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${drawId++}" name="Picture ${id}" descr="${xe(f.img.alt ?? '')}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;
+        inner = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${drawId++}" name="${f.img.smart ? 'SmartArt ' + (smartList.length + 1) : 'Picture ' + id}" descr="${xe(f.img.alt ?? '')}"${f.img.smart ? ' title="aw-smartart:' + (smartList.push(serializeSmart(f.img.smart)) - 1) + '"' : ''}/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`;
       }
       return `<w:r>${rPr({ ...f, img: undefined })}${inner}</w:r>`;
     }
@@ -323,6 +325,10 @@ export async function writeDocx(doc: Doc): Promise<Uint8Array> {
 
   zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings ${NS}>${bg ? '<w:displayBackgroundShape/>' : ''}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>${hasFn ? '<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>' : ''}${hasEn ? '<w:endnotePr><w:endnote w:id="-1"/><w:endnote w:id="0"/></w:endnotePr>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`);
 
+  if (smartList.length) {
+    addRel(RT + 'customXml', '../customXml/auraword-smartart.xml');
+    zip.file('customXml/auraword-smartart.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><aw:smartart xmlns:aw="urn:auraword:smartart:1">${smartList.map((j, i) => `<aw:i n="${i}">${xe(j)}</aw:i>`).join('')}</aw:smartart>`);
+  }
   const relXml = rels.map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${xe(r.target)}"${r.external ? ' TargetMode="External"' : ''}/>`).join('');
   zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relXml}</Relationships>`);
   for (const m of media) zip.file('word/media/' + m.name, m.b64, { base64: true });
@@ -527,6 +533,11 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, report: ReadReport
   const usedComments = new Set<string>();
 
   /* body */
+  const smartItems = new Map<number, SmartArtData>();
+  {
+    const sx = await text('customXml/auraword-smartart.xml');
+    if (sx) for (const it of Array.from(sx.getElementsByTagNameNS('*', 'i'))) { const sd = parseSmart(it.textContent ?? ''); if (sd) smartItems.set(Number(it.getAttribute('n')), sd); }
+  }
   const readImage = async (blip: El, ext?: El | null, alt?: string): Promise<Run | null> => {
     const rid = blip.getAttribute('r:embed') ?? blip.getAttribute('r:id') ?? blip.getAttribute('embed');
     const rel = rid ? rels.get(rid) : null;
@@ -635,7 +646,15 @@ export async function readDocx(buf: ArrayBuffer | Uint8Array, report: ReadReport
                   const blip = cc.getElementsByTagNameNS('*', 'blip')[0];
                   const extent = cc.getElementsByTagNameNS('*', 'extent')[0];
                   const docPr = cc.getElementsByTagNameNS('*', 'docPr')[0];
-                  if (blip) { const im = await readImage(blip, extent, docPr?.getAttribute('descr') ?? undefined); if (im) runs.push({ text: im.text, f: { ...f, img: im.f.img } }); }
+                  if (blip) {
+                    const im = await readImage(blip, extent, docPr?.getAttribute('descr') ?? undefined);
+                    if (im) {
+                      const m = /^aw-smartart:(\d+)$/.exec(docPr?.getAttribute('title') ?? '');
+                      const sd = m ? smartItems.get(Number(m[1])) : undefined;
+                      if (sd && im.f.img) im.f.img = { ...im.f.img, smart: sd, src: smartDataUrl(sd, im.f.img.w, im.f.img.h) };
+                      runs.push({ text: im.text, f: { ...f, img: im.f.img } });
+                    }
+                  }
                   else report.warnings.push('Фигура / диаграмма / SmartArt пропущены (пока не поддерживаются)');
                   break;
                 }

@@ -9,8 +9,11 @@ export interface TrackMark {
   d: number; // timestamp
 }
 
+import type { SmartArtData } from './smartart';
+
 export interface ImageData {
-  src: string; // data URL
+  src: string; // data URL (for SmartArt: derived SVG)
+  smart?: SmartArtData; // structured SmartArt model; when present `src` is regenerated from it
   w: number; // css px
   h: number;
   alt?: string;

@@ -1,3 +1,4 @@
+import * as smartart from '@/engine/smartart';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown20Regular, ChevronUp20Regular, Mic20Regular, Settings20Regular, QuestionCircle20Regular, Dismiss20Regular, PanelLeft20Regular } from '@fluentui/react-icons';
 import { Editor } from '@/engine/editor';
@@ -204,7 +205,7 @@ export default function App() {
     return () => { clearInterval(timer); window.removeEventListener('beforeunload', before); window.removeEventListener('pagehide', hide); window.removeEventListener('keydown', key); };
   }, [ed, act]);
 
-  useEffect(() => { (window as unknown as Record<string, unknown>).__auraword = { ed, readDocx, writeDocx, computeLayout }; }, [ed]);
+  useEffect(() => { (window as unknown as Record<string, unknown>).__auraword = { ed, readDocx, writeDocx, computeLayout, smartart }; }, [ed]);
   useEffect(() => { document.title = `${ed.fileName}${ed.dirty ? ' •' : ''} — AuraWord`; });
 
   const dialog = useCallback((name: string, data?: unknown) => set({ dialog: { name, data } }), [set]);
@@ -223,7 +224,7 @@ export default function App() {
         {!ui.ribbonOpen && (
           <div className="relative h-0"><button className="absolute right-3 -top-7 rb-btn rb-ic !w-6 !h-6 z-10" title="Развернуть ленту" onClick={() => set({ ribbonOpen: true })}><ChevronDown20Regular /></button></div>
         )}
-        <div className="flex-1 min-h-0 flex mt-[8px]">
+        <div className="flex-1 min-h-0 flex mt-0">
           {ui.nav && <NavPane />}
           <div className="flex-1 min-w-0 flex flex-col relative">
             {ui.ruler && <Ruler />}

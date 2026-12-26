@@ -1,3 +1,4 @@
+import { SmartEditor, SmartGallery } from './SmartArtUI';
 import { useMemo, useState } from 'react';
 import { useApp } from '@/app/ctx';
 import { Dialog } from './primitives';
@@ -244,6 +245,8 @@ export function Dialogs() {
         </Dialog>
       );
     }
+    case 'smartart': return <SmartGallery onClose={close} />;
+    case 'smarted': return <SmartEditor onClose={close} />;
     case 'spelling': return <Spelling close={close} />;
     case 'stats': return <Stats close={close} />;
     case 'readability': return <Readability close={close} />;

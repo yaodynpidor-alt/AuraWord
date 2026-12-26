@@ -4,7 +4,7 @@ import type { Layout } from '@/engine/layout';
 import type { RenderOpts, TrackView } from '@/engine/render';
 import type { Match } from '@/engine/doc';
 
-export type TabId = 'file' | 'home' | 'insert' | 'layout' | 'refs' | 'review' | 'view' | 'help';
+export type TabId = 'file' | 'home' | 'insert' | 'layout' | 'refs' | 'review' | 'view' | 'help' | 'smartart';
 
 export interface FindState { open: boolean; replace: boolean; q: string; r: string; mc: boolean; whole: boolean; idx: number }
 

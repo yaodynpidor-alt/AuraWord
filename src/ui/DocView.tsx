@@ -489,6 +489,7 @@ export function DocView() {
       const para = atom.closest<HTMLElement>('.para')!;
       const s = Number(atom.dataset.s);
       ed.setSel({ anchor: { pid: para.dataset.p!, off: s }, focus: { pid: para.dataset.p!, off: s + 1 } });
+      if (e.detail === 2 && ed.smartAt()) set({ tab: 'smartart', dialog: { name: 'smarted' } });
       return;
     }
     const pos = hit(e.clientX, e.clientY);
