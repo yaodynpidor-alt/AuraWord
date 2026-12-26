@@ -1,12 +1,5 @@
 node_modules/
+dist/
+*.tsbuildinfo
 .next/
 target/
-*.tsbuildinfo
-next-env.d.ts
-
-# Local copies of the portable Windows deliverable. The reproducible artifact
-# is also kept under native/dist for the repository release package.
-/AuraWord.exe
-/AuraWord-Windows-x64.zip
-/AURAWORD_WINDOWS_README.txt
-/AURAWORD_WINDOWS_VERIFICATION.txt
