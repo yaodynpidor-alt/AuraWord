@@ -9,13 +9,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fluentui/react-icons": "^2.0.348",
     "clsx": "2.1.1",
-    "jszip": "^3.10.2",
+    "html-docx-js-typescript": "^0.1.5",
+    "mammoth": "^1.13.1",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "tailwind-merge": "3.4.0",
-    "vosk-browser": "^0.0.8"
+    "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.17",
