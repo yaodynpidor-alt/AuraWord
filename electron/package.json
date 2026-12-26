@@ -1,18 +1,44 @@
 {
   "name": "auraword-desktop",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "AuraWord — Windows desktop shell",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win zip nsis --x64"
   },
-  "devDependencies": { "electron": "^33.0.0", "electron-builder": "^25.0.0" },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
   "build": {
     "appId": "dev.auraword.app",
     "productName": "AuraWord",
-    "files": ["main.cjs", "preload.cjs", { "from": "../dist", "to": "dist" }],
-    "directories": { "output": "release" },
-    "win": { "target": ["zip", "nsis"] }
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      {
+        "from": "../dist",
+        "to": "dist"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        "zip",
+        "nsis"
+      ]
+    },
+    "extraResources": [
+      {
+        "from": "../models",
+        "to": "models",
+        "filter": [
+          "*.tar.gz"
+        ]
+      }
+    ]
   }
 }

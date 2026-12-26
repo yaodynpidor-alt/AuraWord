@@ -26,3 +26,14 @@
 | DOCX на файлах Microsoft Word | NOT STARTED | Нет корпуса файлов |
 | Пагинация | VERIFIED | 256 стр. (предыдущая итерация); сейчас: 1500 абзацев → вставка 571 мс |
 | Производительность | VERIFIED (Linux/Chromium) | См. `TESTING.md` |
+
+## Обновление (диктовка, кнопки, меню)
+| Блок | Статус | Подтверждение |
+|---|---|---|
+| Диктовка офлайн (Vosk) ru/de/en | VERIFIED на Linux (фейковый микрофон) | `tests/dictation.e2e.mjs`, `tests/electron.e2e.mjs` |
+| Причина серой кнопки Dictate | исправлена | `AURAWORD_DESKTOP_AUDIT.md` |
+| Electron-оболочка (окно, aura-model, без сети) | VERIFIED на Linux; Windows NOT TESTED | `tests/electron.e2e.mjs` |
+| Portable ZIP с моделями | IMPLEMENTED, не запускался на Windows | `release/` |
+| Rust | NOT STARTED (в проекте никогда не было) | |
+| Установщик NSIS | NOT STARTED | |
+| Меню «Файл», dropdown, status bar, Home, вкладки | IMPLEMENTED (визуальная сверка без наложения) | `docs/work/*.png` |

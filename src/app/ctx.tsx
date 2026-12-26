@@ -32,7 +32,7 @@ export interface UIState {
 
 export const initialUI: UIState = {
   tab: 'home', ribbonOpen: true, zoom: 100, marks: false, ruler: false, nav: false, navTab: 'headings', comments: false,
-  dictation: true, listening: false, view: 'print', trackView: 'all', mode: 'edit', showHF: true, dialog: null,
+  dictation: false, listening: false, view: 'print', trackView: 'all', mode: 'edit', showHF: true, dialog: null,
   find: { open: false, replace: false, q: '', r: '', mc: false, whole: false, idx: 0 },
   activeComment: null, toast: null, lang: 'ru-RU',
 };

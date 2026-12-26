@@ -1,6 +1,7 @@
 // AuraWord desktop shell: frameless window that loads the bundled UI from disk.
 // No HTTP server, no localhost, no external browser: every network request is cancelled at session level.
-const { app, BrowserWindow, ipcMain, dialog, session, shell, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, shell, screen, protocol, net } = require('electron');
+const { pathToFileURL } = require('url');
 const path = require('path');
 const fs = require('fs');
 
@@ -10,6 +11,22 @@ const uiFile = () => {
 };
 
 let win;
+
+// Offline speech models (Vosk, ru/de/en) are served from <resources>/models through a private, non-network scheme.
+// This is NOT an HTTP server: the scheme is resolved inside the app process and never touches a socket.
+protocol.registerSchemesAsPrivileged([{ scheme: 'aura-model', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
+const modelDirs = () => [path.join(process.resourcesPath || '', 'models'), path.join(__dirname, 'models'), path.join(__dirname, '..', 'models')];
+function registerModelProtocol() {
+  protocol.handle('aura-model', async (req) => {
+    const name = path.basename(new URL(req.url).pathname);
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (!/^(ru|de|en)\.tar\.gz$/.test(name)) return new Response('forbidden', { status: 403, headers: cors });
+    const file = modelDirs().map((d) => path.join(d, name)).find((f) => fs.existsSync(f));
+    if (!file) return new Response('model not installed', { status: 404, headers: cors });
+    const r = await net.fetch(pathToFileURL(file).toString(), { bypassCustomProtocolHandlers: true });
+    return new Response(r.body, { status: 200, headers: { ...cors, 'Content-Type': 'application/gzip' } });
+  });
+}
 const statePath = () => path.join(app.getPath('userData'), 'window-state.json');
 function loadState() { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch { return {}; } }
 function saveState() {
@@ -57,7 +74,9 @@ function create() {
 // Hard guarantee: only file:, data:, blob:, devtools: and chrome-extension-less internal schemes are allowed. http(s)/ws to anything (incl. localhost) is cancelled.
 function lockNetwork() {
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => cb({ cancel: /^(https?|wss?|ftp):/i.test(details.url) }));
-  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(['clipboard-read', 'clipboard-sanitized-write', 'media', 'fullscreen'].includes(perm)));
+  const allowed = ['clipboard-read', 'clipboard-sanitized-write', 'media', 'fullscreen'];
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.includes(perm)));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.includes(perm));
 }
 
 ipcMain.on('aw:min', () => win?.minimize());
@@ -67,6 +86,6 @@ ipcMain.on('aw:close', () => win?.close());
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-  app.whenReady().then(() => { lockNetwork(); create(); });
+  app.whenReady().then(() => { lockNetwork(); registerModelProtocol(); create(); });
   app.on('window-all-closed', () => app.quit());
 }

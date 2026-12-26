@@ -1,11 +1,11 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDownRegular, DismissRegular } from '@fluentui/react-icons';
+import { CheckmarkRegular, ChevronDownRegular, ChevronRightRegular, DismissRegular } from '@fluentui/react-icons';
 import { cn } from '@/utils/cn';
 
 /** Floating popup anchored to an element; closes on outside click / Escape. */
-export function Popup({ anchor, onClose, children, align = 'left', className }: {
-  anchor: HTMLElement | null; onClose: () => void; children: ReactNode; align?: 'left' | 'right'; className?: string;
+export function Popup({ anchor, onClose, children, align = 'left', className, side = 'bottom' }: {
+  anchor: HTMLElement | null; onClose: () => void; children: ReactNode; align?: 'left' | 'right'; className?: string; side?: 'bottom' | 'right';
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -13,15 +13,16 @@ export function Popup({ anchor, onClose, children, align = 'left', className }: 
     if (!anchor || !ref.current) return;
     const r = anchor.getBoundingClientRect();
     const w = ref.current.offsetWidth, h = ref.current.offsetHeight;
-    let left = align === 'right' ? r.right - w : r.left;
+    let left = side === 'right' ? r.right + 2 : align === 'right' ? r.right - w : r.left;
+    if (side === 'right' && left + w > window.innerWidth - 4) left = r.left - w - 2;
     left = Math.max(4, Math.min(left, window.innerWidth - w - 4));
-    let top = r.bottom + 2;
-    if (top + h > window.innerHeight - 4) top = Math.max(4, r.top - h - 2);
+    let top = side === 'right' ? r.top - 4 : r.bottom + 2;
+    if (top + h > window.innerHeight - 4) top = side === 'right' ? Math.max(4, window.innerHeight - h - 4) : Math.max(4, r.top - h - 2);
     setPos({ left, top });
-  }, [anchor, align, children]);
+  }, [anchor, align, children, side]);
   useEffect(() => {
     const down = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node) && !anchor?.contains(e.target as Node)) onClose();
+      if (ref.current && !ref.current.contains(e.target as Node) && !anchor?.contains(e.target as Node) && !(e.target as Element).closest?.('.menu')) onClose();
     };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('mousedown', down, true);
@@ -30,7 +31,7 @@ export function Popup({ anchor, onClose, children, align = 'left', className }: 
     return () => { document.removeEventListener('mousedown', down, true); document.removeEventListener('keydown', key); window.removeEventListener('blur', onClose); };
   }, [anchor, onClose]);
   return createPortal(
-    <div ref={ref} className={cn('menu fixed', className)} style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }} onMouseDown={(e) => e.preventDefault()}>
+    <div ref={ref} role="menu" className={cn('menu fixed', className)} style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }} onMouseDown={(e) => e.preventDefault()}>
       {children}
     </div>,
     document.body,
@@ -54,35 +55,57 @@ export interface BtnProps {
   menu?: (close: () => void) => ReactNode;
   /** if set, the button itself is the dropdown trigger (no separate action) */
   chevron?: boolean;
+  /** why the command is unavailable (shown in the tooltip when disabled) */
+  why?: string;
 }
 
 /** Ribbon button (big / small / icon-only) with optional dropdown. */
-export function RB({ kind, icon, label, title, on, disabled, onClick, className, menu, chevron }: BtnProps & { kind: 'big' | 'sm' | 'ic' }) {
+export function RB({ kind, icon, label, title, on, disabled, onClick, className, menu, chevron, why }: BtnProps & { kind: 'big' | 'sm' | 'ic' }) {
+  const name = title ?? label;
+  const tip = disabled ? `${name} — ${why ?? 'сейчас недоступно: нет выделения или подходящего объекта'}` : name;
   const a = useAnchor();
   const trigger = !!menu && !onClick;
   const cls = kind === 'big' ? 'rb-big' : kind === 'sm' ? 'rb-sm' : 'rb-ic';
+  const iconChev = kind === 'ic' && trigger && !label && chevron !== false;
   const main = (
     <button
       ref={trigger ? a.setEl : undefined}
-      type="button" disabled={disabled} title={title ?? label}
-      className={cn('rb-btn', cls, on && 'on', className)}
+      type="button" disabled={disabled} title={tip} aria-label={name} aria-pressed={on === undefined ? undefined : !!on}
+      aria-haspopup={trigger ? 'menu' : undefined} aria-expanded={trigger ? a.open : undefined}
+      className={cn('rb-btn', cls, on && 'on', a.open && trigger && 'open', iconChev && 'rb-ic-chev', className)}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => { if (trigger) a.setOpen(!a.open); else onClick?.(); }}
     >
       {icon}
       {label && <span>{label}</span>}
       {kind === 'big' && trigger && chevron !== false && <ChevronDownRegular className="chev" />}
-      {kind !== 'big' && trigger && chevron !== false && label && <ChevronDownRegular style={{ width: 12, height: 12 }} />}
+      {kind !== 'big' && trigger && chevron !== false && (label || iconChev) && <ChevronDownRegular className="mini-chev" />}
     </button>
   );
   if (!menu) return main;
   if (trigger) {
     return (<>{main}{a.open && <Popup anchor={a.el} onClose={() => a.setOpen(false)}>{menu(() => a.setOpen(false))}</Popup>}</>);
   }
+  if (kind === 'big') {
+    // split big button: the upper part runs the command, the chevron below opens the menu
+    return (
+      <span className="rb-split">
+        <button
+          type="button" disabled={disabled} title={tip} aria-label={name} aria-pressed={on === undefined ? undefined : !!on}
+          className={cn('rb-btn rb-big rb-big-main', on && 'on', className)} onMouseDown={(e) => e.preventDefault()} onClick={onClick}
+        >{icon}{label && <span>{label}</span>}</button>
+        <button ref={a.setEl} type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={a.open} aria-label={(title ?? label ?? '') + ': меню'} title={(title ?? label ?? '') + ': меню'}
+          className={cn('rb-btn rb-split-chev', a.open && 'open')} onMouseDown={(e) => e.preventDefault()} onClick={() => a.setOpen(!a.open)}>
+          <ChevronDownRegular />
+        </button>
+        {a.open && <Popup anchor={a.el} onClose={() => a.setOpen(false)}>{menu(() => a.setOpen(false))}</Popup>}
+      </span>
+    );
+  }
   return (
-    <span className="inline-flex items-center">
+    <span className="rb-split-h">
       {main}
-      <button ref={a.setEl} type="button" disabled={disabled} className={cn('rb-btn rb-chev')} onMouseDown={(e) => e.preventDefault()} onClick={() => a.setOpen(!a.open)} title={title ?? label}>
+      <button ref={a.setEl} type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={a.open} aria-label={(title ?? label ?? '') + ': меню'} className={cn('rb-btn rb-chev', a.open && 'open')} onMouseDown={(e) => e.preventDefault()} onClick={() => a.setOpen(!a.open)} title={(title ?? label ?? '') + ': меню'}>
         <ChevronDownRegular />
       </button>
       {a.open && <Popup anchor={a.el} onClose={() => a.setOpen(false)}>{menu(() => a.setOpen(false))}</Popup>}
@@ -104,13 +127,28 @@ export function Group({ label, children, launcher }: { label: string; children: 
   );
 }
 
-export function MenuItem({ icon, children, onClick, disabled, checked, hint }: { icon?: ReactNode; children: ReactNode; onClick?: () => void; disabled?: boolean; checked?: boolean; hint?: string }) {
+export function MenuItem({ icon, children, onClick, disabled, checked, hint, title }: { icon?: ReactNode; children: ReactNode; onClick?: () => void; disabled?: boolean; checked?: boolean; hint?: string; title?: string }) {
   return (
-    <button type="button" className="menu-item" disabled={disabled} onClick={onClick}>
-      {icon ?? <span style={{ width: 18 }} className="text-center text-[13px]">{checked ? '✓' : ''}</span>}
+    <button type="button" role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={checked} title={title} className={cn('menu-item', checked && 'sel')} disabled={disabled} onClick={onClick}>
+      <span className="menu-ic">{icon ?? (checked ? <CheckmarkRegular /> : null)}</span>
       <span className="flex-1 truncate">{children}</span>
-      {hint && <span className="text-[11px] text-[#808080]">{hint}</span>}
+      {hint && <span className="menu-hint">{hint}</span>}
     </button>
+  );
+}
+/** Menu entry that opens a nested menu to the right (hover or click). */
+export function SubMenu({ icon, label, children, onParentClose }: { icon?: ReactNode; label: string; children: (close: () => void) => ReactNode; onParentClose: () => void }) {
+  const a = useAnchor();
+  return (
+    <>
+      <button
+        ref={a.setEl} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={a.open} className={cn('menu-item', a.open && 'sel-soft')}
+        onMouseEnter={() => a.setOpen(true)} onClick={() => a.setOpen(!a.open)} onKeyDown={(e) => { if (e.key === 'ArrowRight') a.setOpen(true); }}
+      >
+        <span className="menu-ic">{icon}</span><span className="flex-1 truncate">{label}</span><ChevronRightRegular style={{ width: 14, height: 14, color: '#616161' }} />
+      </button>
+      {a.open && <Popup anchor={a.el} side="right" onClose={() => a.setOpen(false)}>{children(() => { a.setOpen(false); onParentClose(); })}</Popup>}
+    </>
   );
 }
 export const Sep = () => <div className="menu-sep" />;

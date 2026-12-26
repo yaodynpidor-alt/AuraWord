@@ -1,8 +1,10 @@
 import * as smartart from '@/engine/smartart';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronDown20Regular, ChevronUp20Regular, Mic20Regular, Settings20Regular, QuestionCircle20Regular, Dismiss20Regular, PanelLeft20Regular } from '@fluentui/react-icons';
+import { ChevronDown20Regular, ChevronUp20Regular, PanelLeft20Regular } from '@fluentui/react-icons';
 import { Editor } from '@/engine/editor';
-import { newDoc, docToText, findAll } from '@/engine/doc';
+import { newDoc, docToText, findAll, findPara, ordered, ptext } from '@/engine/doc';
+import { dictation, formatPhrase } from '@/app/dictation';
+import { DictationPanel } from '@/ui/Dictation';
 import { computeLayout, colHTML, type Layout } from '@/engine/layout';
 import { computeNoteNums, computeNumbering, htmlExport, type RenderOpts } from '@/engine/render';
 import { readDocx, writeDocx, type ReadReport } from '@/engine/docx';
@@ -65,7 +67,6 @@ export default function App() {
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const act = useRef({} as Actions).current;
-  const recRef = useRef<{ rec: { stop(): void } | null }>({ rec: null });
 
   const toast = useCallback((msg: string) => {
     set({ toast: msg });
@@ -162,18 +163,12 @@ export default function App() {
         }
       },
       toggleDictation: () => {
-        const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
-        interface SR { lang: string; continuous: boolean; interimResults: boolean; start(): void; stop(): void; onresult: ((e: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string }; length: number }[] }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
-        if (recRef.current.rec) { recRef.current.rec.stop(); recRef.current.rec = null; set({ listening: false }); return; }
-        const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+        const st = dictation.getSnapshot().state;
+        if (st === 'listening' || st === 'paused' || (st === 'processing' && dictation.micOpen)) { void dictation.stop(); return; }
+        if (uiRef.current.mode === 'view') { toast('Режим «Просмотр»: диктовка недоступна, переключитесь на «Редактирование»'); return; }
         set({ dictation: true });
-        if (!Ctor) { toast('Диктовка недоступна: среда не поддерживает распознавание речи'); return; }
-        const r = new Ctor();
-        r.lang = uiRef.current.lang; r.continuous = true; r.interimResults = false;
-        r.onresult = (e) => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) ed.type(e.results[i][0].transcript.trim() + ' ', 'dictate'); };
-        r.onerror = (e) => { toast('Ошибка распознавания: ' + e.error); };
-        r.onend = () => { recRef.current.rec = null; set({ listening: false }); };
-        try { r.start(); recRef.current.rec = r; set({ listening: true }); } catch { toast('Не удалось запустить микрофон'); }
+        focusDoc();
+        void dictation.start();
       },
       applyRecovery: (r: Recovery) => { ed.load(r.doc, r.name); ed.savedDoc = newDoc(); ed.setSel(ed.sel); toast('Документ восстановлен'); },
       discardRecovery: () => { void recoveryClear(); },
@@ -182,6 +177,21 @@ export default function App() {
     void recoveryGet().then((r) => { if (r && r.doc.blocks.some((b) => b.t === 'tbl' || b.runs.some((x) => x.text))) dlg('recovery', r); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* dictation: recognised phrases are inserted at the caret as ordinary typing (undo/redo, track changes, formatting are preserved) */
+  useEffect(() => {
+    dictation.onPhrase = (raw, lang) => {
+      if (uiRef.current.mode === 'view') return;
+      const { a } = ordered(ed.doc, ed.sel);
+      const p = findPara(ed.doc, a.pid);
+      const text = formatPhrase(raw, lang, p ? ptext(p).slice(0, a.off) : '');
+      if (text) ed.type(text, 'dictate-' + performance.now().toFixed(0));
+    };
+    const release = () => dictation.dispose();
+    window.addEventListener('pagehide', release);
+    window.addEventListener('beforeunload', release);
+    return () => { window.removeEventListener('pagehide', release); window.removeEventListener('beforeunload', release); release(); };
+  }, [ed]);
 
   /* autosave for crash recovery, unload guard, title, global shortcuts */
   useEffect(() => {
@@ -232,15 +242,7 @@ export default function App() {
             {!ui.nav && (
               <button className="absolute left-1 top-3 z-10 h-[38px] w-[40px] rounded-lg bg-white shadow-[0_0_2px_rgba(0,0,0,.14),0_2px_4px_rgba(0,0,0,.14)] flex items-center justify-center hover:bg-[#f5f5f5]" title="Область навигации" onClick={() => set({ nav: true })}><PanelLeft20Regular /></button>
             )}
-            {ui.dictation && (
-              <div className="absolute right-6 top-3 z-10 h-[48px] px-3 rounded-lg bg-white shadow-[0_0_2px_rgba(0,0,0,.14),0_2px_4px_rgba(0,0,0,.14)] flex items-center gap-1">
-                <button className={`rb-btn rb-ic !w-9 !h-9 ${ui.listening ? 'on' : ''}`} title={ui.listening ? 'Остановить диктовку' : 'Диктовать'} onClick={act.toggleDictation}><Mic20Regular style={{ color: '#185abd', width: 22, height: 22 }} /></button>
-                <button className="rb-btn rb-ic !w-9 !h-9" title="Параметры диктовки" onClick={() => dialog('settings')}><Settings20Regular style={{ width: 22, height: 22 }} /></button>
-                <button className="rb-btn rb-ic !w-9 !h-9" title="Справка по диктовке" onClick={() => dialog('help')}><QuestionCircle20Regular style={{ color: '#185abd', width: 22, height: 22 }} /></button>
-                <span className="w-px h-6 bg-[#d1d1d1] mx-1" />
-                <button className="rb-btn rb-ic !w-8 !h-9" title="Закрыть" onClick={() => { if (recRef.current.rec) act.toggleDictation(); set({ dictation: false }); }}><Dismiss20Regular /></button>
-              </div>
-            )}
+            <DictationPanel />
             {read && <ReadAloud />}
           </div>
           {ui.comments && <CommentsPane />}

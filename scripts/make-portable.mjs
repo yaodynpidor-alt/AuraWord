@@ -30,11 +30,16 @@ for (const [name, entry] of Object.entries(src.files)) {
   dst.file(APP + target, await entry.async('nodebuffer'), { unixPermissions: 0o755 });
 }
 const res = APP + 'resources/app/';
-dst.file(res + 'package.json', JSON.stringify({ name: 'auraword', productName: 'AuraWord', version: '0.2.0', main: 'main.cjs' }));
+// offline speech-recognition models (Vosk ru/de/en) -> resources/models (served to the UI through the aura-model: scheme)
+const modelDir = path.join(root, 'models');
+const models = ['ru', 'de', 'en'].filter((l) => fs.existsSync(path.join(modelDir, l + '.tar.gz')));
+if (models.length !== 3) console.warn('WARNING: models/{ru,de,en}.tar.gz missing — dictation will report that the model is not installed');
+for (const l of models) dst.file(APP + `resources/models/${l}.tar.gz`, fs.readFileSync(path.join(modelDir, l + '.tar.gz')), { compression: 'STORE' });
+dst.file(res + 'package.json', JSON.stringify({ name: 'auraword', productName: 'AuraWord', version: '0.3.0', main: 'main.cjs' }));
 dst.file(res + 'main.cjs', fs.readFileSync(path.join(root, 'electron/main.cjs')));
 dst.file(res + 'preload.cjs', fs.readFileSync(path.join(root, 'electron/preload.cjs')));
 dst.file(res + 'dist/index.html', fs.readFileSync(path.join(root, 'dist/index.html')));
-dst.file(APP + 'README-RUN.txt', 'AuraWord (portable)\r\n\r\n1. Распакуйте архив в любую папку.\r\n2. Запустите AuraWord.exe. Установка, Node.js, терминал и интернет не требуются.\r\n3. Интерфейс загружается из resources/app/dist/index.html (локальный файл; localhost и сетевые запросы заблокированы).\r\n');
+dst.file(APP + 'README-RUN.txt', 'AuraWord (portable)\r\n\r\n1. Распакуйте архив в любую папку.\r\n2. Запустите AuraWord.exe. Установка, Node.js, терминал и интернет не требуются.\r\n3. Диктовка работает офлайн: модели ru/de/en лежат в resources/models. Нужен микрофон и доступ к нему в «Параметры Windows → Конфиденциальность → Микрофон».\r\n4. Интерфейс загружается из resources/app/dist/index.html (локальный файл; localhost и сетевые запросы заблокированы).\r\n');
 const buf = await dst.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 }, platform: 'UNIX' });
 const file = path.join(out, 'AuraWord-win-x64-portable.zip');
 fs.writeFileSync(file, buf);

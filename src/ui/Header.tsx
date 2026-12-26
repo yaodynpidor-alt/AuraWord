@@ -6,6 +6,7 @@ import {
 import { useApp, type TabId } from '@/app/ctx';
 import { MenuItem, Popup, Sep, useAnchor } from './primitives';
 import { cn } from '@/utils/cn';
+import { FileMenu } from './FileMenu';
 
 const TABS: [TabId, string][] = [
   ['file', 'Файл'], ['home', 'Главная'], ['insert', 'Вставка'], ['layout', 'Макет'], ['refs', 'Ссылки'], ['review', 'Рецензирование'], ['view', 'Вид'], ['help', 'Справка'],
@@ -109,6 +110,8 @@ function WindowControls() {
 export function Header() {
   const { ed, ui, set, act, dialog } = useApp();
   const [editing, setEditing] = useState(false);
+  const fileA = useAnchor();
+  useEffect(() => { const f = () => setEditing(true); window.addEventListener('aw:rename', f); return () => window.removeEventListener('aw:rename', f); }, []);
   const initials = (ed.author.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2) || 'П').toUpperCase();
   return (
     <div className="select-none">
@@ -135,14 +138,16 @@ export function Header() {
           <WindowControls />
         </div>
       </div>
-      <div className="h-[36px] flex items-end justify-between pl-[6px] pr-[6px] pb-[5px]">
+      <div id="tabrow" className="h-[36px] flex items-end justify-between pl-[6px] pr-[6px] pb-[5px]">
+        {fileA.open && <FileMenu anchor={fileA.el} onClose={() => fileA.setOpen(false)} />}
         <div className="flex items-end h-full" role="tablist">
           {TABS.map(([id, label]) => (
             <button
-              key={id} role="tab" aria-selected={ui.tab === id}
-              onClick={() => { if (id === 'file') dialog('backstage'); else set({ tab: id, ribbonOpen: true }); }}
+              key={id} role="tab" aria-selected={ui.tab === id} ref={id === 'file' ? fileA.setEl : undefined} aria-haspopup={id === 'file' ? 'menu' : undefined}
+              data-text={label}
+              onClick={() => { if (id === 'file') fileA.setOpen(!fileA.open); else set({ tab: id, ribbonOpen: true }); }}
               onDoubleClick={() => set({ ribbonOpen: !ui.ribbonOpen })}
-              className={cn('relative h-[28px] px-[10px] text-[13px] hover:bg-[#ebebeb] rounded-t', ui.tab === id && id !== 'file' && 'font-semibold')}
+              className={cn('tab-btn relative h-[28px] px-[12px] text-[13px] hover:bg-[#ebebeb] rounded-t', ui.tab === id && id !== 'file' && 'active', id === 'file' && fileA.open && 'bg-[#e0e0e0]')}
             >
               {label}
               {ui.tab === id && id !== 'file' && <span className="absolute left-[8px] right-[8px] bottom-[2px] h-[2px] bg-[#185abd] rounded" />}

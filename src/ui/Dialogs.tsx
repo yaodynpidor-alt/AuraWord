@@ -1,3 +1,4 @@
+import { dictation, DICT_LANGS, type DictLang } from '@/app/dictation';
 import { SmartEditor, SmartGallery } from './SmartArtUI';
 import { useMemo, useState } from 'react';
 import { useApp } from '@/app/ctx';
@@ -118,7 +119,7 @@ export function Dialogs() {
   const [pr, setPr] = useState({ align: 'left', l: 0, r: 0, first: 0, before: 0, after: 0, line: 1.08 });
   const [err, setErr] = useState('');
   const [init, setInit] = useState(false);
-  const [st, setSt] = useState({ author: ed.author, lang: ui.lang });
+  const [st, setSt] = useState({ author: ed.author, lang: dictation.getSnapshot().lang as string });
   if (!d) return null;
   const close = () => { set({ dialog: null }); setTimeout(() => act.focusDoc(), 0); setT1(''); setT2(''); setErr(''); setInit(false); };
 
@@ -288,9 +289,9 @@ export function Dialogs() {
       );
     case 'settings':
       return (
-        <Dialog title="Параметры" onClose={close} footer={<><Btn onClick={close}>Отмена</Btn><Btn p onClick={() => { ed.author = st.author || 'Пользователь'; set({ lang: st.lang }); ed.setSel(ed.sel); close(); }}>Сохранить</Btn></>}>
+        <Dialog title="Параметры" onClose={close} footer={<><Btn onClick={close}>Отмена</Btn><Btn p onClick={() => { ed.author = st.author || 'Пользователь'; dictation.setLang(st.lang as DictLang); ed.setSel(ed.sel); close(); }}>Сохранить</Btn></>}>
           <Field label="Имя автора (для примечаний и исправлений)"><input className="inp" value={st.author} onChange={(e) => setSt({ ...st, author: e.target.value })} /></Field>
-          <Field label="Язык диктовки"><select className="inp" value={st.lang} onChange={(e) => setSt({ ...st, lang: e.target.value })}><option value="ru-RU">Русский</option><option value="en-US">English (US)</option><option value="uk-UA">Українська</option></select></Field>
+          <Field label="Язык диктовки"><select className="inp" value={st.lang} onChange={(e) => setSt({ ...st, lang: e.target.value })}>{DICT_LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</select></Field>
           <p className="text-[12px] text-[#616161]">Автосохранение копии для восстановления после сбоя включено (каждые 5 секунд при наличии изменений).</p>
         </Dialog>
       );

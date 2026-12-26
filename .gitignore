@@ -2,3 +2,7 @@ node_modules
 dist
 .cache
 release/*.zip
+models/*.tar.gz
+.cache
+release
+node_modules

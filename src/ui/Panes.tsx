@@ -1,3 +1,4 @@
+import { useDictation } from '@/app/dictation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown12Regular, ChevronUp12Regular, DismissRegular, CommentAddRegular, DeleteRegular, CheckmarkRegular, SearchRegular, Add16Regular, Subtract16Regular, ArrowSwapRegular } from '@fluentui/react-icons';
 import { useApp } from '@/app/ctx';
@@ -152,25 +153,27 @@ export function CommentsPane() {
 export function StatusBar() {
   const { ed, ui, set, layout, curPage, dialog } = useApp();
   const st = useMemo(() => docStats(ed.doc), [ed.doc]);
-  const selWords = useMemo(() => {
-    if (ed.collapsed) return 0;
-    return 0;
-  }, [ed.collapsed]);
-  void selWords;
   const ch = ed.changes().length;
+  const d = useDictation();
+  const dictLabel = d.state === 'ready' ? '' : d.state === 'listening' ? 'Диктовка: слушаю' : d.state === 'processing' ? 'Диктовка: обработка' : d.state === 'paused' ? 'Диктовка: пауза' : 'Диктовка: ошибка';
+  const pageNo = Math.min(layout.pages.length, curPage.current + 1);
+  const setZoom = (z: number) => set({ zoom: Math.max(25, Math.min(400, Math.round(z))) });
   return (
-    <div className="h-[24px] shrink-0 bg-[#f5f5f5] border-t border-[#e0e0e0] flex items-center px-3 text-[12px] gap-4 text-[#424242]" role="status">
-      <button className="hover:underline" onClick={() => set({ nav: true, navTab: 'pages' })}>Страница {Math.min(layout.pages.length, curPage.current + 1)} из {layout.pages.length}</button>
-      <button className="hover:underline" onClick={() => dialog('stats')}>Слов: {st.words}</button>
-      <span>Русский</span>
-      {ed.tracking && <span className="text-[#c43e1c]">Исправления включены{ch ? ` (${ch})` : ''}</span>}
-      {ui.mode === 'view' && <span>Только чтение</span>}
-      {ed.painter && <span className="text-[#185abd]">Формат по образцу: выделите текст</span>}
-      <div className="ml-auto flex items-center gap-2">
-        <button className="rb-btn !h-5 !w-5 !p-0" title="Уменьшить" onClick={() => set({ zoom: Math.max(25, ui.zoom - 10) })}><Subtract16Regular /></button>
-        <input type="range" min={25} max={300} step={5} value={ui.zoom} onChange={(e) => set({ zoom: Number(e.target.value) })} className="w-[110px] accent-[#185abd]" aria-label="Масштаб" />
-        <button className="rb-btn !h-5 !w-5 !p-0" title="Увеличить" onClick={() => set({ zoom: Math.min(400, ui.zoom + 10) })}><Add16Regular /></button>
-        <button className="w-10 text-right hover:underline" onClick={() => set({ zoom: 100 })}>{ui.zoom}%</button>
+    <div className="h-[28px] shrink-0 bg-[#f5f5f5] border-t border-[#e0e0e0] flex items-center px-2 gap-0.5 text-[12px] text-[#424242] select-none" role="status" aria-label="Строка состояния">
+      <button className="sb-item" title="Область навигации: страницы" onClick={() => set({ nav: true, navTab: 'pages' })}>Страница {pageNo} из {layout.pages.length}</button>
+      <i className="sb-sep" />
+      <button className="sb-item" title="Статистика документа" onClick={() => dialog('stats')}>Слов: {st.words}</button>
+      <i className="sb-sep" />
+      <span className="sb-item" title="Язык проверки правописания">Русский</span>
+      {dictLabel && (<><i className="sb-sep" /><button className="sb-item" style={{ color: d.state === 'error' ? '#a4262c' : d.state === 'listening' ? '#a4262c' : '#0f548c' }} title="Диктовка: открыть панель" onClick={() => set({ dictation: true })}><span className="inline-block w-2 h-2 rounded-full" style={{ background: d.state === 'listening' ? '#d13438' : d.state === 'error' ? '#d13438' : d.state === 'paused' ? '#c98f00' : '#185abd' }} />{dictLabel}</button></>)}
+      {ed.tracking && (<><i className="sb-sep" /><span className="sb-item text-[#c43e1c]">Исправления включены{ch ? ` (${ch})` : ''}</span></>)}
+      {ui.mode === 'view' && (<><i className="sb-sep" /><span className="sb-item">Только чтение</span></>)}
+      {ed.painter && (<><i className="sb-sep" /><span className="sb-item text-[#185abd]">Формат по образцу: выделите текст</span></>)}
+      <div className="ml-auto flex items-center gap-0.5">
+        <button className="sb-item !px-1.5" title="Уменьшить масштаб" aria-label="Уменьшить масштаб" onClick={() => setZoom(ui.zoom - 10)}><Subtract16Regular /></button>
+        <input type="range" min={25} max={300} step={5} value={Math.min(300, ui.zoom)} onChange={(e) => setZoom(Number(e.target.value))} className="zoom-range" aria-label="Масштаб" />
+        <button className="sb-item !px-1.5" title="Увеличить масштаб" aria-label="Увеличить масштаб" onClick={() => setZoom(ui.zoom + 10)}><Add16Regular /></button>
+        <button className="sb-item w-[48px] justify-center tabular-nums" title="Сбросить масштаб до 100%" onClick={() => setZoom(100)}>{ui.zoom}%</button>
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ import {
   TextColorRegular, FontIncreaseRegular, FontDecreaseRegular, TextClearFormattingRegular, TextBulletListRegular, TextNumberListLtrRegular,
   TextIndentDecreaseRegular, TextIndentIncreaseRegular, TextParagraphRegular, TextAlignLeftRegular, TextAlignCenterRegular,
   TextAlignRightRegular, TextAlignJustifyRegular, TextLineSpacingRegular, BorderAllRegular, PaintBucketRegular, SearchRegular, ArrowSwapRegular,
-  CursorHoverRegular, MicRegular, EditRegular, TableRegular, ImageRegular, ShapesRegular, LinkRegular, BookmarkRegular, VideoRegular,
+  CursorHoverRegular, EditRegular, TableRegular, ImageRegular, ShapesRegular, LinkRegular, BookmarkRegular, VideoRegular,
   CommentAddRegular, DocumentHeaderRegular, DocumentPageNumberRegular, MathFormulaRegular, SymbolsRegular, EmojiRegular, DocumentPageBreakRegular,
   PageFitRegular, DocumentMarginsRegular, TextColumnTwoRegular, ArrowMoveRegular, TextBulletListSquareRegular, NotebookRegular, ArrowSyncRegular,
   DeleteRegular, BookRegular, TranslateRegular, CommentRegular, CommentArrowLeftRegular, CommentArrowRightRegular, CommentOffRegular,
@@ -22,6 +22,7 @@ import { Group, HL_PALETTE, MenuItem, PALETTE, Popup, RB, Sep, ColorGrid, useAnc
 import { EMOJI, SHAPES, SYMBOLS, shapeDataUrl } from './shapes';
 import { cn } from '@/utils/cn';
 import { SmartTab } from './SmartArtUI';
+import { DictateButton } from './Dictation';
 
 /* ------------------------------------------------------------------ fields */
 
@@ -47,7 +48,7 @@ function Combo({ value, options, onCommit, width, title, align = 'left' }: { val
       {a.open && (
         <Popup anchor={a.el} onClose={() => a.setOpen(false)} className="!min-w-0 max-h-[320px] overflow-auto thin">
           {options.map((o) => (
-            <button key={o} className="menu-item" style={{ fontFamily: title.includes('Шрифт') ? fontStack(o) : undefined, minWidth: width - 12 }} onClick={() => { onCommit(o); a.setOpen(false); act.focusDoc(); }}>{o}</button>
+            <button key={o} role="option" aria-selected={o === value} className={cn('menu-item', o === value && 'sel')} style={{ fontFamily: title.includes('Шрифт') ? fontStack(o) : undefined, minWidth: width - 12 }} onClick={() => { onCommit(o); a.setOpen(false); act.focusDoc(); }}>{o}</button>
           ))}
         </Popup>
       )}
@@ -65,7 +66,7 @@ function Spin({ label, value, unit, step, min = 0, max = 999, onCommit, icon }: 
   return (
     <div className="flex items-center gap-1 h-[26px]">
       <span className="w-5 flex justify-center text-[#424242]">{icon}</span>
-      <span className="w-[36px] text-[12px]">{label}</span>
+      <span className="w-[46px] text-[12px] whitespace-nowrap">{label}</span>
       <div className="rb-field flex items-center p-0 overflow-hidden" style={{ width: 70, height: 24 }}>
         <input
           className="flex-1 min-w-0 h-full px-1.5 outline-none bg-transparent" aria-label={label} value={text}
@@ -130,13 +131,13 @@ function HomeTab() {
   return (
     <>
       <Group label="Отменить">
-        <div className="flex flex-col -mt-3">
+        <div className="flex flex-col">
           <RB kind="ic" icon={<ArrowUndoRegular />} title="Отменить (Ctrl+Z)" disabled={!ed.canUndo || ro} onClick={() => { ed.undo(); act.focusDoc(); }} />
           <RB kind="ic" icon={<ArrowRedoRegular />} title="Вернуть (Ctrl+Y)" disabled={!ed.canRedo || ro} onClick={() => { ed.redo(); act.focusDoc(); }} />
         </div>
       </Group>
       <Group label="Буфер обмена">
-        <RB kind="big" icon={<ClipboardPasteRegular />} label="Вставить" disabled={ro} menu={(close) => (
+        <RB kind="big" icon={<ClipboardPasteRegular />} label="Вставить" title="Вставить (Ctrl+V)" disabled={ro} onClick={() => act.paste()} menu={(close) => (
           <>
             <MenuItem icon={<ClipboardPasteRegular />} onClick={() => { close(); act.paste(); }}>Вставить</MenuItem>
             <MenuItem icon={<DocumentTextRegular />} onClick={async () => { close(); try { ed.pasteText(await navigator.clipboard.readText()); } catch { act.toast('Нет доступа к буферу обмена'); } act.focusDoc(); }}>Вставить как текст</MenuItem>
@@ -189,8 +190,8 @@ function HomeTab() {
             <RB kind="ic" icon={<TextBulletListSquareRegular />} title="Многоуровневый список (Tab / Shift+Tab меняют уровень)" disabled={ro} onClick={() => ed.toggleList('number')} />
             <RB kind="ic" icon={<TextIndentDecreaseRegular />} title="Уменьшить отступ" disabled={ro} onClick={() => ed.indent(-1)} />
             <RB kind="ic" icon={<TextIndentIncreaseRegular />} title="Увеличить отступ" disabled={ro} onClick={() => ed.indent(1)} />
-            <RB kind="ic" icon={<TextDirectionHorizontalLtrRegular />} title="Слева направо" disabled />
-            <RB kind="ic" icon={<TextDirectionHorizontalRtlRegular />} title="Справа налево" disabled />
+            <RB kind="ic" icon={<TextDirectionHorizontalLtrRegular />} title="Слева направо" disabled why="Текст в AuraWord всегда выводится слева направо" />
+            <RB kind="ic" icon={<TextDirectionHorizontalRtlRegular />} title="Справа налево" disabled why="письмо справа налево пока не поддерживается движком документа" />
             <RB kind="ic" icon={<TextParagraphRegular />} title="Показать или скрыть знаки абзацев" on={ui.marks} onClick={() => set({ marks: !ui.marks })} />
           </Row>
           <Row>
@@ -230,15 +231,7 @@ function HomeTab() {
         </Col>
       </Group>
       <Group label="Голос">
-        <RB kind="big" icon={<MicRegular style={{ color: '#185abd' }} />} label="Диктовать" on={ui.listening || ui.dictation} menu={(close) => (
-          <>
-            <MenuItem icon={<MicRegular />} onClick={() => { close(); set({ dictation: true }); act.toggleDictation(); }}>{ui.listening ? 'Остановить диктовку' : 'Начать диктовку'}</MenuItem>
-            <MenuItem checked={ui.dictation} onClick={() => { close(); set({ dictation: !ui.dictation }); }}>Панель диктовки</MenuItem>
-            <Sep />
-            <MenuItem onClick={() => { close(); dialog('settings'); }}>Параметры диктовки…</MenuItem>
-            <MenuItem onClick={() => { close(); dialog('help'); }}>Справка по диктовке</MenuItem>
-          </>
-        )} />
+        <DictateButton />
       </Group>
       <Group label="Проверка правописания">
         <RB kind="big" icon={<EditRegular style={{ color: '#185abd' }} />} label="Редактор" onClick={() => dialog('spelling')} />
@@ -533,7 +526,7 @@ function ReviewTab() {
         <RB kind="big" icon={<ArrowLeftRegular />} label="Назад" disabled={!changes.length} onClick={() => stepChange(-1)} />
         <RB kind="big" icon={<ArrowRightRegular />} label="Далее" disabled={!changes.length} onClick={() => stepChange(1)} />
       </Group>
-      <Group label="Изменения"><RB kind="big" icon={<DocumentSearchRegular />} label="Пометить все как прочтенные" className="!max-w-[104px]" disabled={!changes.length || ro} onClick={() => ed.resolveChanges(true, true)} /></Group>
+      <Group label="Изменения"><RB kind="big" icon={<DocumentSearchRegular />} label="Пометить все как прочтенные" className="!max-w-[132px]" disabled={!changes.length || ro} onClick={() => ed.resolveChanges(true, true)} /></Group>
     </>
   );
 }
