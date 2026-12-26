@@ -4,18 +4,18 @@
 
 ## Источник
 
-`C:\Users\mpru4\Downloads\auraword-improved\auraword_work`
+`C:\Users\mpru4\Downloads\auraword-improved`
 
 ## Содержимое
 
 | Путь | Описание |
 |------|----------|
-| `dist/index.html` | Собранное веб-приложение (~799 KB, vite-plugin-singlefile) |
-| `src/` | Исходный код TypeScript/React (модель документа, DOCX reader/writer, редактор, лента, диалоги, автосохранение) |
-| `tests/` | Тесты (vitest, Playwright e2e) |
-| `artifacts/` | Скриншоты интерфейса + образец DOCX |
-| `package.json` / `vite.config.ts` / `tsconfig.json` | Конфигурация Vite + React |
-| `start.bat` | Скрипт запуска: `npm run dev` |
+| `auraword-improved/auraword_work/dist/index.html` | Собранное веб-приложение (~799 KB, vite-plugin-singlefile) |
+| `auraword-improved/auraword_work/src/` | Исходный код TypeScript/React (модель документа, DOCX reader/writer, редактор, лента, диалоги, автосохранение) |
+| `auraword-improved/auraword_work/tests/` | Тесты (vitest, Playwright e2e) |
+| `auraword-improved/auraword_work/artifacts/` | Скриншоты интерфейса + образец DOCX |
+| `auraword-improved/auraword_work/package.json` / `vite.config.ts` / `tsconfig.json` | Конфигурация Vite + React |
+| `auraword-improved/auraword_work/start.bat` | Скрипт запуска: `npm run dev` |
 
 ## Технологический стек
 
