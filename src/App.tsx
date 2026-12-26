@@ -582,7 +582,7 @@ export default function App() {
       {/* ===== title bar ===== */}
       <header className="topbar no-print">
         <Pop trigger={({ toggle }) => (
-          <button className="waffle" onClick={toggle} title="Приложения Microsoft 365"><Icon name="waffle" size={20} sw={2.4} color="#424242" /></button>
+          <button className="waffle" onClick={toggle} title="Приложения Microsoft 365"><Icon name="waffle" size={20} color="#424242" /></button>
         )}>
           {(close) => (
             <div className="waffle-pop">
@@ -602,7 +602,7 @@ export default function App() {
                     <span className="doc-tile"><span className="doc-sheet" style={{ background: c + "33" }} /><span className="doc-badge" style={{ background: c }} /></span><span>{n}</span>
                   </button>
                 ))}
-                <button className="waffle-app" onClick={close}><span className="app-tile outline"><Icon name="plus" size={26} color="#555" sw={1.1} /></span><span>Создать еще</span></button>
+                <button className="waffle-app" onClick={close}><span className="app-tile outline"><Icon name="plus" size={26} color="#555" /></span><span>Создать еще</span></button>
               </div>
             </div>
           )}
@@ -623,7 +623,7 @@ export default function App() {
         </div>
         <div className="flex-1" />
         <button className="top-link" onClick={() => toast("Подписка Microsoft 365 не требуется для AuraWord")}><Icon name="diamond" size={16} />Покупка Microsoft 365</button>
-        <Pop align="right" trigger={({ toggle }) => <button className="top-icon" onClick={toggle} title="Параметры"><Icon name="settings" size={20} color="#424242" sw={1.1} /></button>}>
+        <Pop align="right" trigger={({ toggle }) => <button className="top-icon" onClick={toggle} title="Параметры"><Icon name="settings" size={20} color="#424242" /></button>}>
           {(close) => (
             <div style={{ width: 280 }}>
               <div className="menu-head">Параметры</div>
@@ -663,7 +663,7 @@ export default function App() {
         <div className="tabs-r">
           <button className={"pill" + (view.comments ? " on" : "")} onClick={() => toggleView("comments")}><Icon name="comment" size={14} color="#242424" />Примечания</button>
           <button className="pill" onClick={() => toast("Совместная встреча недоступна в офлайн-версии")}><Icon name="present" size={14} color="#242424" />Встреча</button>
-          <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: "Редактирование", review: "Рецензирование", view: "Просмотр" }[mode]}<Icon name="chevD" size={10} sw={1.5} /></button>}>
+          <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: "Редактирование", review: "Рецензирование", view: "Просмотр" }[mode]}<Icon name="chevD" size={10} /></button>}>
             {(close) => (
               <div style={{ width: 290 }}>
                 <MenuItem icon="pencil" label={<span><b>Редактирование</b><br /><span className="text-[11px] text-[#616161]">Редактирование, форматирование документа</span></span>} checked={false} onClick={() => { applyMode("edit"); close(); }} />
@@ -672,7 +672,7 @@ export default function App() {
               </div>
             )}
           </Pop>
-          <Pop align="right" trigger={({ toggle }) => <button className="pill primary" onClick={toggle}><Icon name="share" size={14} color="#fff" />Поделиться<Icon name="chevD" size={10} sw={1.5} color="#fff" /></button>}>
+          <Pop align="right" trigger={({ toggle }) => <button className="pill primary" onClick={toggle}><Icon name="share" size={14} color="#fff" />Поделиться<Icon name="chevD" size={10} color="#fff" /></button>}>
             {(close) => (
               <div style={{ width: 250 }}>
                 <MenuItem icon="exportDoc" label="Скачать как DOCX" onClick={() => { saveDocx(); close(); }} />
@@ -689,10 +689,10 @@ export default function App() {
       {!collapsed && (
         <section className="ribbon no-print" role="toolbar">
           <div className="ribbon-body">{tab !== "Файл" && <Ribbon tab={tab} c={ctx} />}</div>
-          <button className="ribbon-collapse" onClick={() => setCollapsed(true)} title="Свернуть ленту"><Icon name="chevD" size={12} sw={1.4} /></button>
+          <button className="ribbon-collapse" onClick={() => setCollapsed(true)} title="Свернуть ленту"><Icon name="chevD" size={12} /></button>
         </section>
       )}
-      {collapsed && <button className="ribbon-expand no-print" onClick={() => setCollapsed(false)} title="Развернуть ленту"><Icon name="chevU" size={12} sw={1.4} /></button>}
+      {collapsed && <button className="ribbon-expand no-print" onClick={() => setCollapsed(false)} title="Развернуть ленту"><Icon name="chevU" size={12} /></button>}
 
       {/* ===== body ===== */}
       <div className="body">
@@ -802,12 +802,12 @@ export default function App() {
         </div>
         <div className="flex-1" />
         <div className="sb-right">
-          <button className="sb-view" title="Отдельные страницы"><Icon name="page" size={14} color="#242424" /></button>
-          <button className="sb-btn" onClick={() => setZoom(Math.max(10, zoom - 10))} title="Уменьшить"><Icon name="minus" size={12} color="#424242" /></button>
+          <button className="sb-view" title="Отдельные страницы"><Icon name="page" size={16} color="#242424" /></button>
+          <button className="sb-btn" onClick={() => setZoom(Math.max(10, zoom - 10))} title="Уменьшить"><Icon name="minus" size={18} color="#424242" /></button>
           <input type="range" className="sb-slider" min={10} max={400} value={zoom} onChange={(e) => setZoom(+e.target.value)} style={{ ["--p" as string]: `${((zoom - 10) / 390) * 100}%` }} />
-          <button className="sb-btn" onClick={() => setZoom(Math.min(400, zoom + 10))} title="Увеличить"><Icon name="plus" size={12} color="#424242" /></button>
+          <button className="sb-btn" onClick={() => setZoom(Math.min(400, zoom + 10))} title="Увеличить"><Icon name="plus" size={18} color="#424242" /></button>
           <button className="sb-zoom" onClick={() => setZoom(100)} title="Масштаб 100%">{zoom}%</button>
-          <button className="sb-fit" onClick={fitWidth}><Icon name="fitWidth" size={13} color="#424242" />По ширине</button>
+          <button className="sb-fit" onClick={fitWidth}><Icon name="fitWidth" size={16} color="#424242" />По ширине</button>
           <button className="sb-feedback" onClick={() => ask("Отзыв", [{ key: "t", label: "Ваш отзыв", type: "textarea" }], "Отправить").then((r) => r && toast("Спасибо за отзыв!"))}>Отправить отзыв в корпорацию Майкрософт</button>
         </div>
       </footer>
@@ -920,8 +920,8 @@ function FindPane({ ed, replaceMode, setReplaceMode, toast }: { ed: ReturnType<t
     <div className="pane-body p-3 text-[13px]">
       <input id="find-input" className="inp" placeholder="Найти в документе" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ed.findNext(q, cs, e.shiftKey)} />
       <div className="flex items-center gap-2 my-2">
-        <button className="btn" onClick={() => ed.findNext(q, cs, true)}>↑</button>
-        <button className="btn" onClick={() => ed.findNext(q, cs)}>↓</button>
+        <button className="btn btn-icon" title="Предыдущее совпадение" aria-label="Предыдущее совпадение" onClick={() => ed.findNext(q, cs, true)}><Icon name="chevU" size={16} /></button>
+        <button className="btn btn-icon" title="Следующее совпадение" aria-label="Следующее совпадение" onClick={() => ed.findNext(q, cs)}><Icon name="chevD" size={16} /></button>
         <span className="text-[#616161]">{q ? `Найдено: ${count}` : ""}</span>
       </div>
       <label className="flex items-center gap-2"><input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />Учитывать регистр</label>

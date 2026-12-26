@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { Big, Chev, ColorGrid, Group, MenuItem, MenuSep, Pop, Sep, SmallRow, Spin, Split, Sq } from "./ui";
+import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
 import { FONTS, SIZES, STYLES } from "./useEditor";
 import { esc } from "./useEditor";
 import { CM, PAGE_CM, type AppCtx, type PageSize } from "./types";
@@ -175,10 +175,10 @@ const EQUATIONS: [string, string][] = [
 function FontCombo({ c }: { c: AppCtx }) {
   const { ed } = c;
   return (
-    <Pop menuClass="menu-scroll" trigger={({ toggle }) => (
-      <button className="rb-combo" style={{ width: 125 }} onClick={toggle} title="Шрифт">
-        <span className="truncate">{ed.fmt.font.replace("основной текст", "основно...")}</span>
-        <Icon name="chevD" size={9} sw={1.4} />
+    <Pop menuClass="menu-scroll" trigger={({ toggle, open }) => (
+      <button className="rb-combo" style={{ width: 125 }} onClick={toggle} title="Шрифт" aria-expanded={open} aria-haspopup="listbox">
+        <span className="rb-combo-txt">{ed.fmt.font.replace("основной текст", "основно...")}</span>
+        <span className="rb-combo-chev"><ChevIcon /></span>
       </button>
     )}>
       {(close) => (
@@ -198,7 +198,7 @@ function SizeCombo({ c }: { c: AppCtx }) {
   const { ed } = c;
   const [txt, setTxt] = useState<string | null>(null);
   return (
-    <span className="rb-combo" style={{ width: 56, padding: 0 }}>
+    <span className="rb-combo" style={{ width: 56, padding: 0, marginRight: 3 }}>
       <input
         className="rb-size-input"
         value={txt ?? String(ed.fmt.size).replace(".", ",")}
@@ -217,7 +217,7 @@ function SizeCombo({ c }: { c: AppCtx }) {
         title="Размер шрифта"
       />
       <Pop trigger={({ toggle }) => (
-        <button className="rb-combo-chev" onClick={toggle}><Icon name="chevD" size={9} sw={1.4} /></button>
+        <button className="rb-combo-chev" onClick={toggle} title="Размеры шрифта" aria-label="Размеры шрифта"><ChevIcon /></button>
       )}>
         {(close) => (
           <div style={{ width: 70, maxHeight: 300, overflowY: "auto" }}>
@@ -249,14 +249,13 @@ function Home({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Буфер обмена">
-        <Pop trigger={({ toggle }) => <Big icon="paste" label="Вставить" chev onClick={toggle} />}>
-          {(close) => (
+        <BigSplit icon="paste" label="Вставить" title="Вставить (Ctrl+V)" menuTitle="Параметры вставки" disabled={ro} onMain={() => ed.paste()}
+          menu={(close) => (
             <div style={{ width: 240 }}>
               <MenuItem icon="paste" label="Вставить" hint="Ctrl+V" onClick={() => { ed.paste(); close(); }} />
               <MenuItem icon="list" label="Вставить только текст" onClick={() => { ed.paste(true); close(); }} />
             </div>
-          )}
-        </Pop>
+          )} />
         <div className="rb-col">
           <SmallRow icon="cut" label="Вырезать" disabled={noSel || ro} onClick={ed.cut} />
           <SmallRow icon="copy" label="Копировать" disabled={noSel} onClick={ed.copy} />
@@ -273,17 +272,15 @@ function Home({ c }: { c: AppCtx }) {
             <Sq icon="clear" title="Очистить все форматирование" onClick={ed.clearFormat} />
           </div>
           <div className="rb-line">
-            <Sq title="Полужирный (Ctrl+B)" active={f.bold} onClick={() => ed.exec("bold")}><b className="txt-ic">Ж</b></Sq>
-            <Sq title="Курсив (Ctrl+I)" active={f.italic} onClick={() => ed.exec("italic")}><i className="txt-ic">К</i></Sq>
-            <Sq title="Подчеркнутый (Ctrl+U)" active={f.underline} onClick={() => ed.exec("underline")}><u className="txt-ic">Ч</u></Sq>
-            <Sq title="Зачеркнутый" active={f.strike} onClick={() => ed.exec("strikeThrough")}><s className="txt-ic" style={{ fontSize: 12 }}>abc</s></Sq>
-            <Sq title="Подстрочный (Ctrl+=)" active={f.sub} onClick={() => ed.exec("subscript")}><span className="txt-ic">x<sub style={{ fontSize: 8 }}>2</sub></span></Sq>
-            <Sq title="Надстрочный (Ctrl+Shift++)" active={f.sup} onClick={() => ed.exec("superscript")}><span className="txt-ic">x<sup style={{ fontSize: 8 }}>2</sup></span></Sq>
+            <Sq title="Полужирный (Ctrl+B)" active={f.bold} onClick={() => ed.exec("bold")}><TextIcon kind="bold" /></Sq>
+            <Sq title="Курсив (Ctrl+I)" active={f.italic} onClick={() => ed.exec("italic")}><TextIcon kind="italic" /></Sq>
+            <Sq title="Подчеркнутый (Ctrl+U)" active={f.underline} onClick={() => ed.exec("underline")}><TextIcon kind="underline" /></Sq>
+            <Sq title="Зачеркнутый" active={f.strike} onClick={() => ed.exec("strikeThrough")}><TextIcon kind="strike" /></Sq>
+            <Sq title="Подстрочный (Ctrl+=)" active={f.sub} onClick={() => ed.exec("subscript")}><TextIcon kind="sub" /></Sq>
+            <Sq title="Надстрочный (Ctrl+Shift++)" active={f.sup} onClick={() => ed.exec("superscript")}><TextIcon kind="sup" /></Sq>
             <span className="rb-split2">
-              <Pop trigger={({ toggle }) => (
-                <button className="rb-sq" style={{ width: 40 }} onClick={toggle} title="Изменить регистр">
-                  <span className="txt-ic" style={{ fontSize: 12 }}>Аb</span><Icon name="chevD" size={8} sw={1.4} />
-                </button>
+              <Pop trigger={({ toggle, open }) => (
+                <DropSq title="Изменить регистр" open={open} onClick={toggle}><TextIcon kind="case" /></DropSq>
               )}>
                 {(close) => (
                   <div style={{ width: 230 }}>
@@ -318,7 +315,7 @@ function Home({ c }: { c: AppCtx }) {
                 ))}
                 <MenuSep /><MenuItem label="Нет" onClick={() => { if (f.ol) ed.exec("insertOrderedList"); close(); }} />
               </div>)} />
-            <Split icon="multilevel" title="Многоуровневый список" onMain={() => ed.exec("insertOrderedList")}
+            <Split icon="multilevel" title="Многоуровневый список" narrow onMain={() => ed.exec("insertOrderedList")}
               menu={(close) => (<div style={{ width: 230 }}>
                 <MenuItem label="Увеличить уровень (Tab)" onClick={() => { ed.exec("indent"); close(); }} />
                 <MenuItem label="Уменьшить уровень (Shift+Tab)" onClick={() => { ed.exec("outdent"); close(); }} />
@@ -335,13 +332,13 @@ function Home({ c }: { c: AppCtx }) {
             <Sq icon="alignCenter" title="По центру (Ctrl+E)" active={f.align === "center"} onClick={() => ed.exec("justifyCenter")} />
             <Sq icon="alignRight" title="По правому краю (Ctrl+R)" active={f.align === "right"} onClick={() => ed.exec("justifyRight")} />
             <Sq icon="justify" title="По ширине (Ctrl+J)" active={f.align === "justify"} onClick={() => ed.exec("justifyFull")} />
-            <Split icon="lineSpacing" title="Междустрочный интервал"
+            <Split icon="lineSpacing" title="Междустрочный интервал" narrow
               menu={(close) => (<div style={{ width: 170 }}>
                 {[1, 1.15, 1.5, 2, 2.5, 3].map((v) => (
                   <MenuItem key={v} label={String(v).replace(".", ",")} onClick={() => { ed.applyBlock((el) => { el.style.lineHeight = String(v); }); close(); }} />
                 ))}
               </div>)} />
-            <Split icon="paraSpacing" title="Интервал между абзацами"
+            <Split icon="paraSpacing" title="Интервал между абзацами" narrow
               menu={(close) => (<div style={{ width: 260 }}>
                 <MenuItem label="Добавить интервал перед абзацем" onClick={() => { ed.applyBlock((el) => { el.style.marginTop = "12pt"; }); close(); }} />
                 <MenuItem label="Добавить интервал после абзаца" onClick={() => { ed.applyBlock((el) => { el.style.marginBottom = "12pt"; }); close(); }} />
@@ -368,7 +365,7 @@ function Home({ c }: { c: AppCtx }) {
             </button>
           ))}
           <Pop align="right" menuClass="styles-menu" trigger={({ toggle }) => (
-            <button className="style-more" onClick={toggle} title="Больше"><Icon name="chevD" size={10} sw={1.4} /></button>
+            <button className="style-more" onClick={toggle} title="Больше"><ChevIcon /></button>
           )}>
             {(close) => (
               <div style={{ width: 326 }}>
@@ -376,7 +373,7 @@ function Home({ c }: { c: AppCtx }) {
                   {STYLES.map((s) => (
                     <div key={s.id} className={"styles-row" + (f.style === s.id ? " sel" : "")}>
                       <button className={"sc-t sc-" + s.id + " flex-1 text-left"} onClick={() => { ed.applyStyle(s.id); close(); }}>{s.label}</button>
-                      <button className="styles-sub" onClick={() => c.toast("Изменение параметров стиля пока не реализовано")}><Icon name="chevR" size={11} /></button>
+                      <button className="styles-sub" onClick={() => c.toast("Изменение параметров стиля пока не реализовано")}><Icon name="chevR" size={14} /></button>
                     </div>
                   ))}
                 </div>
@@ -391,10 +388,10 @@ function Home({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Редактирование">
-        <div className="rb-col" style={{ paddingTop: 2 }}>
+        <div className="rb-col">
           <SmallRow icon="find" label="Найти" onClick={() => c.openFind(false)} />
           <SmallRow icon="replace" label="Заменить" onClick={() => c.openFind(true)} color="#2a6fd1" />
-          <Pop trigger={({ toggle }) => <SmallRow icon="select" label="Выделить" chev onClick={toggle} />}>
+          <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="select" label="Выделить" chev onClick={toggle} />}>
             {(close) => (
               <div style={{ width: 190 }}>
                 <MenuItem label="Выделить все" hint="Ctrl+A" onClick={() => { ed.exec("selectAll"); close(); }} />
@@ -404,31 +401,25 @@ function Home({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Голос">
-        <div className="flex flex-col items-center">
-          <Big icon="mic" label="Диктовать" active={c.dict.state === "listening"} onClick={c.dict.toggle} />
-          <Pop trigger={({ toggle }) => (
-            <button className="rb-bigchev" onClick={toggle} title="Параметры диктовки"><Icon name="chevD" size={9} sw={1.4} /></button>
-          )}>
-            {(close) => (
-              <div style={{ width: 250 }}>
-                <div className="menu-head">Состояние: {({ ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" } as const)[c.dict.state]}</div>
-                <MenuItem icon="mic" label={c.dict.state === "listening" ? "Остановить" : "Начать диктовку"} onClick={() => { c.dict.toggle(); close(); }} />
-                <MenuItem icon="minus" label={c.dict.state === "paused" ? "Продолжить" : "Пауза"} disabled={c.dict.state !== "listening" && c.dict.state !== "paused"} onClick={() => { c.dict.pause(); close(); }} />
-                <MenuSep />
-                <div className="menu-head">Язык диктовки</div>
-                {([["ru-RU", "Русский"], ["de-DE", "Deutsch"], ["en-US", "English"]] as const).map(([k, l]) => (
-                  <MenuItem key={k} label={l} checked={c.dict.lang === k} onClick={() => { c.dict.setLang(k); close(); }} />
-                ))}
-              </div>
-            )}
-          </Pop>
-        </div>
+        <BigSplit icon="mic" label="Диктовать" title="Диктовать" menuTitle="Параметры диктовки" active={c.dict.state === "listening"} onMain={c.dict.toggle}
+          menu={(close) => (
+            <div style={{ width: 250 }}>
+              <div className="menu-head">Состояние: {({ ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" } as const)[c.dict.state]}</div>
+              <MenuItem icon="mic" label={c.dict.state === "listening" ? "Остановить" : "Начать диктовку"} onClick={() => { c.dict.toggle(); close(); }} />
+              <MenuItem icon="minus" label={c.dict.state === "paused" ? "Продолжить" : "Пауза"} disabled={c.dict.state !== "listening" && c.dict.state !== "paused"} onClick={() => { c.dict.pause(); close(); }} />
+              <MenuSep />
+              <div className="menu-head">Язык диктовки</div>
+              {([["ru-RU", "Русский"], ["de-DE", "Deutsch"], ["en-US", "English"]] as const).map(([k, l]) => (
+                <MenuItem key={k} label={l} checked={c.dict.lang === k} onClick={() => { c.dict.setLang(k); close(); }} />
+              ))}
+            </div>
+          )} />
       </Group>
       <Group label="Проверка правописания">
         <Big icon="editor" label="Редактор" onClick={() => statsInfo(c)} color="#1f5fbf" />
       </Group>
       <Group label="Надстройки">
-        <Pop trigger={({ toggle }) => <Big icon="addins" label="Надстройки" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="addins" label="Надстройки" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 240 }}>
               <MenuItem icon="addins" label="Получить надстройки" onClick={() => { c.toast("Магазин надстроек недоступен в офлайн-версии"); close(); }} />
@@ -514,10 +505,10 @@ function Insert({ c }: { c: AppCtx }) {
     <>
       <Group label="Страницы"><Big icon="pageBreak" label={"Разрыв\nстраницы"} onClick={pageBreak} /></Group>
       <Group label="Таблицы">
-        <Pop trigger={({ toggle }) => <Big icon="table" label="Таблица" chev onClick={toggle} />}>{(close) => <TablePicker c={c} close={close} />}</Pop>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="table" label="Таблица" chev onClick={toggle} />}>{(close) => <TablePicker c={c} close={close} />}</Pop>
       </Group>
       <Group label="Иллюстрации">
-        <Pop trigger={({ toggle }) => <Big icon="picture" label="Рисунки" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="picture" label="Рисунки" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 230 }}>
               <MenuItem icon="picture" label="Это устройство…" onClick={() => { close(); pickFile("image/*", insertImageFile); }} />
@@ -528,7 +519,7 @@ function Insert({ c }: { c: AppCtx }) {
         <Big icon="object" label="Объект" onClick={() => ed.insertHTML('<div class="textbox">Текстовое поле</div><p><br></p>')} />
       </Group>
       <Group label="Ссылки">
-        <Pop trigger={({ toggle }) => <Big icon="link" label="Ссылка" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="link" label="Ссылка" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 220 }}>
               <MenuItem icon="link" label="Вставить ссылку…" hint="Ctrl+K" onClick={() => { close(); c.ask("Гиперссылка", [{ key: "t", label: "Отображаемый текст", value: window.getSelection()?.toString() || "" }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => r?.u && ed.insertHTML(`<a href="${esc(r.u)}">${esc(r.t || r.u)}</a>`)); }} />
@@ -539,7 +530,7 @@ function Insert({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Оглавление"><Big icon="toc" label="Оглавление" onClick={() => insertToc(c)} /></Group>
       <Group label="Закладки">
-        <Pop trigger={({ toggle }) => <Big icon="bookmark" label="Закладки" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="bookmark" label="Закладки" chev onClick={toggle} />}>
           {(close) => {
             const bms = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("a[data-bm]") ?? []);
             return (
@@ -560,7 +551,7 @@ function Insert({ c }: { c: AppCtx }) {
       <Group label="Примечания"><Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} /></Group>
       <Group label="Колонтитулы">
         <Big icon="header" label="Колонтитулы" active={c.view.headers} onClick={() => c.toggleView("headers")} />
-        <Pop trigger={({ toggle }) => <Big icon="pageNum" label={"Номера\nстраниц"} chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageNum" label={"Номера\nстраниц"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 230 }}>
               <MenuItem label="Вверху страницы" chevron onClick={() => { c.setHF({ header: '<p style="text-align:right"><span data-field="page">1</span></p>' }); close(); }} />
@@ -571,7 +562,7 @@ function Insert({ c }: { c: AppCtx }) {
         </Pop>
       </Group>
       <Group label="Символы">
-        <Pop trigger={({ toggle }) => <Big icon="equation" label="Уравнение" onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="equation" label="Уравнение" onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 300 }}>
               {EQUATIONS.map(([n, e]) => (
@@ -580,7 +571,7 @@ function Insert({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="symbol" label="Символ" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="symbol" label="Символ" chev onClick={toggle} />}>
           {(close) => (
             <div className="p-2 grid gap-[2px]" style={{ gridTemplateColumns: "repeat(10, 26px)" }}>
               {SYMBOLS.map((s, i) => <button key={i} className="sym-cell" onClick={() => { ed.exec("insertText", s); close(); }}>{s}</button>)}
@@ -589,7 +580,7 @@ function Insert({ c }: { c: AppCtx }) {
         </Pop>
       </Group>
       <Group label="Эмодзи">
-        <Pop trigger={({ toggle }) => <Big icon="emoji" label="Эмодзи" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="emoji" label="Эмодзи" chev onClick={toggle} />}>
           {(close) => (
             <div className="p-2 grid gap-[2px]" style={{ gridTemplateColumns: "repeat(8, 30px)" }}>
               {EMOJIS.map((s, i) => <button key={i} className="sym-cell" style={{ fontSize: 18 }} onClick={() => { ed.exec("insertText", s); close(); }}>{s}</button>)}
@@ -614,7 +605,7 @@ function Layout({ c }: { c: AppCtx }) {
   return (
     <>
       <Group label="Параметры страницы">
-        <Pop trigger={({ toggle }) => <Big icon="margins" label="Поля" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="margins" label="Поля" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 360 }}>
               {presets.map(([n, d, v]) => (
@@ -627,7 +618,7 @@ function Layout({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="orientation" label="Ориентация" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="orientation" label="Ориентация" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 170 }}>
               <MenuItem label="Книжная" checked={!page.landscape} onClick={() => { c.setPage({ landscape: false }); close(); }} />
@@ -635,7 +626,7 @@ function Layout({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="size" label="Размер" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="size" label="Размер" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 240 }}>
               {(Object.keys(PAGE_CM) as PageSize[]).map((k) => (
@@ -644,14 +635,14 @@ function Layout({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="columns" label="Столбцы" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="columns" label="Столбцы" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 170 }}>
               {([1, 2, 3] as const).map((n) => <MenuItem key={n} label={["Один", "Два", "Три"][n - 1]} checked={page.columns === n} onClick={() => { c.setPage({ columns: n }); close(); }} />)}
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="breaks" label="Разрывы" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="breaks" label="Разрывы" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 240 }}>
               <MenuItem icon="pageBreak" label="Страница" onClick={() => { ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); close(); }} />
@@ -660,7 +651,7 @@ function Layout({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="lineNumbers" label={"Нумерация\nстрок"} chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="lineNumbers" label={"Нумерация\nстрок"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 200 }}>
               <MenuItem label="Нет" checked={!page.lineNumbers} onClick={() => { c.setPage({ lineNumbers: false }); close(); }} />
@@ -684,7 +675,7 @@ function Layout({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Фон страницы">
-        <Pop trigger={({ toggle }) => <Big icon="pageBorders" label={"Границы\nстраницы"} chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageBorders" label={"Границы\nстраницы"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 190 }}>
               <MenuItem label="Нет" checked={!page.borders} onClick={() => { c.setPage({ borders: false }); close(); }} />
@@ -692,7 +683,7 @@ function Layout({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="pageColor" label={"Цвет\nстраницы"} chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageColor" label={"Цвет\nстраницы"} chev onClick={toggle} />}>
           {(close) => <ColorGrid noneLabel="Нет цвета" close={close} onPick={(col) => c.setPage({ color: col ?? "#ffffff" })} />}
         </Pop>
       </Group>
@@ -725,7 +716,7 @@ function References({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Ссылка и список литературы">
-        <Pop trigger={({ toggle }) => <Big icon="cite" label="Ссылки" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="cite" label="Ссылки" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 280 }}>
               <MenuItem icon="plus" label="Вставить ссылку на источник…" onClick={() => { close(); c.ask("Источник", [{ key: "a", label: "Автор" }, { key: "t", label: "Название" }, { key: "y", label: "Год", type: "number" }]).then((r) => {
@@ -771,7 +762,7 @@ function Review({ c }: { c: AppCtx }) {
   return (
     <>
       <Group label="Проверка правописания">
-        <Pop trigger={({ toggle }) => <Big icon="editor" label="Редактор" chev onClick={toggle} color="#1f5fbf" />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="editor" label="Редактор" chev onClick={toggle} color="#1f5fbf" />}>
           {(close) => (
             <div style={{ width: 280 }}>
               <MenuItem label="Проверка орфографии при вводе" checked={c.spell} onClick={() => { c.setSpell(!c.spell); close(); }} />
@@ -779,14 +770,21 @@ function Review({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="spell" label="Правописание" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="spell" label="Правописание" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 280 }}>
               <MenuItem label={c.spell ? "Отключить проверку орфографии" : "Включить проверку орфографии"} onClick={() => { c.setSpell(!c.spell); c.toast(c.spell ? "Проверка орфографии выключена" : "Проверка орфографии включена"); close(); }} />
             </div>
           )}
         </Pop>
-        <Big icon="stats" label="Статистика" onClick={() => statsInfo(c)} chev />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="stats" label="Статистика" chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 240 }}>
+              <MenuItem icon="stats" label="Показать статистику документа" onClick={() => { statsInfo(c); close(); }} />
+              <MenuItem icon="readability" label="Проверка читаемости" onClick={() => { close(); document.querySelector<HTMLButtonElement>('.rb-big[title^="Проверка"]')?.click(); }} />
+            </div>
+          )}
+        </Pop>
       </Group>
       <Group label="Специальные возможности">
         <Big icon="readability" label={"Проверка\nчитаемости"} onClick={() => {
@@ -796,7 +794,7 @@ function Review({ c }: { c: AppCtx }) {
         }} />
       </Group>
       <Group label="Перевод">
-        <Pop trigger={({ toggle }) => <Big icon="translate" label="Перевод" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="translate" label="Перевод" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 260 }}>
               <MenuItem label="Перевести выделенный фрагмент" onClick={() => { c.toast("Для перевода необходима онлайн-служба (недоступна в офлайн-режиме)"); close(); }} />
@@ -809,7 +807,7 @@ function Review({ c }: { c: AppCtx }) {
         <Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} />
         <Big icon="comment" label="Предыдущее" disabled={!hasCm} onClick={() => c.stepComment(-1)} />
         <Big icon="comment" label="Следующее" disabled={!hasCm} onClick={() => c.stepComment(1)} />
-        <Pop trigger={({ toggle }) => <Big icon="commentDel" label="Удалить" chev disabled={!hasCm} onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="commentDel" label="Удалить" chev disabled={!hasCm} onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 230 }}>
               <MenuItem label="Удалить последнее" onClick={() => { c.deleteComment(c.comments[c.comments.length - 1].id); close(); }} />
@@ -821,8 +819,8 @@ function Review({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Разметка">
         <Big icon="filter" label="Фильтр" chev disabled />
-        <div className="rb-col" style={{ justifyContent: "center", gap: 6 }}>
-          <div className="rb-selrow"><Icon name="track" size={14} /><span>Режим исправлений:</span></div>
+        <div className="rb-fields">
+          <div className="rb-selrow"><Icon name="track" size={16} /><span>Режим исправлений:</span></div>
           <select className="rb-select" value={c.markup} onChange={(e) => c.setMarkup(e.target.value)} style={{ width: 120 }}>
             <option value="all">Все исправления</option>
             <option value="simple">Простая разметка</option>
@@ -832,21 +830,21 @@ function Review({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Отслеживание">
-        <div className="rb-col" style={{ justifyContent: "center", gap: 6 }}>
-          <div className="rb-selrow"><Icon name="track" size={14} /><span>Отслеживать изменения:</span></div>
+        <div className="rb-fields">
+          <div className="rb-selrow"><Icon name="track" size={16} /><span>Отслеживать изменения:</span></div>
           <select className="rb-select" value={c.tracking ? "on" : "off"} onChange={(e) => c.setTracking(e.target.value === "on")} style={{ width: 120 }}>
             <option value="off">Отключено</option>
             <option value="on">Включено</option>
           </select>
         </div>
-        <Pop trigger={({ toggle }) => <Big icon="accept" label="Принять" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="accept" label="Принять" chev onClick={toggle} />}>
           {(close) => (<div style={{ width: 230 }}>
             <MenuItem label="Принять и перейти к следующему" onClick={() => { ed.resolve(true, false); ed.goChange(1); close(); }} />
             <MenuItem label="Принять это изменение" onClick={() => { ed.resolve(true, false); close(); }} />
             <MenuItem label="Принять все изменения" disabled={!nChanges} onClick={() => { ed.resolve(true, true); close(); }} />
           </div>)}
         </Pop>
-        <Pop trigger={({ toggle }) => <Big icon="reject" label="Отклонить" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="reject" label="Отклонить" chev onClick={toggle} />}>
           {(close) => (<div style={{ width: 230 }}>
             <MenuItem label="Отклонить и перейти к следующему" onClick={() => { ed.resolve(false, false); ed.goChange(1); close(); }} />
             <MenuItem label="Отклонить это изменение" onClick={() => { ed.resolve(false, false); close(); }} />
@@ -876,8 +874,8 @@ function View({ c }: { c: AppCtx }) {
         <Big icon="immersive" label={"Иммерсивное средство\nчтения"} color="#2a7cd6" onClick={() => c.toggleView("immersive")} />
       </Group>
       <Group label="Масштаб">
-        <div className="rb-col" style={{ justifyContent: "center", gap: 4 }}>
-          <div className="rb-selrow"><Icon name="zoomSearch" size={14} /><span>Масштаб:</span></div>
+        <div className="rb-fields">
+          <div className="rb-selrow"><Icon name="zoomSearch" size={16} /><span>Масштаб:</span></div>
           <select className="rb-select" style={{ width: 70 }} value={sel} onChange={(e) => c.setZoom(+e.target.value)}>
             {sel === "custom" && <option value="custom">{c.zoom}%</option>}
             {zooms.map((z) => <option key={z} value={z}>{z}%</option>)}
@@ -931,7 +929,7 @@ function TableTab({ c }: { c: AppCtx }) {
         <Big icon="tableStyle" label={"Без\nграниц"} onClick={op("none")} />
         <Big icon="tableStyle" label="Полосы" onClick={op("banded")} />
         <Big icon="tableStyle" label="Современная" onClick={op("modern")} />
-        <Pop trigger={({ toggle }) => <Big icon="shading" label={"Заливка\nячейки"} chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="fill" label={"Заливка\nячейки"} chev onClick={toggle} />}>
           {(close) => <ColorGrid noneLabel="Нет цвета" close={close} onPick={(col) => { c.ed.restore(); const cell = currentCell(); if (cell) cell.style.backgroundColor = col ?? ""; c.ed.bump(); }} />}
         </Pop>
       </Group>

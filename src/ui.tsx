@@ -93,26 +93,39 @@ export function MenuItem({
 }) {
   return (
     <button className={"menu-item" + (danger ? " danger" : "")} disabled={disabled} onClick={onClick}>
-      <span className="mi-ic">{icon ? <Icon name={icon} size={18} color={danger ? "#c4314b" : iconColor} /> : checked ? <Icon name="check" size={14} /> : null}</span>
+      <span className="mi-ic">{icon ? <Icon name={icon} size={20} color={danger ? "#c4314b" : iconColor} /> : checked ? <Icon name="check" size={16} /> : null}</span>
       <span className="mi-label">{label}</span>
       {hint && <span className="mi-hint">{hint}</span>}
-      {chevron && <Icon name="chevR" size={12} color="#616161" />}
+      {chevron && <Icon name="chevR" size={14} color="#616161" className="mi-chev" />}
     </button>
   );
 }
 export const MenuSep = () => <div className="menu-sep" />;
 
-/* ---------------- Ribbon primitives ---------------- */
+/* ---------------- Ribbon primitives ----------------
+ * Button variant system (all geometry lives in index.css, section "BUTTON SYSTEM"):
+ *   ribbon-large        <Big>        70px tall, 28px icon, 1–2 line label, optional chevron line
+ *   ribbon-large-split  <BigSplit>   main action + chevron zone, one rounded component
+ *   ribbon-icon         <Sq>         28x26 icon button (20px glyph / TextIcon)
+ *   ribbon-split        <Split>      28x26 main + 18x26 chevron, shared radius, one hover frame
+ *   ribbon-drop         <DropSq>     icon/text + inline chevron in one 40x26 button
+ *   ribbon-row          <SmallRow>   24px row, 18px icon column, 12px label
+ *   ribbon-combo        .rb-combo / .rb-select / <Spin>   24px fields
+ *   dropdown-item       <MenuItem>   32px menu row
+ *   dialog-action       .btn / .btn.primary
+ *   pane-action         .pane-head .x, .nav-item
+ *   statusbar-control   .sb-btn / .sb-view / .sb-zoom
+ */
 export function Group({ label, children, launcher, onLauncher }: { label: string; children: ReactNode; launcher?: boolean; onLauncher?: () => void }) {
   return (
-    <div className="rb-group">
+    <div className="rb-group" role="group" aria-label={label}>
       <div className="rb-group-body">{children}</div>
       <div className="rb-group-label">
-        {label}
+        <span>{label}</span>
         {launcher && (
-          <button className="rb-launcher" onClick={onLauncher} title="Параметры группы">
-            <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="#616161" strokeWidth="1">
-              <path d="M1 1h4M1 1v4M8 4v4H4M8 8 4.500 4.500" />
+          <button className="rb-launcher" onClick={onLauncher} title="Параметры группы" aria-label={"Параметры группы: " + label}>
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#616161" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M1.5 1.5h3.5M1.5 1.5v3.5M8.5 5v3.5H5M8.5 8.5 4.8 4.8" />
             </svg>
           </button>
         )}
@@ -121,6 +134,10 @@ export function Group({ label, children, launcher, onLauncher }: { label: string
   );
 }
 
+/** chevron glyph used by every dropdown affordance (≈7x3.5px) */
+export const ChevIcon = ({ className }: { className?: string }) => <Icon name="chevD" size={13} sw={1} className={className} />;
+
+/** ribbon-large */
 export function Big({
   icon,
   label,
@@ -128,8 +145,8 @@ export function Big({
   active,
   disabled,
   chev,
+  open,
   color,
-  minW,
   title,
 }: {
   icon: string;
@@ -138,36 +155,100 @@ export function Big({
   active?: boolean;
   disabled?: boolean;
   chev?: boolean;
+  open?: boolean;
   color?: string;
   minW?: number;
   title?: string;
 }) {
   const lines = label.split("\n");
-  const inline = chev && lines.length > 1;
+  const inline = chev && lines.length > 1; // chevron sits at the end of the last line of a 2-line label
   return (
     <button
-      className={"rb-big" + (active ? " is-active" : "")}
+      className={"rb-big" + (active ? " is-active" : "") + (open ? " is-open" : "")}
       disabled={disabled}
       onClick={onClick}
       title={title ?? label.replace("\n", " ")}
-      style={minW ? { minWidth: minW } : undefined}
+      aria-expanded={chev ? !!open : undefined}
+      aria-pressed={active === undefined ? undefined : !!active}
     >
       <span className="rb-big-ic">
-        <Icon name={icon} size={24} color={color} sw={1.1} />
+        <Icon name={icon} size={28} color={color} />
       </span>
       <span className="rb-big-lbl">
         {lines.map((l, i) => (
-          <span key={i} className="block">
+          <span key={i} className="rb-big-line">
             {l}
-            {inline && i === lines.length - 1 && <Icon name="chevD" size={9} sw={1.4} className="inline-chev" />}
+            {inline && i === lines.length - 1 && <ChevIcon className="inline-chev" />}
           </span>
         ))}
-        {chev && !inline && <Icon name="chevD" size={9} sw={1.4} className="below-chev" />}
+        {chev && !inline && (
+          <span className="rb-big-line rb-big-chevline">
+            <ChevIcon />
+          </span>
+        )}
       </span>
     </button>
   );
 }
 
+/** ribbon-large-split: top = action, bottom chevron zone = menu; one outline, one radius */
+export function BigSplit({
+  icon,
+  label,
+  title,
+  onMain,
+  active,
+  disabled,
+  color,
+  menu,
+  menuTitle = "Параметры",
+}: {
+  icon: string;
+  label: string;
+  title?: string;
+  onMain?: () => void;
+  active?: boolean;
+  disabled?: boolean;
+  color?: string;
+  menu: (close: () => void) => ReactNode;
+  menuTitle?: string;
+}) {
+  const lines = label.split("\n");
+  return (
+    <span className="rb-bigsplit">
+      <button className={"rb-bigsplit-main" + (active ? " is-active" : "")} disabled={disabled} onClick={onMain} title={title ?? label.replace("\n", " ")} aria-pressed={active === undefined ? undefined : !!active}>
+        <span className="rb-big-ic">
+          <Icon name={icon} size={28} color={color} />
+        </span>
+        <span className="rb-big-lbl">
+          {lines.map((l, i) => (
+            <span key={i} className="rb-big-line">{l}</span>
+          ))}
+        </span>
+      </button>
+      <Pop trigger={({ toggle, open }) => (
+        <button className={"rb-bigsplit-chev" + (open ? " is-open" : "")} onClick={toggle} title={menuTitle} aria-label={menuTitle} aria-expanded={open} disabled={disabled}>
+          <ChevIcon />
+        </button>
+      )}>{menu}</Pop>
+    </span>
+  );
+}
+
+/** Glyphs for text-based commands, drawn in one box so that baseline, cap-height and weight are identical across Ж К Ч abc x₂ x² Ab */
+export function TextIcon({ kind }: { kind: "bold" | "italic" | "underline" | "strike" | "sub" | "sup" | "case" }) {
+  switch (kind) {
+    case "bold": return <span className="ti ti-b" aria-hidden>Ж</span>;
+    case "italic": return <span className="ti ti-i" aria-hidden>К</span>;
+    case "underline": return <span className="ti ti-u" aria-hidden>Ч</span>;
+    case "strike": return <span className="ti ti-s" aria-hidden>abc</span>;
+    case "sub": return <span className="ti" aria-hidden>x<sub>2</sub></span>;
+    case "sup": return <span className="ti" aria-hidden>x<sup>2</sup></span>;
+    case "case": return <span className="ti ti-case" aria-hidden>Ab</span>;
+  }
+}
+
+/** ribbon-icon */
 export function Sq({
   icon,
   onClick,
@@ -176,7 +257,6 @@ export function Sq({
   title,
   color,
   children,
-  w,
 }: {
   icon?: string;
   onClick?: () => void;
@@ -188,22 +268,32 @@ export function Sq({
   w?: number;
 }) {
   return (
-    <button className={"rb-sq" + (active ? " is-active" : "")} disabled={disabled} onClick={onClick} title={title} style={w ? { width: w } : undefined}>
-      {icon && <Icon name={icon} size={18} color={color} />}
+    <button className={"rb-sq" + (active ? " is-active" : "")} disabled={disabled} onClick={onClick} title={title} aria-label={title} aria-pressed={active === undefined ? undefined : !!active}>
+      {icon && <Icon name={icon} size={20} color={color} />}
       {children}
+    </button>
+  );
+}
+
+/** ribbon-drop: single button with inline chevron (e.g. «Ab ⌄» change case) */
+export function DropSq({ title, open, onClick, children }: { title: string; open?: boolean; onClick?: () => void; children: ReactNode }) {
+  return (
+    <button className={"rb-sq rb-drop" + (open ? " is-open" : "")} onClick={onClick} title={title} aria-label={title} aria-expanded={!!open}>
+      {children}
+      <ChevIcon />
     </button>
   );
 }
 
 export function Chev({ title = "Больше параметров", onClick, open }: { title?: string; onClick?: () => void; open?: boolean }) {
   return (
-    <button className={"rb-chev" + (open ? " is-open" : "")} onClick={onClick} title={title}>
-      <Icon name="chevD" size={9} sw={1.4} />
+    <button className={"rb-chev" + (open ? " is-open" : "")} onClick={onClick} title={title} aria-label={title} aria-expanded={!!open}>
+      <ChevIcon />
     </button>
   );
 }
 
-/** icon button + attached chevron dropdown trigger */
+/** ribbon-split: icon button + attached chevron dropdown trigger */
 export function Split({
   icon,
   title,
@@ -211,6 +301,7 @@ export function Split({
   active,
   color,
   barColor,
+  narrow,
   menu,
 }: {
   icon: string;
@@ -219,27 +310,28 @@ export function Split({
   active?: boolean;
   color?: string;
   barColor?: string;
+  /** tighter chevron zone (14px) used by list-level / spacing splits in the Reference */
+  narrow?: boolean;
   menu: (close: () => void) => ReactNode;
 }) {
   return (
-    <span className="rb-split">
-      <button className={"rb-sq" + (active ? " is-active" : "")} onClick={onMain} title={title}>
-        <span className="relative inline-flex flex-col items-center">
-          <Icon name={icon} size={18} color={color} />
-          {barColor && <span className="color-bar" style={{ background: barColor }} />}
-        </span>
+    <span className={"rb-split" + (narrow ? " narrow" : "")}>
+      <button className={"rb-sq rb-split-main" + (active ? " is-active" : "")} onClick={onMain} title={title} aria-label={title} aria-pressed={active === undefined ? undefined : !!active}>
+        <Icon name={icon} size={20} color={color} />
+        {barColor && <span className="color-bar" style={{ background: barColor }} />}
       </button>
-      <Pop trigger={({ toggle, open }) => <Chev title={title} onClick={toggle} open={open} />}>{menu}</Pop>
+      <Pop trigger={({ toggle, open }) => <Chev title={title + " — параметры"} onClick={toggle} open={open} />}>{menu}</Pop>
     </span>
   );
 }
 
-export function SmallRow({ icon, label, onClick, disabled, color, chev, title }: { icon: string; label: string; onClick?: () => void; disabled?: boolean; color?: string; chev?: boolean; title?: string }) {
+/** ribbon-row */
+export function SmallRow({ icon, label, onClick, disabled, color, chev, open, title }: { icon: string; label: string; onClick?: () => void; disabled?: boolean; color?: string; chev?: boolean; open?: boolean; title?: string }) {
   return (
-    <button className="rb-row" onClick={onClick} disabled={disabled} title={title ?? label}>
-      <Icon name={icon} size={16} color={color} />
-      <span>{label}</span>
-      {chev && <Icon name="chevD" size={8} sw={1.4} />}
+    <button className={"rb-row" + (open ? " is-open" : "")} onClick={onClick} disabled={disabled} title={title ?? label} aria-expanded={chev ? !!open : undefined}>
+      <span className="rb-row-ic"><Icon name={icon} size={18} color={color} /></span>
+      <span className="rb-row-lbl">{label}</span>
+      {chev && <ChevIcon className="rb-row-chev" />}
     </button>
   );
 }
@@ -296,7 +388,7 @@ export function Spin({ label, icon, value, unit, onChange, step, min = 0, max = 
   const bump = (d: number) => onChange(Math.min(max, Math.max(min, Math.round((value + d) * 100) / 100)));
   return (
     <label className="rb-spin-row">
-      <Icon name={icon} size={16} color="#444" />
+      <Icon name={icon} size={18} color="#444" />
       <span className="rb-spin-label">{label}</span>
       <span className="rb-spin">
         <input
@@ -314,11 +406,11 @@ export function Spin({ label, icon, value, unit, onChange, step, min = 0, max = 
           }}
         />
         <span className="rb-spin-btns">
-          <button tabIndex={-1} onClick={() => bump(step)}>
-            <Icon name="spinUp" size={8} sw={1.4} />
+          <button tabIndex={-1} aria-label="Больше" onClick={() => bump(step)}>
+            <Icon name="spinUp" size={14} sw={1} />
           </button>
-          <button tabIndex={-1} onClick={() => bump(-step)}>
-            <Icon name="spinDown" size={8} sw={1.4} />
+          <button tabIndex={-1} aria-label="Меньше" onClick={() => bump(-step)}>
+            <Icon name="spinDown" size={14} sw={1} />
           </button>
         </span>
       </span>

@@ -1,38 +1,38 @@
 
 // Compact outline icon set (20x20 grid). Sub-paths are separated automatically at every "M".
-const P: Record<string, string> = {
-  undo: "M7 4 3 8l4 4 M3 8h8a5 5 0 0 1 0 10H8",
-  redo: "M13 4l4 4-4 4 M17 8H9a5 5 0 0 0 0 10h3",
+export const ICON_PATHS: Record<string, string> = {
+  undo: "M7.5 3L3.5 7l4 4M3.5 7h8a5 5 0 0 1 0 10H8.5",
+  redo: "M12.5 3l4 4-4 4M16.5 7H8.5a5 5 0 0 0 0 10h3",
   paste: "M7 3.5H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-12a1 1 0 0 0-1-1h-2 M7 2.5h6v2.5H7z M7 9h6 M7 12h6",
   cut: "M6 3l8 11 M14 3 6 14 M5 12.5a2 2 0 1 0 .01 0z M15 12.5a2 2 0 1 0 .01 0z",
   copy: "M7 7h9v10H7z M4 13V3h9",
   painter: "M4 3h10v4H4z M14 5h2v4H10v3 M9 12h2v5H9z",
   bullets: "M3.5 5h.01 M3.5 10h.01 M3.5 15h.01 M7 5h10 M7 10h10 M7 15h10",
-  numbering: "M2.5 4.5 4 4v3 M2.5 10h2l-2 2.5h2 M2.5 15h2v1h-2 M2.5 17h2v-2 M7 5h10 M7 10h10 M7 15h10",
+  numbering: "M2.75 4L4.25 3.5v3M2.75 9.5h2l-2 2.5h2M2.75 14.5h2v1h-2M2.75 16.5h2v-2M7.25 4.5h10M7.25 9.5h10M7.25 14.5h10",
   multilevel: "M3 5h.01 M6 5h11 M6 10h.01 M9 10h8 M6 15h.01 M9 15h8",
-  sort: "M5 3v13 M2.5 13.5 5 16l2.5-2.5 M10 5h7 M10 9h5 M10 13h3",
+  sort: "M5.25 3.5v13M2.75 14L5.25 16.5l2.5-2.5M10.25 5.5h7M10.25 9.5h5M10.25 13.5h3",
   outdent: "M3 4h14 M9 8h8 M9 12h8 M3 16h14 M6 7 3 10l3 3",
   indent: "M3 4h14 M9 8h8 M9 12h8 M3 16h14 M3 7l3 3-3 3",
-  ltr: "M8.5 3a3.5 3.5 0 0 0 0 7H13 M11 3v10 M14 3v10 M7 3h7 M3 16h12 M13 14l2.5 2-2.5 2",
-  rtl: "M11.5 3a3.5 3.5 0 0 1 0 7H7 M9 3v10 M6 3v10 M13 3H6 M17 16H5 M7 14l-2.5 2L7 18",
-  pilcrow: "M8.5 3a3.5 3.5 0 0 0 0 7H13 M11 3v14 M14 3v14 M7 3h7",
+  ltr: "M9.25 2.5a3.5 3.5 0 0 0 0 7H13.75M11.75 2.5v10M14.75 2.5v10M7.75 2.5h7M3.75 15.5h12M13.75 13.5l2.5 2-2.5 2",
+  rtl: "M10.75 2.5a3.5 3.5 0 0 1 0 7H6.25M8.25 2.5v10M5.25 2.5v10M12.25 2.5H5.25M16.25 15.5H4.25M6.25 13.5l-2.5 2L6.25 17.5",
+  pilcrow: "M9 3a3.5 3.5 0 0 0 0 7H13.5M11.5 3v14M14.5 3v14M7.5 3h7",
   alignLeft: "M3 4h14 M3 8h9 M3 12h14 M3 16h9",
   alignCenter: "M3 4h14 M5.5 8h9 M3 12h14 M5.5 16h9",
   alignRight: "M3 4h14 M8 8h9 M3 12h14 M8 16h9",
   justify: "M3 4h14 M3 8h14 M3 12h14 M3 16h14",
-  lineSpacing: "M8 5h9 M8 10h9 M8 15h9 M4 3v14 M2 5l2-2 2 2 M2 15l2 2 2-2",
+  lineSpacing: "M8.5 5h9M8.5 10h9M8.5 15h9M4.5 3v14M2.5 5l2-2 2 2M2.5 15l2 2 2-2",
   paraSpacing: "M3 3h14 M3 17h14 M6 7h8 M6 10h8 M6 13h8",
   borders: "M3 3h14v14H3z M3 10h14 M10 3v14",
-  shading: "M4 10l6-6 6 6-5 5a1.5 1.5 0 0 1-2 0z M17 12.5c1 1.5 1 2.5 0 3",
-  highlight: "M11 3l5 5-7 7H5v-4z",
-  fontColor: "M6 14 10 4l4 10 M7.2 11h5.6",
-  grow: "M3 16 7.5 5 12 16 M4.8 12h5.4 M14 7l2-2.5L18 7",
-  shrink: "M3 16 7.5 5 12 16 M4.8 12h5.4 M14 4l2 2.5L18 4",
-  clear: "M3 16 7 5l4 11 M4.5 12.5h5 M12 14l4-4 3 3-3.5 3.5H13z",
+  shading: "M2.5 6.5L8 1l6 6-5 5a1.5 1.5 0 0 1-2 0zM2.5 6.5h11.5M15.5 9.5s2 2.3 2 4a2 2 0 0 1-4 0c0-1.7 2-4 2-4z",
+  highlight: "M11.5 2.25L16 6.75 8.5 14.25H4V9.75zM9 4.75l4.5 4.5",
+  fontColor: "M4.2 13.75L10 2.75l5.8 11M6.2 9.85h7.6",
+  grow: "M2.5 15.75L7 4.75 11.5 15.75M4.3 11.75h5.4M13.5 6.75l2-2.5L17.5 6.75",
+  shrink: "M2.5 16L7 5 11.5 16M4.3 12h5.4M13.5 4l2 2.5L17.5 4",
+  clear: "M2.5 16L6.2 3.5 9.9 16M3.9 12.2h4.6M11 13.5l3.5-3.5 3.2 3.2-3.3 3.3h-2.2z",
   find: "M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z M12.5 12.5 17 17",
-  replace: "M4 7h10l-2.5-2.5 M16 13H6l2.5 2.5",
-  select: "M5 3l10 6-4.5 1.5L8.5 15z",
-  mic: "M10 12a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v4a3 3 0 0 0 3 3z M5 9a5 5 0 0 0 10 0 M10 14v3 M7 17h6",
+  replace: "M3 7h12.5l-3.5-3.5 M17 13H4.5l3.5 3.5",
+  select: "M4.5 3.25L15.5 9.75l-5 1.5L8 16.75z",
+  mic: "M10 12.5a3 3 0 0 0 3-3V5.5a3 3 0 0 0-6 0v4a3 3 0 0 0 3 3zM5 9.5a5 5 0 0 0 10 0M10 14.5v3M7 17.5h6",
   editor: "M3 17c3 0 4-3 6-3 M12 3l5 5-8 8-5 1 1-5z",
   addins: "M3 3h6v6H3z M11 3h6v6h-6z M3 11h6v6H3z M11 11h6v6h-6z",
   chevD: "M5 8l5 5 5-5",
@@ -41,70 +41,71 @@ const P: Record<string, string> = {
   pageBreak: "M4 3h12v5 M4 17h12v-5 M2 10h3 M7.5 10h5 M15 10h3",
   table: "M3 4h14v12H3z M3 8h14 M3 12h14 M8 4v12 M13 4v12",
   picture: "M3 4h14v12H3z M3 14l4-4 3 3 3-4 4 5 M7 8h.01",
-  object: "M4 16a3.5 3.5 0 1 0 .01 0z M9 4h8v7H9z M13 14l4 3",
-  link: "M8 12a3 3 0 0 0 4 0l3-3a3 3 0 0 0-4-4l-1 1 M12 8a3 3 0 0 0-4 0l-3 3a3 3 0 0 0 4 4l1-1",
+  object: "M2.5 3.25h8v8H2.5zM14 9.75a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z",
+  link: "M8.5 12.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1 M11.5 7.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1",
   toc: "M4 3h12v14H4z M7 7h6 M7 10h6 M7 13h4",
   bookmark: "M5 3h10v14l-5-3.5L5 17z",
   video: "M2.5 5h10v10h-10z M12.5 8.5 17.5 6v8l-5-2.5",
-  comment: "M3 4h14v10H9l-4 3v-3H3z",
-  commentPlus: "M3 4h14v10H9l-4 3v-3H3z M10 6.5v5 M7.5 9h5",
-  commentDel: "M3 4h14v10H9l-4 3v-3H3z M8 7l4 4 M12 7l-4 4",
+  comment: "M3 3.5h14v10H9l-4 3v-3H3z",
+  commentPlus: "M3 3.5h14v10H9l-4 3v-3H3zM10 6v5M7.5 8.5h5",
+  commentDel: "M3 3.5h14v10H9l-4 3v-3H3zM8 6.5l4 4M12 6.5l-4 4",
   header: "M4 2.5h12v15H4z M4 7h12 M7 4.8h6",
   pageNum: "M4 2.5h12v15H4z M8 12.5h4 M9 10.5l-.5 4 M11.5 10.5l-.5 4",
-  equation: "M4 6h12 M7 6v9 M13 6v7a2 2 0 0 0 2 2",
-  symbol: "M5 16h3v-2a5 5 0 1 1 4 0v2h3",
+  equation: "M3 4.5h14M7 4.5v11M13 4.5v8.5a2.5 2.5 0 0 0 2.5 2.5",
+  symbol: "M3.5 16.75h4v-2.2a6 6 0 1 1 5 0v2.2h4",
   emoji: "M10 3a7 7 0 1 0 .01 0z M7 8.5h.01 M13 8.5h.01 M6.5 11.5a4 4 0 0 0 7 0",
   margins: "M5 3h10v14H5z M8 3v14 M12 3v14 M5 7h10",
-  orientation: "M3 7h8v10H3z M13 4l3 0 0 3 M16 4a6 6 0 0 0-6 3",
+  orientation: "M3.5 6.5h8v10H3.5zM13.5 3.5l3 0 0 3M16.5 3.5a6 6 0 0 0-6 3",
   size: "M5 3h10v14H5z M8 6h4 M8 9h4",
   columns: "M4 3h12v14H4z M10 3v14 M6 7h2 M6 10h2 M12 7h2 M12 10h2",
   breaks: "M4 3h12v5 M4 17h12v-5 M2 10h16",
   lineNumbers: "M2.5 4.5 4 4v3 M2.5 10h2l-2 2.5h2 M8 5h9 M8 10h9 M8 15h9 M2.5 15h2v1h-2",
   pageBorders: "M4 3h12v14H4z M6.5 5.5h7v9h-7z",
-  pageColor: "M5 11l5-5 5 5-4.5 4.5a1.5 1.5 0 0 1-2 0z M4 3h5 M15.5 12.5c1 1.5 1 2.5 0 3",
-  spell: "M3 15 6 5l3 10 M4 11.5h4 M11 13l2.5 2.5L18 9",
+  fill: "M2.5 8.25L8 2.75l6 6-5 5a1.5 1.5 0 0 1-2 0zM2.5 8.25h11.5M15.5 11.25s2 2.3 2 4a2 2 0 0 1-4 0c0-1.7 2-4 2-4z",
+  pageColor: "M2.5 8.25L8 2.75l6 6-5 5a1.5 1.5 0 0 1-2 0zM2.5 8.25h11.5M15.5 11.25s2 2.3 2 4a2 2 0 0 1-4 0c0-1.7 2-4 2-4z",
+  spell: "M2.5 14.75L5.5 4.75l3 10M3.5 11.25h4M10.5 12.75l2.5 2.5L17.5 8.75",
   stats: "M4 3h12v14H4z M7 7h6 M7 10h3 M7 13h5",
   readability: "M5 3h10v14H5z M8 10l1.5 1.5L13 8",
   translate: "M3 5h8 M7 3v2 M5 5c0 3 2 5 5 6 M9 5c0 3-2 5-5 6 M11 17l3-8 3 8 M12 14.5h4",
-  filter: "M3 5h14l-5 6v5l-4-2v-3z",
+  filter: "M3 4.5h14l-5 6v5l-4-2v-3z",
   track: "M4 3h8l4 4v10H4z M7 11l2 2 4-4",
   accept: "M4 3h8l4 4v10H4z M7 11l2 2 4-4",
   reject: "M4 3h8l4 4v10H4z M7.5 8.5l5 5 M12.5 8.5l-5 5",
   back: "M4 3h8l4 4v10H4z M10 14l-3-3 3-3",
   next: "M4 3h8l4 4v10H4z M7 14l3-3-3-3",
-  markRead: "M4 5l6 5 6-5 M4 5h12v10H4z",
+  markRead: "M3 4.5h14v11H3z M3 5l7 6 7-6",
   singlePage: "M5 2.5h7l3 3v12H5z M12 2.5v3h3",
-  immersive: "M3 4h8v12H3z M11 8l3-2v8l-3-2 M15 7c1 1.5 1 4 0 6",
+  immersive: "M3.75 4h8v12H3.75zM11.75 8l3-2v8l-3-2M15.75 7c1 1.5 1 4 0 6",
   zoomSearch: "M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z M12.5 12.5 17 17",
   zoom100: "M3 5h14v10H3z M6 8.5v3 M9 8.5h2v3H9z M13 8.5h2v3h-2z",
   ruler: "M2.5 7h15v6h-15z M5 7v3 M8 7v2 M11 7v3 M14 7v2",
   navigation: "M3 4h14v12H3z M8 4v12",
-  footnote: "M3 16 6.5 5 10 16 M4.3 12h4.4 M13 5h3v3h-3",
+  footnote: "M3.5 15.5L7 4.5 10.5 15.5M4.8 11.5h4.4M13.5 4.5h3v3h-3",
   endnote: "M4 3h9l3 3v11H4z M7 13h6",
   showFn: "M4 3h9l3 3v11H4z M7 9h6 M7 12h4",
-  cite: "M4 3h8a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2z M7 7h4 M7 10h4",
+  cite: "M5 3h8a2 2 0 0 1 2 2v12H7a2 2 0 0 1-2-2zM8 7h4M8 10h4",
   help: "M10 3a7 7 0 1 0 .01 0z M8 8a2 2 0 1 1 3 1.7c-.7.5-1 .9-1 1.8 M10 14.2h.01",
   support: "M4 11V9a6 6 0 0 1 12 0v2 M3.5 10.5h2v4h-2z M14.5 10.5h2v4h-2z M14.5 14.5c0 1.5-2 2-4 2",
-  feedback: "M3 4h10v7H8l-3 2.5V11H3z M12 9h5v6h-2v2l-2.5-2H10",
+  feedback: "M3 3.5h10v7H8l-3 2.5V10.5H3zM12 8.5h5v6h-2v2l-2.5-2H10",
   access: "M10 3a1.5 1.5 0 1 0 .01 0z M4 7l6 1.5L16 7 M10 8.5V12 M10 12l-3 5 M10 12l3 5",
-  whatsNew: "M4 16l3-9 6 6z M11 4l1 2 M14 6l2-1 M15 9l2 0",
+  whatsNew: "M3.5 16l3-9 6 6zM10.5 4l1 2M13.5 6l2-1M14.5 9l2 0",
   sidebar: "M3 4h14v12H3z M7.5 4v12",
   waffle: "M4 4h.01 M10 4h.01 M16 4h.01 M4 10h.01 M10 10h.01 M16 10h.01 M4 16h.01 M10 16h.01 M16 16h.01",
   search: "M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z M12.5 12.5 17 17",
   settings: "M10 7a3 3 0 1 0 .01 0z M10 2v2 M10 16v2 M2 10h2 M16 10h2 M4.3 4.3l1.4 1.4 M14.3 14.3l1.4 1.4 M4.3 15.7l1.4-1.4 M14.3 5.7l1.4-1.4",
-  diamond: "M4 8l3-4h6l3 4-6 8z M4 8h12",
-  share: "M4 7v9h10v-4 M8 12c0-4 3-6 8-6 M13 3l3 3-3 3",
-  present: "M2 10h3l2-4 3 8 2-4h4",
+  diamond: "M3.5 8l3-4.5h7l3 4.5L10 17z M3.5 8h13 M7.5 8l2.5 9 M12.5 8 10 17",
+  share: "M4 7.5v9h10v-4M8 12.5c0-4 3-6 8-6M13 3.5l3 3-3 3",
+  present: "M3 10h3l2-4 3 8 2-4h4",
   pencil: "M12.5 4l3.5 3.5L7.5 16 4 16.5 4.5 13z",
   newDoc: "M10 3a7 7 0 1 0 .01 0z M10 6.5v7 M6.5 10h7",
-  open: "M2.5 6h5l1.5 2h8v8h-14.5z",
-  copyDoc: "M6 6h9v11H6z M4 14V3h8",
-  exportDoc: "M3 10h9 M9 7l3 3-3 3 M14 3v14",
+  open: "M2.75 5h5l1.5 2h8v8h-14.5z",
+  copyDoc: "M6.5 6h9v11H6.5zM4.5 14V3h8",
+  exportDoc: "M4.5 10h9M10.5 7l3 3-3 3M15.5 3v14",
   print: "M5 7V3h10v4 M5 14H3V8h14v6h-2 M5 11h10v6H5z",
   rename: "M3 5h14v10H3z M7 8v4 M5 10h4",
-  move: "M2.5 5h5l1.5 2h8v9h-14.5z M12 12h4 M14 10l2 2-2 2",
-  history: "M4 10a6 6 0 1 0 2-4.5 M4 3v3h3 M10 6.5V10l2.5 2",
-  trash: "M4 6h12 M8 6V4h4v2 M5.5 6l.7 11h7.6l.7-11 M8.5 9v5 M11.5 9v5",
+  move: "M2.75 4.5h5l1.5 2h8v9h-14.5zM12.25 11.5h4M14.25 9.5l2 2-2 2",
+  history: "M4 10.5a6 6 0 1 0 2-4.5M4 3.5v3h3M10 7V10.5l2.5 2",
+  trash: "M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l0.7 11h7.6l0.7-11M8.5 8.5v5M11.5 8.5v5",
   info: "M10 3a7 7 0 1 0 .01 0z M10 9v5 M10 6.5h.01",
   cloudOk: "M5.5 15a3.5 3.5 0 0 1 .5-7 5 5 0 0 1 9.5 1.5A2.8 2.8 0 0 1 15 15z M8 11l1.6 1.6L13 9",
   close: "M5 5l10 10 M15 5 5 15",
@@ -119,7 +120,7 @@ const P: Record<string, string> = {
   check: "M4 10.5l4 4 8-9",
   paintDrop: "M10 3s5 5.5 5 9a5 5 0 0 1-10 0c0-3.5 5-9 5-9z",
   tableStyle: "M3 4h14v12H3z M3 8h14 M8 8v8",
-  save: "M4 3h10l3 3v11H4z M7 3v5h6V3 M7 17v-5h6v5",
+  save: "M3.5 3h10l3 3v11H3.5zM6.5 3v5h6V3M6.5 17v-5h6v5",
   textbox: "M3 4h14v12H3z M6 8h8 M6 11h5",
   list: "M3 5h14 M3 10h14 M3 15h14",
   star: "M10 3l2.2 4.5 5 .7-3.6 3.5.9 5L10 14.4 5.5 16.7l.9-5L2.800 8.200l5-.7z",
@@ -157,10 +158,27 @@ const DEFAULT_COLOR: Record<string, string> = {
   shading: "#555",
 };
 
-export function Icon({ name, size = 20, color, sw = 1.2, className }: { name: string; size?: number; color?: string; sw?: number; className?: string }) {
-  const d = P[name] ?? P.page;
+/** px stroke by rendered size so that 24px, 18px and 16px glyphs have the same optical line weight (Fluent-like ≈1.1px) */
+const strokeFor = (size: number) => (size >= 22 ? 1.3 : 1.1);
+const DOT = /^M[\d.]+ [\d.]+h\.01$/; // "dot" sub-path (list bullets, waffle): rendered as a real ≈2px dot, not as a hairline cap
+
+/**
+ * Renders an icon from ICON_PATHS. Unknown names are a developer error:
+ * - dev: throws (visible immediately)
+ * - prod: console.error + visibly broken dashed box (never a silent wrong icon)
+ * `sw` is in SCREEN PIXELS (non-scaling stroke).
+ */
+export function Icon({ name, size = 20, color, sw, className }: { name: string; size?: number; color?: string; sw?: number; className?: string }) {
+  const d = ICON_PATHS[name];
+  if (!d) {
+    const msg = `[AuraWord] Unknown icon "${name}" (not defined in src/icons.tsx)`;
+    if (import.meta.env.DEV) throw new Error(msg);
+    console.error(msg);
+    return <span className="icon-missing" style={{ width: size, height: size }} title={msg} />;
+  }
   const parts = d.split(/(?=M)/).filter(Boolean);
   const c = color ?? DEFAULT_COLOR[name] ?? "currentColor";
+  const w = sw ?? strokeFor(size);
   return (
     <svg
       className={className}
@@ -169,17 +187,19 @@ export function Icon({ name, size = 20, color, sw = 1.2, className }: { name: st
       viewBox="0 0 20 20"
       fill="none"
       stroke={c}
-      strokeWidth={sw}
+      strokeWidth={w}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
+      focusable="false"
       style={{ flex: "none" }}
     >
       {parts.map((p, i) => (
-        <path key={i} d={p} />
+        <path key={i} d={p.trim()} vectorEffect="non-scaling-stroke" strokeWidth={DOT.test(p.trim()) ? Math.max(2, w * 1.9) : w} />
       ))}
     </svg>
   );
 }
 
-export const iconNames = Object.keys(P);
+export const iconNames = Object.keys(ICON_PATHS);
+export const hasIcon = (n: string) => n in ICON_PATHS;
