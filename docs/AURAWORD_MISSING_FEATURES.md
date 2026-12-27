@@ -8,7 +8,9 @@
 | Pixel-diff с Reference (10 проходов на скриншот) | NOT STARTED | Нет файлов Reference; сделана только визуальная сверка |
 | Каталог 102% функций Word (10 проходов) | NOT STARTED | Реализован набор вкладок из Reference (web), без Draw/Design/Mailings/Developer |
 | Нативный DOCX round-trip без потерь (styles, numbering, sections, comments, tracked changes, DrawingML) | MISSING | .docx читается mammoth (теряет часть форматирования), пишется html-docx-js (altChunk) |
-| SmartArt (нативный DrawingML), диаграммы, фигуры, WordArt | MISSING | |
+| SmartArt (DrawingML) | PARTIAL | реализован; не проверен в Word; каталог неполный (см. AURAWORD_SMARTART_IMPLEMENTATION.md) |
+| Диаграммы (charts), группировка фигур | MISSING | |
+| Фигуры (6 форм), WordArt (12 стилей), текстовые поля | PARTIAL | CSS-фигуры, без OOXML-экспорта как DrawingML |
 | OMML-формулы | PARTIAL | только текстовые пресеты |
 | Настоящая пагинация/разрыв страниц в потоке | PARTIAL | непрерывный поток + визуальные границы страниц |
 | Mail Merge, конверты, наклейки, Developer, макросы, content controls | MISSING | |

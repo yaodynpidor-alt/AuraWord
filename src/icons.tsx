@@ -124,6 +124,16 @@ export const ICON_PATHS: Record<string, string> = {
   textbox: "M3 4h14v12H3z M6 8h8 M6 11h5",
   list: "M3 5h14 M3 10h14 M3 15h14",
   star: "M10 3l2.2 4.5 5 .7-3.6 3.5.9 5L10 14.4 5.5 16.7l.9-5L2.800 8.200l5-.7z",
+  smartart: "M7.25 2.75h5.5v4h-5.5z M2.75 13.25h5v4h-5z M12.25 13.25h5v4h-5z M10 6.75v3 M5.25 13.25v-3.5h9.5v3.5",
+  addShape: "M2.75 6.25h8.5v8.5h-8.5zM14.5 5.25v6M11.5 8.25h6",
+  textPane: "M3 3.5h14v13H3z M7.5 3.5v13 M10.5 7h4 M10.5 10h4 M10.5 13h2.5",
+  moveUp: "M10 16.5V3.5 M4 9.5L10 3.5 16 9.5",
+  moveDown: "M10 3.5v13 M4 10.5l6 6 6-6",
+  rtlSwap: "M4 7h12 M12.5 3.5L16 7l-3.5 3.5 M16 13H4 M7.5 9.5L4 13l3.5 3.5",
+  colors: "M10 3a7 7 0 1 0 0 14c1.4 0 2-1 1.4-2-.6-1.1 0-2.1 1.2-2.1H15a2 2 0 0 0 2-2c0-4-3.2-7.9-7-7.9z M6.5 9.5h.01 M8.5 6.5h.01 M12.5 6.5h.01",
+  shapes: "M3 3.5h7v7H3z M13.5 9.5l3.5 7h-7z",
+  wordart: "M3 16L8 4l5 12 M4.8 12h6.4 M15.5 6v10 M13.5 8h4",
+  hyperlinkOpen: "M7.5 4.5H3.5v12h12v-4M10.5 3.5h6v6M16.5 3.5l-8 8",
   mailMerge: "M3 5h14v10H3z M3 5l7 6 7-6",
 };
 

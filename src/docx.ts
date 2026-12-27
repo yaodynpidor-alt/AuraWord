@@ -1,0 +1,147 @@
+/* DOCX writer/reader that keeps SmartArt as real DrawingML diagram parts (never a picture). */
+import JSZip from "jszip";
+import mammoth from "mammoth";
+import { asBlob } from "html-docx-js-typescript";
+import { CT, REL, colorsXml, dataXml, drawingXml, inlineDrawing, layoutXml, parseDiagram, styleXml, EMU_PX } from "./smartart/ooxml";
+import { readSA, saHTML } from "./smartart/dom";
+import { sigOf, type SAModel } from "./smartart/model";
+
+export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number } }
+const toBuf = async (b: unknown): Promise<ArrayBuffer | Uint8Array> => (b instanceof Blob ? b.arrayBuffer() : (b as Uint8Array));
+
+export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number }> {
+  const sas: SAModel[] = [];
+  root.querySelectorAll<HTMLElement>(".smartart").forEach((el) => {
+    const m = readSA(el);
+    if (!m) return;
+    let top: HTMLElement = el;
+    while (top.parentElement && top.parentElement !== root) top = top.parentElement;
+    const p = document.createElement("p");
+    p.textContent = `[[AWSA:${sas.length}]]`;
+    top.after(p);
+    el.remove();
+    sas.push(m);
+  });
+  const parts = root.innerHTML.split(/<p[^>]*>\s*\[\[AWSA:(\d+)\]\]\s*<\/p>/);
+  type Seg = { t: "html"; html: string } | { t: "sa"; i: number };
+  const segs: Seg[] = [];
+  parts.forEach((p, k) => { if (k % 2) segs.push({ t: "sa", i: +p }); else if (p.replace(/<[^>]*>|\s|&nbsp;/g, "") || (!segs.length && k === parts.length - 1)) segs.push({ t: "html", html: p }); });
+  const opt = { orientation: o.orientation, margins: o.margins };
+  const htmlSegs = segs.filter((s) => s.t === "html") as { t: "html"; html: string }[];
+  const first = htmlSegs[0]?.html ?? "<p></p>";
+  const base = await JSZip.loadAsync(await toBuf(await asBlob(o.wrapDoc(first), opt)));
+  let docXml = await base.file("word/document.xml")!.async("string");
+  let rels = await base.file("word/_rels/document.xml.rels")!.async("string");
+  let ct = await base.file("[Content_Types].xml")!.async("string");
+  const body: string[] = [];
+  const addRel = (id: string, type: string, target: string) => { rels = rels.replace("</Relationships>", `<Relationship Id="${id}" Type="${type}" Target="${target}"/></Relationships>`); };
+  const addCT = (part: string, type: string) => { ct = ct.replace("</Types>", `<Override PartName="${part}" ContentType="${type}"/></Types>`); };
+  let htmlIdx = 0, saIdx = 0;
+  for (const s of segs) {
+    if (s.t === "html") {
+      const k = htmlIdx++;
+      if (k === 0) { body.push('<w:altChunk r:id="htmlChunk" />'); continue; }
+      const z = await JSZip.loadAsync(await toBuf(await asBlob(o.wrapDoc(s.html), opt)));
+      base.file(`word/afchunk${k}.mht`, await z.file("word/afchunk.mht")!.async("string"));
+      addRel(`htmlChunk${k}`, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk", `/word/afchunk${k}.mht`);
+      addCT(`/word/afchunk${k}.mht`, "message/rfc822");
+      body.push(`<w:altChunk r:id="htmlChunk${k}" />`);
+    } else {
+      const m = sas[s.i], n = ++saIdx;
+      const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
+      base.file(`word/diagrams/data${n}.xml`, keep ? m.imp!.data! : dataXml(m, `rIdSA${n}d`));
+      base.file(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
+      base.file(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
+      base.file(`word/diagrams/colors${n}.xml`, keep ? m.imp!.colors! : colorsXml(m));
+      base.file(`word/diagrams/drawing${n}.xml`, drawingXml(m));
+      const ids = { dm: `rIdSA${n}m`, lo: `rIdSA${n}l`, qs: `rIdSA${n}q`, cs: `rIdSA${n}c` };
+      addRel(ids.dm, REL.data, `diagrams/data${n}.xml`); addRel(ids.lo, REL.layout, `diagrams/layout${n}.xml`);
+      addRel(ids.qs, REL.style, `diagrams/quickStyle${n}.xml`); addRel(ids.cs, REL.colors, `diagrams/colors${n}.xml`);
+      addRel(`rIdSA${n}d`, REL.drawing, `diagrams/drawing${n}.xml`);
+      addCT(`/word/diagrams/data${n}.xml`, CT.data); addCT(`/word/diagrams/layout${n}.xml`, CT.layout);
+      addCT(`/word/diagrams/quickStyle${n}.xml`, CT.style); addCT(`/word/diagrams/colors${n}.xml`, CT.colors); addCT(`/word/diagrams/drawing${n}.xml`, CT.drawing);
+      body.push(inlineDrawing(m, ids, 1000 + n));
+    }
+  }
+  if (!segs.some((s) => s.t === "html")) body.unshift("<w:p/>");
+  docXml = docXml.replace(/<w:altChunk r:id="htmlChunk"\s*\/>/, body.join(""));
+  base.file("word/document.xml", docXml); base.file("word/_rels/document.xml.rels", rels); base.file("[Content_Types].xml", ct);
+  const blob = await base.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  return { blob, smartarts: sas.length };
+}
+
+const qp = (s: string) => {
+  const bytes: number[] = [];
+  const t = s.replace(/=\r?\n/g, "");
+  const enc = new TextEncoder();
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === "=" && /^[0-9A-Fa-f]{2}$/.test(t.slice(i + 1, i + 3))) { bytes.push(parseInt(t.slice(i + 1, i + 3), 16)); i += 2; } else bytes.push(...enc.encode(t[i]));
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+};
+const mhtHtml = (mht: string) => {
+  const i = mht.indexOf("Content-Transfer-Encoding: quoted-printable");
+  const head = mht.indexOf("\n\n", i);
+  const end = mht.indexOf("------=mhtDocumentPart--");
+  const raw = mht.slice(head + 2, end < 0 ? undefined : end);
+  const doc = new DOMParser().parseFromString(qp(raw), "text/html");
+  return doc.body.innerHTML;
+};
+const relTargets = (xml: string) => { const out: Record<string, string> = {}; xml.replace(/<Relationship\b[^>]*>/g, (tag) => { const id = /Id="([^"]+)"/.exec(tag)?.[1], t = /Target="([^"]+)"/.exec(tag)?.[1]; if (id && t) out[id] = t; return ""; }); return out; };
+const norm = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
+
+export async function readDocx(buf: ArrayBuffer): Promise<{ html: string; warnings: number; smartarts: number }> {
+  const zip = await JSZip.loadAsync(buf);
+  let docXml = await zip.file("word/document.xml")!.async("string");
+  const rels = relTargets(await zip.file("word/_rels/document.xml.rels")!.async("string"));
+  const read = async (id: string) => { const t = rels[id]; const f = t && zip.file(norm(t)); return f ? await f.async("string") : undefined; };
+  let sa = 0;
+  const loadSA = async (frag: string): Promise<SAModel | null> => {
+    const ids = /<dgm:relIds\b[^>]*>/.exec(frag)?.[0];
+    if (!ids) return null;
+    const g = (k: string) => new RegExp(`r:${k}="([^"]+)"`).exec(ids)?.[1] ?? "";
+    const data = await read(g("dm"));
+    if (!data) return null;
+    const ext = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(frag);
+    const size = ext ? { w: Math.round(+ext[1] / EMU_PX), h: Math.round(+ext[2] / EMU_PX) } : { w: 576, h: 360 };
+    const alt = /<wp:docPr[^>]*descr="([^"]*)"/.exec(frag)?.[1] ?? "";
+    const dRel = /relId="([^"]+)"/.exec(data)?.[1];
+    const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing: dRel ? await read(dRel) : undefined }, size, alt);
+    if (/<wp:anchor\b/.test(frag)) m.wrap = "left";
+    if (m.imp) m.imp.sig = sigOf(m);
+    sa++;
+    return m;
+  };
+  // our own packages: sequential altChunks + diagram drawings
+  if (/<w:altChunk\b/.test(docXml)) {
+    const out: string[] = [];
+    const re = /<w:altChunk r:id="([^"]+)"\s*\/>|<w:p\b(?:(?!<\/w:p>)[\s\S])*?<w:drawing>[\s\S]*?<\/w:drawing>[\s\S]*?<\/w:p>/g;
+    let mm: RegExpExecArray | null;
+    while ((mm = re.exec(docXml))) {
+      if (mm[1]) { const mht = await read(mm[1]); if (mht) out.push(mhtHtml(mht)); }
+      else { const m = await loadSA(mm[0]); if (m) out.push(saHTML(m)); }
+    }
+    return { html: out.join("") || "<p><br></p>", warnings: 0, smartarts: sa };
+  }
+  // Word-native packages: replace diagrams by markers, convert the rest with mammoth, then put editable SmartArt back
+  const found: SAModel[] = [];
+  const replaced: string[] = [];
+  let last = 0;
+  const dre = /<w:drawing>[\s\S]*?<\/w:drawing>/g;
+  let dm: RegExpExecArray | null;
+  while ((dm = dre.exec(docXml))) {
+    if (!dm[0].includes("dgm:relIds")) continue;
+    const m = await loadSA(dm[0]);
+    if (!m) continue;
+    replaced.push(docXml.slice(last, dm.index) + `<w:t>[[AWSA:${found.length}]]</w:t>`);
+    last = dm.index + dm[0].length;
+    found.push(m);
+  }
+  replaced.push(docXml.slice(last));
+  docXml = replaced.join("");
+  zip.file("word/document.xml", docXml);
+  const r = await mammoth.convertToHtml({ arrayBuffer: await zip.generateAsync({ type: "arraybuffer" }) });
+  let html = r.value;
+  found.forEach((m, i) => { html = html.replace(new RegExp(`<p>\\s*\\[\\[AWSA:${i}\\]\\]\\s*</p>`), saHTML(m)).replace(`[[AWSA:${i}]]`, saHTML(m)); });
+  return { html, warnings: r.messages.length, smartarts: sa };
+}

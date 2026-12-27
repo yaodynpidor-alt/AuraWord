@@ -1,4 +1,10 @@
 import type { Ed } from "./useEditor";
+import type { SA } from "./smartart/useSmartArt";
+import type { ReactNode } from "react";
+
+export type MenuEntry =
+  | { sep: true }
+  | { label: ReactNode; icon?: string; hint?: string; onClick?: () => void; disabled?: boolean; checked?: boolean; danger?: boolean; sub?: MenuEntry[]; header?: boolean; swatches?: { color: string; title: string; onPick: () => void }[] };
 
 export type PageSize = "A4" | "A3" | "A5" | "Letter" | "Legal";
 export interface PageSettings {
@@ -41,7 +47,8 @@ export interface Field {
   key: string;
   label: string;
   value?: string;
-  type?: "text" | "number" | "textarea";
+  type?: "text" | "number" | "textarea" | "select" | "check" | "color";
+  options?: { v: string; l: string }[];
 }
 export type DictState = "ready" | "listening" | "processing" | "paused" | "error";
 export interface Dictation {
@@ -85,4 +92,7 @@ export interface AppCtx {
   mode: "edit" | "review" | "view";
   openSettings: () => void;
   setTab: (t: string) => void;
+  sa: SA;
+  commentAct: (id: string, act: "delete" | "resolve" | "reply" | "goto") => void;
+  openMenu: (x: number, y: number, items: MenuEntry[], mini?: boolean) => void;
 }

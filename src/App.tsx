@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import mammoth from "mammoth";
-import { asBlob } from "html-docx-js-typescript";
 import { Icon } from "./icons";
 import { MenuItem, MenuSep, Pop } from "./ui";
 import { useEditor, esc } from "./useEditor";
 import { Ribbon, TABS, addNote, insertToc, statsInfo, tableHTML } from "./Ribbon";
-import { CM, PAGE_CM, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
+import { CtxMenuHost, MiniToolbar, buildMenu, markerMenu, markerTarget } from "./ContextMenu";
+import { buildDocx, readDocx } from "./docx";
+import { useSmartArt } from "./smartart/useSmartArt";
+import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
+import { CM, PAGE_CM, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 
 const LS_DOC = "auraword.doc";
 const LS_VER = "auraword.versions";
@@ -178,6 +180,12 @@ export default function App() {
     toastT.current = window.setTimeout(() => setToastMsg(null), 3200);
   }, []);
   const ed = useEditor(toast);
+  const sa = useSmartArt(ed, toast);
+  const [menu, setMenu] = useState<null | { x: number; y: number; items: MenuEntry[]; mini: boolean }>(null);
+  const [mini, setMini] = useState<null | { x: number; y: number }>(null);
+  const [selBox, setSelBox] = useState<HTMLElement | null>(null);
+  const openMenu = useCallback((x: number, y: number, items: MenuEntry[], withMini = false) => { setMini(null); setMenu({ x, y, items, mini: withMini }); }, []);
+  const closeMenu = useCallback(() => setMenu(null), []);
 
   const [title, setTitle] = useState("Document 1");
   const [page, setPageState] = useState<PageSettings>(DEFAULT_PAGE);
@@ -312,11 +320,18 @@ export default function App() {
     return () => document.removeEventListener("selectionchange", h);
   }, [ed.ref]);
   useEffect(() => {
-    if ((tab === "Таблица" && ctxKind !== "table") || (tab === "Рисунок" && !selImg)) setTabRaw("Главная");
-  }, [ctxKind, selImg, tab]);
+    if ((tab === "Таблица" && ctxKind !== "table") || (tab === "Рисунок" && !selImg) || ((tab === "Конструктор SmartArt" || tab === "Формат") && !sa.el)) setTabRaw("Главная");
+  }, [ctxKind, selImg, tab, sa.el]);
 
   const onEditorClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
+    setMini(null);
+    const saEl = t.closest<HTMLElement>(".smartart");
+    if (saEl) {
+      sa.select(saEl, (t.closest("[data-nid]") as HTMLElement | null)?.getAttribute("data-nid") ?? null);
+      if (tab !== "Конструктор SmartArt" && tab !== "Формат") setTabRaw("Конструктор SmartArt");
+    } else if (sa.el) sa.select(null);
+    setSelBox(t.closest<HTMLElement>(".textbox"));
     ed.ref.current?.querySelectorAll("img.sel").forEach((i) => i.classList.remove("sel"));
     if (t.tagName === "IMG") {
       t.classList.add("sel");
@@ -449,8 +464,12 @@ export default function App() {
   const saveDocx = async () => {
     try {
       const m = page.margins;
-      const blob = (await asBlob(wrapDoc(exportHtml()), { orientation: page.landscape ? "landscape" : "portrait", margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) } })) as Blob;
+      const clone = ed.ref.current!.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll("[contenteditable]:not(.smartart)").forEach((n) => n.removeAttribute("contenteditable"));
+      clone.querySelectorAll("img.sel").forEach((n) => n.classList.remove("sel"));
+      const { blob, smartarts } = await buildDocx(clone, { wrapDoc, orientation: page.landscape ? "landscape" : "portrait", margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) } });
       download(blob, title.replace(/\.docx$/i, "") + ".docx");
+      if (smartarts) toast(`Сохранено SmartArt как редактируемые диаграммы DrawingML: ${smartarts}`);
       setFileDirty(false);
       snapshot();
       toast("Документ сохранён: " + title + ".docx");
@@ -471,9 +490,10 @@ export default function App() {
       try {
         let html = "";
         if (/\.docx$/i.test(f.name)) {
-          const r = await mammoth.convertToHtml({ arrayBuffer: await f.arrayBuffer() });
-          html = r.value;
-          if (r.messages.length) toast(`Открыто с предупреждениями: ${r.messages.length} (часть форматирования может быть утрачена)`);
+          const r = await readDocx(await f.arrayBuffer());
+          html = r.html;
+          if (r.warnings) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
+          else if (r.smartarts) toast(`Открыт файл; SmartArt импортирован как редактируемые объекты: ${r.smartarts}`);
         } else if (/\.html?$/i.test(f.name)) {
           const d = new DOMParser().parseFromString(await f.text(), "text/html");
           d.querySelectorAll("script,iframe[src^='javascript']").forEach((n) => n.remove());
@@ -523,6 +543,23 @@ export default function App() {
         else if (k === "k") { e.preventDefault(); ed.ref.current?.contains(document.activeElement) && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => r?.u && ed.insertHTML(`<a href="${esc(r.u)}">${esc(r.t || r.u)}</a>`)); }
         else if (k === "enter") { e.preventDefault(); ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); }
       }
+      const inField = !!(document.activeElement as HTMLElement | null)?.closest("input,textarea,select");
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        const sel = window.getSelection(), root = ed.ref.current;
+        if (sa.el || (root && (root.contains(document.activeElement) || (sel?.anchorNode && root.contains(sel.anchorNode))))) {
+          e.preventDefault();
+          const anchor = sa.el ?? (selImg ?? (sel?.anchorNode ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : (sel.anchorNode as HTMLElement)) : root));
+          let r = sa.el ? sa.el.getBoundingClientRect() : sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : (root as HTMLElement).getBoundingClientRect();
+          if (!r.width && !r.height && anchor) r = (anchor as HTMLElement).getBoundingClientRect();
+          showCtx(r.left + 4, r.bottom + 2, anchor as HTMLElement);
+        }
+      }
+      if (sa.el && !inField && !menu) {
+        if ((e.key === "Delete" || e.key === "Backspace") && !askState) { e.preventDefault(); if (sa.selNode) sa.remove(); else sa.deleteObject(); }
+        if (e.ctrlKey && !e.altKey && (k === "z" || k === "я") && sa.canUndo(false)) { e.preventDefault(); sa.undo(false); }
+        if (e.ctrlKey && !e.altKey && (k === "y" || k === "н" || (k === "z" && e.shiftKey)) && sa.canUndo(true)) { e.preventDefault(); sa.undo(true); }
+      }
+      if (e.key === "Escape") { setMini(null); }
       if (e.altKey && (k === "q" || k === "й" || k === "ы")) { e.preventDefault(); document.getElementById("cmd-search")?.focus(); }
       if (e.key === "Escape" && view.immersive) toggleView("immersive");
     };
@@ -544,8 +581,24 @@ export default function App() {
   const ctx: AppCtx = {
     ed, page, setPage, pageDims, view, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
-    spell, setSpell, hf, setHF, mode, openSettings: () => undefined, setTab,
+    spell, setSpell, hf, setHF, mode, openSettings: () => undefined, setTab, sa, openMenu, commentAct,
   };
+  function commentAct(id: string, act: "delete" | "resolve" | "reply" | "goto") {
+    if (act === "delete") deleteComment(id);
+    else if (act === "goto") gotoComment(id);
+    else if (act === "resolve") setComments((l) => l.map((x) => (x.id === id ? { ...x, resolved: !x.resolved } : x)));
+    else ask("Ответ", [{ key: "t", label: "Ваш ответ", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === id ? { ...x, replies: [...x.replies, { text: r.t, time: "" }] } : x))));
+  }
+  function showCtx(x: number, y: number, t: HTMLElement, ev?: MouseEvent) {
+    const root = ed.ref.current;
+    if (t.tagName === "IMG" && root?.contains(t)) { root.querySelectorAll("img.sel").forEach((i) => i.classList.remove("sel")); t.classList.add("sel"); setSelImg(t as HTMLImageElement); setCtxKind("image"); }
+    const marker = ev && root?.contains(t) ? markerTarget(ev, t) : null;
+    const items = marker ? [...markerMenu(ctx, marker)] : buildMenu(ctx, t);
+    if (!items) return;
+    const s = window.getSelection();
+    const withMini = !!(s && !s.isCollapsed && root && root.contains(s.anchorNode) && !t.closest(".smartart,table") && t.tagName !== "IMG" && s.toString().trim());
+    openMenu(x, y, items, withMini);
+  }
 
   /* ---- command search ---- */
   const [cmdQ, setCmdQ] = useState("");
@@ -573,12 +626,12 @@ export default function App() {
   const pageNum = Math.min(pages, Math.max(1, Math.floor((canvasRef.current?.scrollTop ?? 0) / (pageDims.h * zoomF)) + 1));
   const [, force] = useState(0);
 
-  const tabsToShow = [...TABS, ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : [])];
+  const tabsToShow = [...TABS, ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : [])];
   const dictLabel: Record<DictState, string> = { ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" };
   const langLabel = { "ru-RU": "Русский", "de-DE": "Deutsch", "en-US": "English" }[dict.lang];
 
   return (
-    <div className="app" onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,[contenteditable='true']")) e.preventDefault(); }}>
+    <div className="app" onContextMenu={(e) => { const t = e.target as HTMLElement; if (t.closest("input,textarea,select")) return; e.preventDefault(); if (t.closest(".ctx-menu,.mini-tb")) return; showCtx(e.clientX, e.clientY, t, e.nativeEvent); }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,[contenteditable='true']")) e.preventDefault(); }}>
       {/* ===== title bar ===== */}
       <header className="topbar no-print">
         <Pop trigger={({ toggle }) => (
@@ -656,7 +709,7 @@ export default function App() {
                 )}
               </Pop>
             ) : (
-              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
+              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
             )
           )}
         </div>
@@ -712,7 +765,7 @@ export default function App() {
         )}
         <button className="nav-toggle no-print" onClick={() => setLeftPane(leftPane === "nav" ? null : "nav")} title="Навигация по документу"><Icon name="sidebarLeft" size={18} color="#242424" /></button>
 
-        <div className="canvas" ref={canvasRef} onScroll={() => force((n) => n + 1)}>
+        <div className="canvas" ref={canvasRef} onScroll={() => { force((n) => n + 1); setMini(null); }}>
           {view.ruler && (
             <div className="ruler-wrap no-print" style={{ width: pageDims.w * zoomF }}>
               <div className="ruler" style={{ width: pageDims.w * zoomF }}>
@@ -736,6 +789,9 @@ export default function App() {
                     suppressContentEditableWarning
                     spellCheck={spell}
                     onClick={onEditorClick}
+                    onDoubleClick={(e) => { const g = (e.target as HTMLElement).closest("[data-nid]"); if (g && sa.el) window.dispatchEvent(new CustomEvent("sa-edit", { detail: g.getAttribute("data-nid") })); }}
+                    onMouseDown={() => { setMini(null); setMenu(null); }}
+                    onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); setMini({ x: b.left, y: Math.max(64, b.top - 70) }); } }, 15); }}
                     onKeyUp={() => undefined}
                     data-placeholder={ed.empty ? "Начните вводить текст…" : ""}
                     lang="ru"
@@ -825,6 +881,13 @@ export default function App() {
         </div>
       )}
 
+      <CtxMenuHost c={ctx} menu={menu} close={closeMenu} />
+      {mini && !menu && <div className="ctx-layer no-print"><MiniToolbar c={ctx} x={mini.x} y={mini.y} /></div>}
+      <SADialog c={ctx} />
+      <TextPane c={ctx} />
+      <SAOverlays c={ctx} />
+      {selImg && selImg.isConnected && !sa.el && <Handles el={selImg} zoom={zoom} root={ed.ref.current} lock onResize={(w, h) => { selImg.style.width = Math.round(w) + "px"; selImg.style.height = Math.round(h) + "px"; selImg.style.maxWidth = "none"; ed.bump(); }} />}
+      {selBox && selBox.isConnected && !sa.el && !selImg && <Handles el={selBox} zoom={zoom} root={ed.ref.current} onResize={(w, h) => { selBox.style.width = Math.round(w) + "px"; selBox.style.minHeight = Math.round(h) + "px"; ed.bump(); }} />}
       {toastMsg && <div className="toast no-print">{toastMsg}</div>}
 
       {/* ===== immersive reader ===== */}
@@ -837,12 +900,22 @@ export default function App() {
             <div className="modal-h">{askState.title}</div>
             <div className="modal-b">
               {askState.fields.map((f, i) => (
-                <label key={f.key} className="field">
-                  <span>{f.label}</span>
-                  {f.type === "textarea" ? (
-                    <textarea autoFocus={i === 0} rows={4} value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} />
+                <label key={f.key} className={"field" + (f.type === "check" ? " check" : "")}>
+                  {f.type === "check" ? (
+                    <><input type="checkbox" checked={!!askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.checked ? "1" : "" } })} /><span>{f.label}</span></>
                   ) : (
-                    <input autoFocus={i === 0} type={f.type === "number" ? "number" : "text"} step="any" value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} />
+                    <>
+                      <span>{f.label}</span>
+                      {f.type === "textarea" ? (
+                        <textarea autoFocus={i === 0} rows={4} value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} />
+                      ) : f.type === "select" ? (
+                        <select autoFocus={i === 0} value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })}>{f.options?.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select>
+                      ) : f.type === "color" ? (
+                        <span className="clr-row"><input type="color" value={askState.values[f.key] || "#000000"} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} /><button type="button" className="btn" onClick={() => setAskState({ ...askState, values: { ...askState.values, [f.key]: "" } })}>Нет</button><span className="clr-v">{askState.values[f.key] || "не задан"}</span></span>
+                      ) : (
+                        <input autoFocus={i === 0} type={f.type === "number" ? "number" : "text"} step="any" value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} />
+                      )}
+                    </>
                   )}
                 </label>
               ))}

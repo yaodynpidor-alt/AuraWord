@@ -3,20 +3,22 @@ import { Icon } from "./icons";
 import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
 import { FONTS, SIZES, STYLES } from "./useEditor";
 import { esc } from "./useEditor";
+import { SADesign, SAFormat } from "./smartart/ui";
+import { WORDART } from "./smartart/model";
 import { CM, PAGE_CM, type AppCtx, type PageSize } from "./types";
 
 /* ============ helpers ============ */
 export const tableHTML = (r: number, c: number) =>
   `<table class="wt"><tbody>${Array.from({ length: r }, () => `<tr>${Array.from({ length: c }, () => "<td><br></td>").join("")}</tr>`).join("")}</tbody></table><p><br></p>`;
 
-function currentCell(): HTMLTableCellElement | null {
+export function currentCell(): HTMLTableCellElement | null {
   const s = window.getSelection();
   const n = s?.anchorNode;
   const el = n ? (n.nodeType === 3 ? n.parentElement : (n as HTMLElement)) : null;
   return (el?.closest("td,th") as HTMLTableCellElement) ?? null;
 }
 
-function tableOp(c: AppCtx, op: string) {
+export function tableOp(c: AppCtx, op: string) {
   c.ed.restore();
   const cell = currentCell();
   if (!cell) return c.toast("Поставьте курсор в ячейку таблицы");
@@ -443,7 +445,7 @@ function sortParagraphs(c: AppCtx) {
   ed.insertHTML(sorted.map((l) => `<p>${esc(l)}</p>`).join(""));
 }
 
-function openParagraphDialog(c: AppCtx) {
+export function openParagraphDialog(c: AppCtx) {
   const b = c.ed.block;
   c.ask("Абзац", [
     { key: "left", label: "Отступ слева (см)", value: String(b.left), type: "number" },
@@ -516,7 +518,27 @@ function Insert({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Big icon="object" label="Объект" onClick={() => ed.insertHTML('<div class="textbox">Текстовое поле</div><p><br></p>')} />
+        <Big icon="smartart" label="SmartArt" onClick={() => c.sa.setGallery("insert")} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="shapes" label="Фигуры" chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 230 }}>
+              {([["rect", "Прямоугольник"], ["round", "Скруглённый прямоугольник"], ["ellipse", "Овал"], ["diamond", "Ромб"], ["triangle", "Треугольник"], ["hexagon", "Шестиугольник"]] as const).map(([k, n]) => (
+                <MenuItem key={k} icon="shapes" label={n} onClick={() => { close(); ed.insertHTML(`<div class="textbox" data-shape="${k}"><p>Текст</p></div><p><br></p>`); }} />
+              ))}
+            </div>
+          )}
+        </Pop>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="wordart" label="WordArt" chev onClick={toggle} />}>
+          {(close) => (
+            <div className="wa-grid" style={{ width: 236 }}>
+              {WORDART.map((w) => (
+                <button key={w.id} className="wa-cell" title={w.name} aria-label={w.name} style={{ color: Array.isArray(w.fill) ? w.fill[0] : w.fill, WebkitTextStroke: w.stroke ? `0.6px ${w.stroke}` : undefined, fontWeight: w.bold ? 700 : 400, fontStyle: w.italic ? "italic" : undefined, textShadow: w.shadow ? "1px 1px 2px #0006" : w.glow ? `0 0 4px ${w.glow}` : undefined }}
+                  onClick={() => { close(); const f = Array.isArray(w.fill) ? `background:linear-gradient(90deg,${w.fill.join(",")});-webkit-background-clip:text;background-clip:text;color:transparent;` : `color:${w.fill};`; ed.insertHTML(`<div class="textbox wordart" data-shape="rect" style="${f}${w.stroke ? `-webkit-text-stroke:${w.sw ?? 0.8}px ${w.stroke};` : ""}${w.shadow ? "text-shadow:2px 3px 3px #0006;" : ""}${w.bold ? "font-weight:700;" : ""}${w.italic ? "font-style:italic;" : ""}"><p>Текст WordArt</p></div><p><br></p>`); }}>A</button>
+              ))}
+            </div>
+          )}
+        </Pop>
+        <Big icon="object" label="Объект" onClick={() => ed.insertHTML('<div class="textbox" data-shape="rect"><p>Текстовое поле</p></div><p><br></p>')} />
       </Group>
       <Group label="Ссылки">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="link" label="Ссылка" chev onClick={toggle} />}>
@@ -974,6 +996,8 @@ export function Ribbon({ tab, c }: { tab: string; c: AppCtx }): ReactNode {
     case "Справка": return <Help c={c} />;
     case "Таблица": return <TableTab c={c} />;
     case "Рисунок": return <ImageTab c={c} />;
+    case "Конструктор SmartArt": return <SADesign c={c} />;
+    case "Формат": return <SAFormat c={c} />;
     default: return <Home c={c} />;
   }
 }

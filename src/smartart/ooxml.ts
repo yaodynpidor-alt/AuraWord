@@ -1,0 +1,250 @@
+/* DrawingML SmartArt (ECMA-376 Part 1 §21.4 "diagram") export / import.
+ * Export writes: dataModel (editable structure), layoutDef, styleDef (quickStyle), colorsDef and a cached drawing (dsp) so that
+ * the graphic stays a *diagram*, never a bitmap. AuraWord additionally stores its exact model in an extLst entry for lossless round-trip.
+ * Import reads data/layout/colors/quickStyle (+extent) from packages produced by Word and maps them onto the AuraWord engine. */
+import { ACCENTS, COLOR_SCHEMES, SA_STYLES, THEME, defaultModel, mkNode, schemeById, styleById, uid, type SAModel, type SANode } from "./model";
+import { LAYOUTS, layoutById, layoutByWordId, type Cat } from "./layouts";
+import { resolve, type RItem } from "./render";
+
+export const NS = {
+  a: "http://schemas.openxmlformats.org/drawingml/2006/main",
+  dgm: "http://schemas.openxmlformats.org/drawingml/2006/diagram",
+  dsp: "http://schemas.microsoft.com/office/drawing/2008/diagram",
+  r: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+};
+export const CT = {
+  data: "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml",
+  layout: "application/vnd.openxmlformats-officedocument.drawingml.diagramLayout+xml",
+  style: "application/vnd.openxmlformats-officedocument.drawingml.diagramStyle+xml",
+  colors: "application/vnd.openxmlformats-officedocument.drawingml.diagramColors+xml",
+  drawing: "application/vnd.ms-office.drawingml.diagramDrawing+xml",
+};
+export const REL = {
+  data: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData",
+  layout: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramLayout",
+  style: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramQuickStyle",
+  colors: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramColors",
+  drawing: "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing",
+};
+const URN = "urn:microsoft.com/office/officeart/2005/8";
+const EMU = 9525;
+const X = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const hex = (c: string) => c.replace("#", "").toUpperCase();
+const guid = (seed: string) => {
+  let h1 = 0x811c9dc5, h2 = 0x1b873593;
+  for (let i = 0; i < seed.length; i++) { h1 = Math.imul(h1 ^ seed.charCodeAt(i), 16777619); h2 = Math.imul(h2 + seed.charCodeAt(i), 2654435761); }
+  const p = (n: number, l: number) => (n >>> 0).toString(16).toUpperCase().padStart(l, "0").slice(-l);
+  return `{${p(h1, 8)}-${p(h2, 4)}-4${p(h1 ^ h2, 3)}-A${p(h2, 3)}-${p(h1, 8)}${p(h2 ^ h1, 4)}}`;
+};
+const catOf = (c: Cat) => c;
+export const layoutUrn = (id: string) => { const l = layoutById(id); return l.wordId ? `${URN}/layout/${l.wordId}` : `urn:auraword/layout/${id}`; };
+const colorsUrn = (id: string) => `${URN}/colors/${schemeById(id).ooxml}`;
+const styleUrn = (id: string) => `${URN}/quickstyle/${styleById(id).ooxml}`;
+
+const solid = (c: string) => `<a:solidFill><a:srgbClr val="${hex(c)}"/></a:solidFill>`;
+function nodeSpPr(n: SANode): string {
+  const parts: string[] = [];
+  if (n.fill !== undefined) parts.push(n.fill ? solid(n.fill) : "<a:noFill/>");
+  if (n.line !== undefined || n.lineW !== undefined) parts.push(`<a:ln w="${Math.round((n.lineW ?? 1) * 9525 * 0.75 * (4 / 3))}">${n.line === null ? "<a:noFill/>" : n.line ? solid(n.line) : ""}${n.dash ? `<a:prstDash val="${n.dash.includes(",") && n.dash.startsWith("1") ? "sysDot" : "dash"}"/>` : ""}</a:ln>`);
+  if (n.fx?.shadow === "outer") parts.push('<a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="40000"/></a:prstClr></a:outerShdw></a:effectLst>');
+  if (n.fx?.glow) parts.push(`<a:effectLst><a:glow rad="101600"><a:srgbClr val="${hex(n.fx.glow)}"><a:alpha val="60000"/></a:srgbClr></a:glow></a:effectLst>`);
+  return parts.length ? `<dgm:spPr>${parts.join("")}</dgm:spPr>` : "<dgm:spPr/>";
+}
+function runProps(n: SANode): string {
+  const t = n.tx ?? {};
+  const a = [`lang="ru-RU"`];
+  if (t.bold) a.push('b="1"'); if (t.italic) a.push('i="1"'); if (t.underline) a.push('u="sng"'); if (t.size) a.push(`sz="${Math.round(t.size * 75)}"`);
+  const kids = (t.color ? solid(t.color) : "") + (t.font ? `<a:latin typeface="${X(t.font)}"/>` : "");
+  return `<a:rPr ${a.join(" ")}${kids ? `>${kids}</a:rPr>` : "/>"}`;
+}
+
+/* ---------------- export ---------------- */
+export function dataXml(m: SAModel, drawingRelId: string): string {
+  const L = layoutById(m.layout);
+  const docId = guid("doc" + m.uid);
+  const pts: string[] = [], cx: string[] = [];
+  pts.push(`<dgm:pt modelId="${docId}" type="doc"><dgm:prSet loTypeId="${layoutUrn(m.layout)}" loCatId="${catOf(L.cat)}" qsTypeId="${styleUrn(m.style)}" qsCatId="simple" csTypeId="${colorsUrn(m.colors)}" csCatId="accent1" phldr="0"${m.rtl ? "" : ""}/><dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ru-RU"/></a:p></dgm:t></dgm:pt>`);
+  const empty = `<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ru-RU"/></a:p></dgm:t>`;
+  const walk = (list: SANode[], parent: string) => list.forEach((n, i) => {
+    const id = guid("n" + n.id), cxn = guid("c" + n.id), pt = guid("p" + n.id), st = guid("s" + n.id);
+    const paras = (n.text || "").split("\n").map((ln) => (ln ? `<a:p><a:r>${runProps(n)}<a:t>${X(ln)}</a:t></a:r></a:p>` : `<a:p><a:endParaRPr lang="ru-RU"/></a:p>`)).join("");
+    pts.push(`<dgm:pt modelId="${id}"><dgm:prSet${n.text ? "" : ' phldrT="[Текст]"'} custT="${n.tx?.size ? 1 : 0}"/>${nodeSpPr(n)}<dgm:t><a:bodyPr/><a:lstStyle/>${paras}</dgm:t></dgm:pt>`);
+    pts.push(`<dgm:pt modelId="${pt}" type="parTrans" cxnId="${cxn}"><dgm:prSet/><dgm:spPr/>${empty}</dgm:pt>`);
+    pts.push(`<dgm:pt modelId="${st}" type="sibTrans" cxnId="${cxn}"><dgm:prSet/><dgm:spPr/>${empty}</dgm:pt>`);
+    cx.push(`<dgm:cxn modelId="${cxn}" srcId="${parent}" destId="${id}" srcOrd="${i}" destOrd="0" parTransId="${pt}" sibTransId="${st}"/>`);
+    walk(n.children, id);
+  });
+  walk(m.nodes, docId);
+  const ext = btoa(unescape(encodeURIComponent(JSON.stringify({ ...m, imp: undefined }))));
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:dataModel xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}"><dgm:ptLst>${pts.join("")}</dgm:ptLst><dgm:cxnLst>${cx.join("")}</dgm:cxnLst><dgm:bg/><dgm:whole/><dgm:extLst><a:ext uri="http://schemas.microsoft.com/office/drawing/2008/diagram"><dsp:dataModelExt xmlns:dsp="${NS.dsp}" relId="${drawingRelId}" minVer="http://schemas.openxmlformats.org/drawingml/2006/diagram"/></a:ext><a:ext uri="urn:auraword:smartart:1"><aw:model xmlns:aw="urn:auraword:smartart">${ext}</aw:model></a:ext></dgm:extLst></dgm:dataModel>`;
+}
+
+const DEFAULT_LAYOUT_BODY = `<dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="list" pri="400"/></dgm:catLst><dgm:sampData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="2"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="3"><dgm:prSet phldr="1"/></dgm:pt></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="4" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="5" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="3" srcOrd="2" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:sampData><dgm:styleData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="3" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="4" srcId="0" destId="2" srcOrd="1" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:styleData><dgm:clrData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/><dgm:pt modelId="3"/><dgm:pt modelId="4"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="5" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="7" srcId="0" destId="3" srcOrd="2" destOrd="0"/><dgm:cxn modelId="8" srcId="0" destId="4" srcOrd="3" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:clrData><dgm:layoutNode name="diagram"><dgm:varLst><dgm:dir/><dgm:resizeHandles val="exact"/></dgm:varLst><dgm:choose name="Name0"><dgm:if name="Name1" func="var" arg="dir" op="equ" val="norm"><dgm:alg type="snake"><dgm:param type="grDir" val="tL"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:if><dgm:else name="Name2"><dgm:alg type="snake"><dgm:param type="grDir" val="tR"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:else></dgm:choose><dgm:shape xmlns:r="${NS.r}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/><dgm:constr type="sp" refType="w" refFor="ch" refForName="sibTrans"/><dgm:constr type="primFontSz" for="ch" forName="node" op="equ" val="65"/></dgm:constrLst><dgm:ruleLst/><dgm:forEach name="Name3" axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:varLst><dgm:bulletEnabled val="1"/></dgm:varLst><dgm:alg type="tx"/><dgm:shape xmlns:r="${NS.r}" type="rect" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst><dgm:constr type="lMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="rMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="tMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="bMarg" refType="primFontSz" fact="0.3"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="5" fact="NaN" max="NaN"/></dgm:ruleLst></dgm:layoutNode><dgm:forEach name="Name4" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans"><dgm:alg type="sp"/><dgm:shape xmlns:r="${NS.r}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>`;
+export function layoutXml(m: SAModel): string {
+  const L = layoutById(m.layout);
+  const body = DEFAULT_LAYOUT_BODY.replace('type="list"', `type="${L.cat}"`);
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:layoutDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" uniqueId="${layoutUrn(m.layout)}">${body}</dgm:layoutDef>`;
+}
+const LBLS = ["node0", "lnNode1", "vennNode1", "alignNode1", "node1", "node2", "node3", "node4", "fgImgPlace1", "alignImgPlace1", "bgImgPlace1", "sibTrans2D1", "fgSibTrans2D1", "bgSibTrans2D1", "sibTrans1D1", "callout", "asst0", "asst1", "asst2", "asst3", "asst4", "parChTrans2D1", "parChTrans2D2", "parChTrans2D3", "parChTrans2D4", "parChTrans1D1", "parChTrans1D2", "parChTrans1D3", "parChTrans1D4", "fgAcc1", "conFgAcc1", "alignAcc1", "trAlignAcc1", "bgAcc1", "solidFgAcc1", "solidAlignAcc1", "solidBgAcc1", "fgAccFollowNode1", "alignAccFollowNode1", "bgAccFollowNode1", "fgAcc0", "fgAcc2", "bgShp", "dkBgShp", "trBgShp", "fgShp", "revTx"];
+export function colorsXml(m: SAModel): string {
+  const sc = schemeById(m.colors);
+  const m1 = /^accent(\d)_(\d)$/.exec(sc.id), colorful = /^colorful(\d)$/.exec(sc.id);
+  const clr = (v: string, extra = "") => `<a:schemeClr val="${v}">${extra}</a:schemeClr>`;
+  let fill: string, line: string, txf: string, meth = "repeat";
+  if (m1) { const a = "accent" + m1[1], k = +m1[2]; fill = k === 1 ? clr("lt1") : clr(a, k === 5 ? '<a:alpha val="60000"/>' : ""); line = k === 1 ? clr(a) : clr("lt1"); txf = k === 1 ? clr("dk1") : clr("lt1"); }
+  else if (colorful) { const k = +colorful[1]; meth = k === 1 ? "repeat" : "cycle"; fill = k === 1 ? [2, 3, 4, 5, 6].map((i) => clr("accent" + i)).join("") : clr("accent" + k) + clr("accent" + (k + 1)); line = clr("lt1"); txf = clr("lt1"); }
+  else if (sc.id === "dark2f") { fill = clr("dk2"); line = clr("lt1"); txf = clr("lt1"); }
+  else { const d = sc.id === "dark1" ? "dk1" : "dk2"; fill = clr("lt1"); line = clr(d); txf = clr("dk1"); }
+  const lbls = LBLS.map((n) => `<dgm:styleLbl name="${n}"><dgm:fillClrLst meth="${meth}">${fill}</dgm:fillClrLst><dgm:linClrLst meth="repeat">${line}</dgm:linClrLst><dgm:effectClrLst/><dgm:txLinClrLst/><dgm:txFillClrLst meth="repeat">${txf}</dgm:txFillClrLst><dgm:txEffectClrLst/></dgm:styleLbl>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:colorsDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" uniqueId="${colorsUrn(m.colors)}"><dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="accent1" pri="11200"/></dgm:catLst>${lbls}</dgm:colorsDef>`;
+}
+export function styleXml(m: SAModel): string {
+  const s = styleById(m.style), z = '<a:scrgbClr r="0" g="0" b="0"/>';
+  const sp3d = s.bevel ? `<dgm:sp3d><a:bevelT w="${s.bevel === 2 ? 127000 : 63500}" h="${s.bevel === 2 ? 127000 : 63500}"/>${s.extrude ? `` : ""}</dgm:sp3d>` : s.extrude ? `<dgm:sp3d extrusionH="${s.extrude * 12700}"/>` : "<dgm:sp3d/>";
+  const lbls = LBLS.map((n) => `<dgm:styleLbl name="${n}"><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d>${sp3d}<dgm:txPr/><dgm:style><a:lnRef idx="${s.lineW >= 3 ? 3 : s.lineW >= 1 ? 2 : 1}">${z}</a:lnRef><a:fillRef idx="${s.grad >= 2 ? 3 : s.grad ? 2 : 1}">${z}</a:fillRef><a:effectRef idx="${s.shadow ? 2 : 0}">${z}</a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dgm:style></dgm:styleLbl>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:styleDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" uniqueId="${styleUrn(m.style)}"><dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="simple" pri="10100"/></dgm:catLst><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d>${lbls}</dgm:styleDef>`;
+}
+
+/* --- SVG path flattening for custGeom --- */
+type Pt = [number, number];
+function arcPts(x1: number, y1: number, rx: number, ry: number, phi: number, fa: number, fs: number, x2: number, y2: number): Pt[] {
+  if (!rx || !ry) return [[x2, y2]];
+  const p = (phi * Math.PI) / 180, c = Math.cos(p), s = Math.sin(p);
+  const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = c * dx + s * dy, yp = -s * dx + c * dy;
+  const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
+  if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+  const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp;
+  const co = (fa === fs ? -1 : 1) * Math.sqrt(Math.max(0, num / den)), cxp = (co * rx * yp) / ry, cyp = (-co * ry * xp) / rx;
+  const cx = c * cxp - s * cyp + (x1 + x2) / 2, cy = s * cxp + c * cyp + (y1 + y2) / 2;
+  const ang = (ux: number, uy: number, vx: number, vy: number) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const t1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry);
+  let dt = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+  if (!fs && dt > 0) dt -= 2 * Math.PI; else if (fs && dt < 0) dt += 2 * Math.PI;
+  const n = Math.max(6, Math.ceil(Math.abs(dt) / (Math.PI / 18))), out: Pt[] = [];
+  for (let i = 1; i <= n; i++) { const t = t1 + (dt * i) / n; out.push([c * rx * Math.cos(t) - s * ry * Math.sin(t) + cx, s * rx * Math.cos(t) + c * ry * Math.sin(t) + cy]); }
+  return out;
+}
+export function flatten(d: string): { pts: Pt[]; closed: boolean }[] {
+  const toks = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e-?\d+)?/g) ?? [];
+  const subs: { pts: Pt[]; closed: boolean }[] = [];
+  let cur: { pts: Pt[]; closed: boolean } | null = null, x = 0, y = 0, sx = 0, sy = 0, cmd = "", i = 0;
+  const num = () => parseFloat(toks[i++]);
+  while (i < toks.length) {
+    if (/[a-zA-Z]/.test(toks[i])) cmd = toks[i++];
+    const rel = cmd === cmd.toLowerCase();
+    switch (cmd.toUpperCase()) {
+      case "M": { const nx = num(), ny = num(); x = rel ? x + nx : nx; y = rel ? y + ny : ny; sx = x; sy = y; cur = { pts: [[x, y]], closed: false }; subs.push(cur); cmd = rel ? "l" : "L"; break; }
+      case "L": { const nx = num(), ny = num(); x = rel ? x + nx : nx; y = rel ? y + ny : ny; cur?.pts.push([x, y]); break; }
+      case "H": { const nx = num(); x = rel ? x + nx : nx; cur?.pts.push([x, y]); break; }
+      case "V": { const ny = num(); y = rel ? y + ny : ny; cur?.pts.push([x, y]); break; }
+      case "A": { const rx = num(), ry = num(), ph = num(), fa = num(), fs = num(), nx = num(), ny = num(); const ex = rel ? x + nx : nx, ey = rel ? y + ny : ny; arcPts(x, y, rx, ry, ph, fa, fs, ex, ey).forEach((p) => cur?.pts.push(p)); x = ex; y = ey; break; }
+      case "Z": if (cur) cur.closed = true; x = sx; y = sy; cmd = "M"; i = i; break;
+      default: i++;
+    }
+  }
+  return subs.filter((s) => s.pts.length > 1);
+}
+const PRST: Record<string, string> = { rect: "rect", round: "roundRect", ellipse: "ellipse", chevron: "chevron", homePlate: "homePlate", rightArrow: "rightArrow", leftArrow: "leftArrow", upArrow: "upArrow", downArrow: "downArrow", triangle: "triangle", diamond: "diamond", hexagon: "hexagon", trapezoid: "trapezoid", plus: "mathPlus", minus: "mathMinus", equals: "mathEqual", roundTop: "round2SameRect" };
+
+function spXml(it: RItem, m: SAModel, k: number): string {
+  const s = it.s;
+  let geom: string, ox = s.x, oy = s.y, w = s.w, h = s.h, rot = s.rot ?? 0;
+  const prst = PRST[s.kind];
+  if (!prst || m.rtl) {
+    const subs = flatten(it.d);
+    if (!subs.length) return "";
+    const all = subs.flatMap((q) => q.pts);
+    const x0 = Math.min(...all.map((p) => p[0])), y0 = Math.min(...all.map((p) => p[1])), x1 = Math.max(...all.map((p) => p[0])), y1 = Math.max(...all.map((p) => p[1]));
+    ox = x0; oy = y0; w = Math.max(1, x1 - x0); h = Math.max(1, y1 - y0); rot = 0;
+    const open = s.kind === "line" || s.role === "line";
+    const e = (v: number) => Math.round(v * EMU);
+    const paths = subs.map((q) => `<a:moveTo><a:pt x="${e(q.pts[0][0] - x0)}" y="${e(q.pts[0][1] - y0)}"/></a:moveTo>${q.pts.slice(1).map((p) => `<a:lnTo><a:pt x="${e(p[0] - x0)}" y="${e(p[1] - y0)}"/></a:lnTo>`).join("")}${q.closed && !open ? "<a:close/>" : ""}`).join("");
+    geom = `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${e(w)}" h="${e(h)}"${open ? ' fill="none"' : ""}>${paths}</a:path></a:pathLst></a:custGeom>`;
+  } else geom = `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>`;
+  const fill = it.fill === null ? "<a:noFill/>" : solid(it.fill) .replace("/></a:solidFill>", it.opacity < 1 ? `><a:alpha val="${Math.round(it.opacity * 100000)}"/></a:srgbClr></a:solidFill>` : "/></a:solidFill>");
+  const ln = it.line ? `<a:ln w="${Math.round(it.lw * 9525 * 0.75)}">${solid(it.line)}</a:ln>` : "<a:ln><a:noFill/></a:ln>";
+  const t = it.text;
+  const tb = t?.box ?? [s.x, s.y, s.w, s.h];
+  const body = t ? t.lines.map((ln) => `<a:p><a:pPr algn="${t.ta === "l" ? "l" : t.ta === "r" ? "r" : "ctr"}"/><a:r><a:rPr lang="ru-RU" sz="${Math.round(t.size * 75)}" kern="1200"${t.bold ? ' b="1"' : ""}${t.italic ? ' i="1"' : ""}>${solid(t.color)}</a:rPr><a:t>${X(t.placeholder ? "" : ln)}</a:t></a:r></a:p>`).join("") : "<a:p><a:endParaRPr lang=\"ru-RU\"/></a:p>";
+  const e = (v: number) => Math.round(v * EMU);
+  return `<dsp:sp modelId="${guid("sp" + k + m.uid)}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ""}><a:off x="${e(ox)}" y="${e(oy)}"/><a:ext cx="${e(w)}" cy="${e(h)}"/></a:xfrm>${geom}${fill}${ln}</dsp:spPr><dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="1"><a:scrgbClr r="0" g="0" b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style><dsp:txBody><a:bodyPr spcFirstLastPara="0" vert="horz" wrap="square" lIns="45720" tIns="45720" rIns="45720" bIns="45720" numCol="1" spcCol="1270" anchor="ctr" anchorCtr="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${body}</dsp:txBody><dsp:txXfrm><a:off x="${e(tb[0])}" y="${e(tb[1])}"/><a:ext cx="${e(tb[2])}" cy="${e(tb[3])}"/></dsp:txXfrm></dsp:sp>`;
+}
+export function drawingXml(m: SAModel): string {
+  const r = resolve(m);
+  const sps = r.items.map((it, i) => (it.s.noText && !it.fill && !it.line ? "" : spXml(it, m, i))).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dsp:drawing xmlns:dgm="${NS.dgm}" xmlns:dsp="${NS.dsp}" xmlns:a="${NS.a}"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${sps}</dsp:spTree></dsp:drawing>`;
+}
+export function inlineDrawing(m: SAModel, ids: { dm: string; lo: string; qs: string; cs: string }, docPrId: number): string {
+  const jc = m.wrap === "center" ? '<w:pPr><w:jc w:val="center"/></w:pPr>' : m.wrap === "right" ? '<w:pPr><w:jc w:val="right"/></w:pPr>' : "";
+  return `<w:p>${jc}<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${Math.round(m.w * EMU)}" cy="${Math.round(m.h * EMU)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="Схема ${docPrId}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.dgm}"><dgm:relIds xmlns:dgm="${NS.dgm}" xmlns:r="${NS.r}" r:dm="${ids.dm}" r:lo="${ids.lo}" r:qs="${ids.qs}" r:cs="${ids.cs}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+}
+
+/* ---------------- import ---------------- */
+const parse = (xml: string) => new DOMParser().parseFromString(xml, "application/xml");
+const kids = (el: Element, name: string) => Array.from(el.children).filter((c) => c.localName === name);
+const all = (el: Element | Document, name: string) => Array.from(el.getElementsByTagNameNS("*", name));
+const suffix = (u: string | null | undefined) => (u ?? "").split("/").pop() ?? "";
+const CAT_DEFAULT: Record<string, string> = { list: "default", process: "process1", cycle: "cycle2", hierarchy: "hierarchy1", relationship: "venn1", matrix: "matrix3", pyramid: "pyramid1", picture: "picAccent" };
+function clrOf(el: Element | null): string | undefined {
+  if (!el) return;
+  const s = el.getElementsByTagNameNS("*", "srgbClr")[0];
+  if (s) return "#" + s.getAttribute("val");
+  const sc = el.getElementsByTagNameNS("*", "schemeClr")[0];
+  const v = sc?.getAttribute("val");
+  if (v && v in THEME) return (THEME as Record<string, string>)[v];
+  if (v === "tx1") return THEME.dk1; if (v === "bg1") return THEME.lt1;
+  if (v && /^accent\d$/.test(v)) return ACCENTS[+v.slice(6) - 1];
+}
+export function parseDiagram(p: { data: string; layout?: string; colors?: string; style?: string; drawing?: string }, size: { w: number; h: number }, alt = ""): SAModel {
+  const dd = parse(p.data);
+  // AuraWord's own lossless model
+  const aw = all(dd, "model")[0];
+  if (aw?.textContent) {
+    try {
+      const m = JSON.parse(decodeURIComponent(escape(atob(aw.textContent.trim())))) as SAModel;
+      if (m && m.v === 1 && layoutById(m.layout)) { m.imp = undefined; m.w = size.w || m.w; m.h = size.h || m.h; if (alt) m.alt = alt; return m; }
+    } catch { /* fall through to standard import */ }
+  }
+  const ptEls = all(dd, "pt"), byId = new Map<string, Element>();
+  let docId = "";
+  ptEls.forEach((pt) => { byId.set(pt.getAttribute("modelId")!, pt); if (pt.getAttribute("type") === "doc") docId = pt.getAttribute("modelId")!; });
+  const doc = byId.get(docId);
+  const pr = doc ? kids(doc, "prSet")[0] : undefined;
+  const cxns = all(dd, "cxn").filter((c) => !c.getAttribute("type") || c.getAttribute("type") === "parOf");
+  const childrenOf = (id: string) => cxns.filter((c) => c.getAttribute("srcId") === id).sort((a, b) => +(a.getAttribute("srcOrd") ?? 0) - +(b.getAttribute("srcOrd") ?? 0)).map((c) => c.getAttribute("destId")!);
+  const build = (id: string): SANode | null => {
+    const pt = byId.get(id);
+    if (!pt || (pt.getAttribute("type") && pt.getAttribute("type") !== "node")) return null;
+    const t = kids(pt, "t")[0];
+    const text = t ? all(t, "p").map((q) => all(q, "t").map((x) => x.textContent ?? "").join("")).join("\n").replace(/\n+$/, "") : "";
+    const n = mkNode(text, childrenOf(id).map(build).filter(Boolean) as SANode[]);
+    const sp = kids(pt, "spPr")[0];
+    if (sp) {
+      const f = kids(sp, "solidFill")[0]; if (f) n.fill = clrOf(f);
+      if (kids(sp, "noFill")[0]) n.fill = null;
+      const ln = kids(sp, "ln")[0]; if (ln) { const lf = kids(ln, "solidFill")[0]; if (lf) n.line = clrOf(lf); }
+    }
+    const rp = t ? all(t, "rPr")[0] : undefined;
+    if (rp) { const tx: SANode["tx"] = {}; if (rp.getAttribute("b") === "1") tx.bold = true; if (rp.getAttribute("i") === "1") tx.italic = true; const c = clrOf(kids(rp, "solidFill")[0] ?? null); if (c) tx.color = c; if (rp.getAttribute("sz")) tx.size = +rp.getAttribute("sz")! / 75; if (Object.keys(tx).length) n.tx = tx; }
+    return n;
+  };
+  const nodes = childrenOf(docId).map(build).filter(Boolean) as SANode[];
+  // layout resolution
+  const loId = suffix(pr?.getAttribute("loTypeId")) || suffix(p.layout ? parse(p.layout).documentElement.getAttribute("uniqueId") : "");
+  let lay = layoutByWordId(loId) ?? (pr?.getAttribute("loTypeId")?.startsWith("urn:auraword/layout/") ? LAYOUTS.find((l) => l.id === loId) : undefined);
+  let warn: string | undefined;
+  if (!lay) {
+    const cat = pr?.getAttribute("loCatId") || (p.layout ? all(parse(p.layout), "cat")[0]?.getAttribute("type") : "") || "list";
+    lay = layoutById(CAT_DEFAULT[cat] ?? "default");
+    warn = `Макет Word «${loId || "?"}» не входит в каталог AuraWord — использован ближайший макет «${lay.name}». Структура и текст сохранены; оригинальный макет сохранён в файле.`;
+  }
+  const csId = suffix(pr?.getAttribute("csTypeId")), qsId = suffix(pr?.getAttribute("qsTypeId"));
+  const colors = COLOR_SCHEMES.find((c) => c.ooxml === csId)?.id ?? "accent1_2";
+  const style = SA_STYLES.find((s) => s.ooxml === qsId)?.id ?? "simple";
+  const m = defaultModel(lay.id, nodes.length ? nodes : [mkNode("")], colors, style);
+  m.w = size.w || m.w; m.h = size.h || m.h; m.uid = uid(); m.alt = alt;
+  m.imp = { data: p.data, layout: p.layout, colors: p.colors, quickStyle: p.style, drawing: p.drawing, layoutId: loId, colorsId: csId, styleId: qsId };
+  if (warn) m.warn = warn;
+  return m;
+}
+export const EMU_PX = EMU;
