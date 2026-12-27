@@ -90,7 +90,6 @@ export interface AppCtx {
   hf: { header: string; footer: string };
   setHF: (h: Partial<{ header: string; footer: string }>) => void;
   mode: "edit" | "review" | "view";
-  openSettings: () => void;
   setTab: (t: string) => void;
   sa: SA;
   commentAct: (id: string, act: "delete" | "resolve" | "reply" | "goto") => void;

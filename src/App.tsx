@@ -1,6 +1,7 @@
+import { placeCaretFromPoint, isFreeSheetClick } from "./caret";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { MenuItem, MenuSep, Pop } from "./ui";
+import { MenuItem, MenuSep, Pop, saveFeedbackLocally } from "./ui";
 import { useEditor, esc } from "./useEditor";
 import { Ribbon, TABS, addNote, insertToc, statsInfo, tableHTML } from "./Ribbon";
 import { CtxMenuHost, MiniToolbar, buildMenu, markerMenu, markerTarget } from "./ContextMenu";
@@ -323,6 +324,19 @@ export default function App() {
     if ((tab === "Таблица" && ctxKind !== "table") || (tab === "Рисунок" && !selImg) || ((tab === "Конструктор SmartArt" || tab === "Формат") && !sa.el)) setTabRaw("Главная");
   }, [ctxKind, selImg, tab, sa.el]);
 
+  /** mousedown on the white sheet outside the contenteditable (margins, free space below the text) → nearest valid caret position */
+  const onSheetMouseDown = (e: React.MouseEvent) => {
+    const root = ed.ref.current;
+    if (!root || mode === "view" || !isFreeSheetClick(root, e)) return;
+    e.preventDefault();
+    setMini(null); setMenu(null);
+    if (sa.el) sa.select(null);
+    setSelBox(null);
+    root.querySelectorAll("img.sel").forEach((i) => i.classList.remove("sel"));
+    setSelImg(null);
+    placeCaretFromPoint(root, e.clientX, e.clientY);
+  };
+
   const onEditorClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
     setMini(null);
@@ -581,7 +595,7 @@ export default function App() {
   const ctx: AppCtx = {
     ed, page, setPage, pageDims, view, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
-    spell, setSpell, hf, setHF, mode, openSettings: () => undefined, setTab, sa, openMenu, commentAct,
+    spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct,
   };
   function commentAct(id: string, act: "delete" | "resolve" | "reply" | "goto") {
     if (act === "delete") deleteComment(id);
@@ -779,7 +793,7 @@ export default function App() {
           )}
           <div className="page-outer" style={{ width: pageDims.w * zoomF, height: pages * pageDims.h * zoomF }}>
             <div className="page-scale" style={{ width: pageDims.w, transform: `scale(${zoomF})` }}>
-              <div className={"page" + (page.borders ? " bordered" : "")} style={{ width: pageDims.w, minHeight: pages * pageDims.h, background: page.color }}>
+              <div className={"page" + (page.borders ? " bordered" : "")} style={{ width: pageDims.w, minHeight: pages * pageDims.h, background: page.color }} onMouseDown={onSheetMouseDown}>
                 <div ref={innerRef} className="page-inner" style={{ padding: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${m.l * CM}px` }}>
                   <div
                     ref={ed.ref}
@@ -858,13 +872,13 @@ export default function App() {
         </div>
         <div className="flex-1" />
         <div className="sb-right">
-          <button className="sb-view" title="Отдельные страницы"><Icon name="page" size={16} color="#242424" /></button>
+          <span className="sb-view" role="img" aria-label="Режим просмотра: разметка страницы" title="Режим просмотра: разметка страницы (другие режимы недоступны)"><Icon name="page" size={16} color="#242424" /></span>
           <button className="sb-btn" onClick={() => setZoom(Math.max(10, zoom - 10))} title="Уменьшить"><Icon name="minus" size={18} color="#424242" /></button>
           <input type="range" className="sb-slider" min={10} max={400} value={zoom} onChange={(e) => setZoom(+e.target.value)} style={{ ["--p" as string]: `${((zoom - 10) / 390) * 100}%` }} />
           <button className="sb-btn" onClick={() => setZoom(Math.min(400, zoom + 10))} title="Увеличить"><Icon name="plus" size={18} color="#424242" /></button>
           <button className="sb-zoom" onClick={() => setZoom(100)} title="Масштаб 100%">{zoom}%</button>
           <button className="sb-fit" onClick={fitWidth}><Icon name="fitWidth" size={16} color="#424242" />По ширине</button>
-          <button className="sb-feedback" onClick={() => ask("Отзыв", [{ key: "t", label: "Ваш отзыв", type: "textarea" }], "Отправить").then((r) => r && toast("Спасибо за отзыв!"))}>Отправить отзыв в корпорацию Майкрософт</button>
+          <button className="sb-feedback" onClick={() => ask("Отзыв", [{ key: "t", label: "Ваш отзыв (будет сохранён только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && toast(saveFeedbackLocally(r.t)))}>Отправить отзыв в корпорацию Майкрософт</button>
         </div>
       </footer>
 

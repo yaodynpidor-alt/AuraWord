@@ -1,21 +1,18 @@
 // AuraWord button/UI audit: geometry metrics + functional checks + screenshots.
 // usage: (vite preview on :4173)  node scripts/ui-audit.mjs [outDir]
-// Fixed conditions: 1919x1079 viewport, DPR 1, ru-RU, bundled stand-in font (Open Sans, font-stretch 96%) for Segoe UI.
+// Fixed conditions: 1920x1080 viewport, DPR 1, ru-RU, shared stand-in font policy of scripts/lib/capture.mjs.
 import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fontCss, FONT_NOTE } from "./lib/capture.mjs";
 
 const out = process.argv[2] || "docs/button-audit";
 fs.mkdirSync(out, { recursive: true });
 const URL = process.env.URL || "http://localhost:4173/";
-const FD = path.join(path.dirname(fileURLToPath(import.meta.url)), "fonts");
-const fontCss =
-  ["Segoe UI", "Segoe UI Variable Text"].map((n) => `@font-face{font-family:"${n}";font-weight:300 800;font-stretch:75% 100%;src:url(data:font/ttf;base64,${fs.readFileSync(path.join(FD, "OpenSans-var.ttf")).toString("base64")})} `).join("") +
-  "body,button,input,select{font-stretch:96%}";
+// font policy is shared with ref-compare (Selawik stand-in for Segoe UI, or real Segoe UI via FONT_DIR) — the Open Sans file this script used to need is not in the repository
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1919, height: 1079 }, deviceScaleFactor: 1, locale: "ru-RU" });
+const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, locale: "ru-RU" });
 await ctx.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
 const page = await ctx.newPage();
 const errors = [];
@@ -40,7 +37,7 @@ const measure = () => {
   const stats = { bigIconY: [], bigLine1Y: [], rowIconY: [], groupLabelY: [] };
   const inkCentre = (svg) => {
     // centre of the drawn glyph (union of path bboxes) in screen px: the *optical* centre, not the SVG box centre
-    const r = R(svg), k = r.width / 20;
+    const r = R(svg), k = r.width / (svg.viewBox.baseVal?.width || 20); // layered 28px icons use a 28-unit viewBox
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     svg.querySelectorAll("path").forEach((p) => { const b = p.getBBox(); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height); });
     return { x: r.left + ((x0 + x1) / 2) * k, y: r.top + ((y0 + y1) / 2) * k };
@@ -199,7 +196,7 @@ check("dropdown", "Регистр menu opens", (await page.locator('.menu-pop:ha
 await page.locator('.menu-pop .menu-item:has-text("ВСЕ ПРОПИСНЫЕ")').click();
 check("function", "Change case upper", /ПРИВЕТ МИР/.test(await page.evaluate(() => document.querySelector(".editor").textContent)));
 await page.locator(".style-more").click();
-check("dropdown", "Styles gallery opens", (await page.locator(".styles-menu .styles-row").count()) >= 5);
+check("dropdown", "Styles gallery opens", (await page.locator(".styles-menu .sg-card").count()) >= 5);
 await page.screenshot({ path: `${out}/menu-styles.png`, clip: { x: 900, y: 40, width: 700, height: 600 } });
 await page.keyboard.press("Escape");
 await page.click('.rb-row:has-text("Найти")');

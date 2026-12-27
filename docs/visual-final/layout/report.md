@@ -4,8 +4,8 @@
 - AuraWord capture: viewport 1920×1080, DPR 1, locale ru-RU, cropped (no scaling) at offset (0, 83) found by exhaustive translation search
 - Font: Selawik (open metric-compatible stand-in for Segoe UI; real Segoe UI is not installed in the test environment)
 - pixelmatch threshold: 0.1 (fixed, includeAA = true)
-- **Different pixels: 14914 of 204584 (7.29 %)**
-- Mean absolute error per channel: 7.52 / 255
+- **Different pixels: 13920 of 204584 (6.80 %)**
+- Mean absolute error per channel: 6.86 / 255
 
 ## Geometry: group separators (detected in both images by pixel scan, not hand-typed)
 
@@ -14,8 +14,8 @@ Reference has 4 separators, AuraWord has 3.
 | # | Reference x | AuraWord x | Δ |
 |---|---|---|---|
 | 1 | 6 | 6 | 0 |
-| 2 | 351 | 377 | 26 |
-| 3 | 664 | 690 | 26 |
+| 2 | 351 | 350 | -1 |
+| 3 | 664 | 660 | -4 |
 | 4 | 815 | — | n/a |
 
 ## Known residual differences

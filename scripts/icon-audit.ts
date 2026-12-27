@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { svgPathBbox as bbox } from "svg-path-bbox";
 import svgpath from "svgpath";
 import { ICON_PATHS } from "../src/icons";
+import { ICONS20, ICONS28 } from "../src/iconset";
 
 const fix = process.argv.includes("--fix");
 // icons that carry a colour bar underneath (drawn by the button): glyph sits ~1.7 units above geometric centre
@@ -39,3 +40,20 @@ for (const [name, d] of Object.entries(ICON_PATHS)) {
 console.log(rows.join("\n"));
 console.log(`\n${Object.keys(ICON_PATHS).length} icons, ${bad} with issues`);
 if (fix) fs.writeFileSync("src/icons.tsx", src);
+
+// ---- layered icon sets (ICONS20 = 20x20 viewBox, ICONS28 = 28x28 viewBox): bbox must be inside the live area and visually centred ----
+let layeredBad = 0, layeredTotal = 0;
+for (const [label, set, vb] of [["ICONS20", ICONS20, 20], ["ICONS28", ICONS28, 28]] as const) {
+  const margin = vb === 20 ? 1.5 : 2;
+  for (const [name, layers] of Object.entries(set)) {
+    layeredTotal++;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const l of layers) for (const sub of l.d.split(/(?=M)/).filter(Boolean)) { const [a, b, c, e] = bbox(sub); x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, e); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0, issues: string[] = [];
+    if (x0 < margin - 0.6 || y0 < margin - 0.6 || x1 > vb - margin + 0.6 || y1 > vb - margin + 0.6) issues.push(`outside live area (${x0.toFixed(1)},${y0.toFixed(1)})-(${x1.toFixed(1)},${y1.toFixed(1)})`);
+    if (Math.abs(cx - vb / 2) > 1.2 || Math.abs(cy - vb / 2) > 1.2) issues.push(`off-centre (${(vb / 2 - cx).toFixed(1)},${(vb / 2 - cy).toFixed(1)})`);
+    if (Math.max(w, h) < vb * 0.5) issues.push(`small ${w.toFixed(1)}x${h.toFixed(1)}`);
+    if (issues.length) { layeredBad++; console.log(`${label}.${name}: ${issues.join("; ")}`); }
+  }
+}
+console.log(`layered sets: ${layeredTotal} icons, ${layeredBad} with issues`);

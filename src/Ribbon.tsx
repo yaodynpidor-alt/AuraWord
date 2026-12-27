@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
+import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, saveFeedbackLocally, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
 import { FONTS, SIZES, STYLES, STYLE_GROUPS, stylePreview } from "./useEditor";
 import { esc } from "./useEditor";
 import { SADesign, SAFormat } from "./smartart/ui";
@@ -797,6 +797,7 @@ function Review({ c }: { c: AppCtx }) {
   const hasCm = c.comments.length > 0;
   void ed.version;
   const nChanges = ed.ref.current?.querySelectorAll("ins.tc, del.tc").length ?? 0;
+  const nUnread = ed.ref.current?.querySelectorAll("ins.tc:not([data-read]), del.tc:not([data-read])").length ?? 0;
   return (
     <>
       <Group label="Проверка правописания">
@@ -893,7 +894,7 @@ function Review({ c }: { c: AppCtx }) {
         <Big icon="next" label="Далее" onClick={() => ed.goChange(1)} />
       </Group>
       <Group label="Изменения">
-        <Big icon="markRead" label={"Пометить все как\nпрочтенные"} disabled={!nChanges} onClick={() => c.toast("Изменения помечены как прочтённые")} />
+        <Big icon="markRead" label={"Пометить все как\nпрочтенные"} disabled={!nUnread} onClick={() => { const els = ed.ref.current?.querySelectorAll("ins.tc:not([data-read]), del.tc:not([data-read])") ?? []; els.forEach((e) => e.setAttribute("data-read", "1")); ed.bump(); c.toast(`Помечено как прочтённые: ${els.length}`); }} />
       </Group>
     </>
   );
@@ -942,7 +943,7 @@ function Help({ c }: { c: AppCtx }) {
         </tbody></table>
       ))} />
       <Big icon="support" label={"Обратиться в службу\nподдержки"} onClick={() => c.toast("Служба поддержки недоступна в офлайн-версии")} />
-      <Big icon="feedback" label={"Отзывы и\nпредложения"} onClick={() => c.ask("Отзыв", [{ key: "t", label: "Ваш отзыв", type: "textarea" }], "Отправить").then((r) => r && c.toast("Спасибо за отзыв! (сохранён локально)"))} />
+      <Big icon="feedback" label={"Отзывы и\nпредложения"} onClick={() => c.ask("Отзыв", [{ key: "t", label: "Ваш отзыв (будет сохранён только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && c.toast(saveFeedbackLocally(r.t)))} />
       <Big icon="access" label={"Специальные\nвозможности"} onClick={() => c.info("Специальные возможности", <p>Полная навигация с клавиатуры, горячие клавиши Word, иммерсивное средство чтения с озвучиванием, масштабирование и проверка читаемости (Рецензирование → Проверка читаемости).</p>)} />
       <Big icon="whatsNew" label={"Новые\nвозможности"} onClick={() => c.info("Новые возможности", <ul className="list-disc pl-5"><li>Диктовка на русском, немецком и английском</li><li>Открытие и сохранение .docx</li><li>Отслеживание изменений и примечания</li><li>Таблицы, сноски, оглавление, колонтитулы</li></ul>)} />
     </Group>

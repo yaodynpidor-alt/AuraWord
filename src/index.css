@@ -75,7 +75,7 @@ input, select, textarea { font: inherit; }
    ===================================================================== */
 :root { --hover: #f0f0f0; --press: #e3e3e3; --sel: #ebebeb; --sel-hover: #e1e1e1; --sel-bd: #c8c8c8; --focus: #0f6cbd; }
 
-.rb-group { display: flex; flex-direction: column; flex: none; padding: 0 7px; border-right: 1px solid var(--line); margin: 3px 0 4px; height: 92px; box-sizing: border-box; }
+.rb-group { display: flex; flex-direction: column; flex: none; padding: 0 5.5px; border-right: 1px solid var(--line); margin: 3px 0 4px; height: 92px; box-sizing: border-box; }
 .rb-group:last-child { border-right: 0; }
 .rb-group-body { flex: 1; min-height: 0; display: flex; align-items: flex-start; position: relative; }
 .rb-group-label { flex: none; height: 18px; display: flex; align-items: center; justify-content: center; position: relative; font-size: 10px; line-height: 12px; color: var(--ink2); white-space: nowrap; padding: 0 4px; pointer-events: none; }
@@ -89,7 +89,7 @@ input, select, textarea { font: inherit; }
 .rb-big:disabled, .rb-bigsplit-main:disabled, .rb-bigsplit-chev:disabled, .rb-sq:disabled, .rb-row:disabled, .rb-chev:disabled { opacity: .4; }
 
 /* ribbon-large */
-.rb-big { display: flex; flex-direction: column; align-items: center; flex: none; margin-top: 3px; height: 70px; min-width: 32px; padding: 0 3px; box-sizing: border-box; border-radius: 4px; border: 1px solid transparent; font-size: 11px; line-height: 16px; color: var(--ink); }
+.rb-big { display: flex; flex-direction: column; align-items: center; flex: none; margin-top: 3px; height: 70px; min-width: 32px; padding: 0 1px; box-sizing: border-box; border-radius: 4px; border: 1px solid transparent; font-size: 11px; line-height: 16px; color: var(--ink); }
 .rb-big-ic { width: 28px; height: 28px; margin: 2px 0 5px; display: grid; place-items: center; flex: none; }
 .rb-big-lbl { display: flex; flex-direction: column; align-items: center; text-align: center; white-space: nowrap; }
 .rb-big-line { display: block; height: 16px; line-height: 16px; }
@@ -104,7 +104,7 @@ input, select, textarea { font: inherit; }
 /* ribbon-large-split (Вставить, Диктовать): action zone + chevron zone share one frame */
 .rb-bigsplit { display: flex; flex-direction: column; flex: none; margin-top: 3px; height: 70px; min-width: 32px; box-sizing: border-box; border-radius: 4px; border: 1px solid transparent; }
 .rb-bigsplit > span { display: flex; width: 100%; }
-.rb-bigsplit-main { display: flex; flex-direction: column; align-items: center; height: 51px; padding: 0 3px; border: 0; border-radius: 3px 3px 0 0; font-size: 11px; line-height: 16px; color: var(--ink); }
+.rb-bigsplit-main { display: flex; flex-direction: column; align-items: center; height: 51px; padding: 0 1px; border: 0; border-radius: 3px 3px 0 0; font-size: 11px; line-height: 16px; color: var(--ink); }
 .rb-bigsplit-chev { width: 100%; height: 17px; display: grid; place-items: center; border-radius: 0 0 3px 3px; color: #424242; }
 .rb-bigsplit:hover { background: var(--hover); }
 .rb-bigsplit-main:hover:not(:disabled), .rb-bigsplit-chev:hover:not(:disabled) { background: var(--press); }
@@ -346,6 +346,7 @@ input, select, textarea { font: inherit; }
 .editor .cite { color: #333; }
 .editor .bm { background: #dfe9f5; }
 .editor .cm { background: #fff2b3; border-bottom: 2px solid #f4c430; }
+.editor ins.tc[data-read], .editor del.tc[data-read] { color: #8a5a5a; }
 .editor ins.tc { color: #c00000; text-decoration: underline; background: none; }
 .editor del.tc { color: #c00000; text-decoration: line-through; }
 .editor.mk-none del.tc, .editor.mk-simple del.tc { display: none; }
@@ -367,7 +368,7 @@ input, select, textarea { font: inherit; }
 .sb-btn { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px; }
 .sb-btn:hover { background: #e6e6e6; }
 .sb-btn:active { background: #dcdcdc; }
-.sb-view:hover { background: #dedede; }
+.sb-view { cursor: default; }
 .sb-slider { -webkit-appearance: none; appearance: none; width: 112px; height: 14px; margin: 0 6px; background: transparent; outline: 0; }
 .sb-slider::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(to right, #0f6cbd var(--p), #8a8a8a var(--p)); border-radius: 1px; }
 .sb-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: #0f6cbd; border: 2px solid #fff; box-shadow: 0 0 0 1px #0f6cbd; box-sizing: content-box; width: 6px; height: 6px; }

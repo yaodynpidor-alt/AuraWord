@@ -419,3 +419,15 @@ export function Spin({ label, icon, value, unit, onChange, step, min = 0, max = 
     </label>
   );
 }
+
+/** No network back-end exists, so feedback is stored on this device only — and the message says exactly that. */
+export function saveFeedbackLocally(text: string): string {
+  try {
+    const list = JSON.parse(localStorage.getItem("aura.feedback") || "[]");
+    list.push({ t: Date.now(), text });
+    localStorage.setItem("aura.feedback", JSON.stringify(list));
+    return "Отзыв сохранён только на этом устройстве — отправка в Майкрософт недоступна в офлайн-версии";
+  } catch {
+    return "Не удалось сохранить отзыв";
+  }
+}

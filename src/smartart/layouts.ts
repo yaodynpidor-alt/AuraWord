@@ -29,7 +29,8 @@ function gridPos(n: number, W: number, H: number, aspect: number, gapF = 0.1) {
   let best = { w: 0, c: 1, r: n };
   for (let c = 1; c <= n; c++) {
     const r = Math.ceil(n / c);
-    const w = Math.min(W / (c + (c - 1) * gapF), H / aspect / (r + (r - 1) * gapF));
+    // total height = r*h + (r-1)*gap with h = w*aspect and gap = w*gapF  →  w <= H / (r*aspect + (r-1)*gapF)
+    const w = Math.min(W / (c + (c - 1) * gapF), H / (r * aspect + (r - 1) * gapF));
     if (w > best.w) best = { w, c, r };
   }
   const w = best.w, h = w * aspect, g = w * gapF;
@@ -381,7 +382,7 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
   let nw: number, nh: number;
   if (horizontal) { nh = Math.min(T / (lanes * 1.35), 54); nw = Math.min(L / (levels * (1 + gapF)) * 1.05, 150); }
   else { nw = Math.min(T / (lanes * 1.2), 140); nh = Math.min(L / (levels * (1 + gapF + 0.2)), kind === "nameTitle" ? 64 : kind === "picCircle" ? 70 : 56); }
-  if (kind === "picCircle") nw = Math.max(nw, nh * 1.6);
+  if (kind === "picCircle") { nw = Math.max(nw, nh * 1.6); const cap = (T / lanes) * 0.96; if (nw > cap) { nw = cap; nh = Math.min(nh, nw / 1.6); } } // never wider than its lane → stays inside the canvas
   const lvlStep = horizontal ? (L - nw) / Math.max(1, levels - 1) : (L - nh) / Math.max(1, levels - 1);
   const stepL = levels === 1 ? 0 : Math.min(lvlStep, (horizontal ? nw : nh) * (1 + gapF + 0.3));
   const offL = ((horizontal ? L - nw : L - nh) - stepL * (levels - 1)) / 2;
@@ -420,7 +421,7 @@ const hierLevels: LayoutDef["build"] = ({ nodes, W, H }) => {
   // Horizontal multi-level: header chevrons per level + columns of boxes
   const { roots, leaves, levels } = buildTree(nodes, 3), out: Shp[] = [];
   const colW = W / levels, hh = 34, bh = Math.min((H - hh - 8) / leaves - 6, 44);
-  for (let d = 0; d < levels; d++) out.push({ kind: "chevron", x: d * colW, y: 0, w: colW + 8, h: hh, role: "accent", ci: d, noText: true, arrow: true });
+  for (let d = 0; d < levels; d++) out.push({ kind: "chevron", x: d * colW, y: 0, w: d === levels - 1 ? colW : colW + 8, h: hh, role: "accent", ci: d, noText: true, arrow: true });
   const walk = (t: TNode) => { out.push(N(t.nd, "round", t.depth * colW + 6, hh + 8 + (t.pos + 0.5) * ((H - hh - 8) / leaves) - bh / 2, colW - 14, bh, t.depth, { role: t.depth ? "child" : "node", bullets: undefined })); t.kids.forEach(walk); };
   roots.forEach(walk);
   return out;
