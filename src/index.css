@@ -94,6 +94,8 @@ input, select, textarea { font: inherit; }
 .rb-big-lbl { display: flex; flex-direction: column; align-items: center; text-align: center; white-space: nowrap; }
 .rb-big-line { display: block; height: 16px; line-height: 16px; }
 .rb-big-line svg.inline-chev { display: inline-block; vertical-align: middle; margin: -2px -3px 0 0; }
+/* the chevron glyph is trimmed by 3px on the right; shift the whole last line back so text+chevron is centred in the button (measured offset was +1.5px) */
+.rb-big-line:has(> svg.inline-chev) { transform: translateX(-1.5px); }
 .rb-big-chevline { display: flex; align-items: center; justify-content: center; }
 .rb-big:hover:not(:disabled) { background: var(--hover); }
 .rb-big:active:not(:disabled) { background: var(--press); }
@@ -571,3 +573,7 @@ kbd { background: #f3f3f3; border: 1px solid #ccc; border-radius: 3px; padding: 
 .ctx-menu.ref .ctx-sep { height: 11px; margin: 0; background: linear-gradient(#e0e0e0, #e0e0e0) 0 5px / 100% 1px no-repeat; }
 .ctx-menu.ref .ctx-item .cdiv { width: 1px; height: 16px; background: #e0e0e0; margin: 0 8px 0 4px; flex: none; }
 .ctx-menu.ref .ctx-item .cc { margin-right: 2px; }
+
+/* SmartArt «Размер»: the 44px label column clipped «Высота:» / «Ширина:» (label overlapped the input) */
+.rb-col.wide .rb-spin-label { width: 56px; }
+.rb-col.wide .rb-spin-row[style] { height: 22px; }

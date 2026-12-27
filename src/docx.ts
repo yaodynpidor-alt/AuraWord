@@ -2,14 +2,48 @@
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { asBlob } from "html-docx-js-typescript";
-import { CT, REL, colorsXml, dataXml, drawingXml, inlineDrawing, layoutXml, parseDiagram, styleXml, EMU_PX } from "./smartart/ooxml";
+import { CT, REL, colorsXml, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, styleXml, EMU_PX } from "./smartart/ooxml";
+import { writeDocxNative, type PkgApi } from "./docxWrite";
+import { readDocxNative } from "./docxRead";
 import { readSA, saHTML } from "./smartart/dom";
 import { sigOf, type SAModel } from "./smartart/model";
 
-export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number } }
+export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; title?: string }
 const toBuf = async (b: unknown): Promise<ArrayBuffer | Uint8Array> => (b instanceof Blob ? b.arrayBuffer() : (b as Uint8Array));
 
-export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number }> {
+/** SmartArt as real DrawingML diagram parts (data / layout / quickStyle / colors / drawing) inside the native package */
+export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | null {
+  const m = readSA(el);
+  if (!m) return null;
+  const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
+  pkg.addFile(`word/diagrams/data${n}.xml`, keep ? m.imp!.data! : dataXml(m, `rIdSA${n}d`));
+  pkg.addFile(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
+  pkg.addFile(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
+  pkg.addFile(`word/diagrams/colors${n}.xml`, keep ? m.imp!.colors! : colorsXml(m));
+  pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m));
+  pkg.addContentType(`/word/diagrams/data${n}.xml`, CT.data); pkg.addContentType(`/word/diagrams/layout${n}.xml`, CT.layout);
+  pkg.addContentType(`/word/diagrams/quickStyle${n}.xml`, CT.style); pkg.addContentType(`/word/diagrams/colors${n}.xml`, CT.colors); pkg.addContentType(`/word/diagrams/drawing${n}.xml`, CT.drawing);
+  const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };
+  // the cached drawing is referenced from the data part's dataModelExt relId; it must be a relationship of document.xml
+  const dRel = pkg.addRel(REL.drawing, `diagrams/drawing${n}.xml`);
+  pkg.addFile(`word/diagrams/data${n}.xml`, keep ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
+  return inlineDrawingRun(m, ids, pkg.nextDocPrId());
+}
+
+/** Native WordprocessingML export (no altChunk). Falls back to the legacy HTML-chunk export only if the native writer throws. */
+export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number; native: boolean; stats?: Record<string, number> }> {
+  try {
+    let n = 0;
+    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, title: o.title }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n) });
+    const blob = new Blob([r.data as BlobPart], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+    return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats };
+  } catch (e) {
+    console.warn("native DOCX export failed, using legacy HTML export", e);
+    return { ...(await buildDocxLegacy(root, o)), native: false };
+  }
+}
+
+export async function buildDocxLegacy(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number }> {
   const sas: SAModel[] = [];
   root.querySelectorAll<HTMLElement>(".smartart").forEach((el) => {
     const m = readSA(el);
@@ -88,30 +122,39 @@ const mhtHtml = (mht: string) => {
   return doc.body.innerHTML;
 };
 const relTargets = (xml: string) => { const out: Record<string, string> = {}; xml.replace(/<Relationship\b[^>]*>/g, (tag) => { const id = /Id="([^"]+)"/.exec(tag)?.[1], t = /Target="([^"]+)"/.exec(tag)?.[1]; if (id && t) out[id] = t; return ""; }); return out; };
+/** parse one w:drawing fragment that holds a dgm:relIds reference into an editable SmartArt model */
+export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>): Promise<SAModel | null> {
+  const ids = /<dgm:relIds\b[^>]*>/.exec(frag)?.[0];
+  if (!ids) return null;
+  const g = (k: string) => new RegExp(`r:${k}="([^"]+)"`).exec(ids)?.[1] ?? "";
+  const data = await read(g("dm"));
+  if (!data) return null;
+  const ext = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(frag);
+  const size = ext ? { w: Math.round(+ext[1] / EMU_PX), h: Math.round(+ext[2] / EMU_PX) } : { w: 576, h: 360 };
+  const alt = /<wp:docPr[^>]*descr="([^"]*)"/.exec(frag)?.[1] ?? "";
+  const dRel = /relId="([^"]+)"/.exec(data)?.[1];
+  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing: dRel ? await read(dRel) : undefined }, size, alt);
+  if (/<wp:anchor\b/.test(frag)) m.wrap = "left";
+  if (m.imp) m.imp.sig = sigOf(m);
+  return m;
+}
 const norm = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
 
-export async function readDocx(buf: ArrayBuffer): Promise<{ html: string; warnings: number; smartarts: number }> {
+export async function readDocx(buf: ArrayBuffer): Promise<{ html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; native?: boolean; unsupported?: number }> {
+  const head = await JSZip.loadAsync(buf.slice(0));
+  const dx = await head.file("word/document.xml")?.async("string");
+  if (dx && !/<w:altChunk\b/.test(dx)) {
+    try {
+      const r = await readDocxNative(buf, { smartArt: async (frag, read) => { const m = await loadSAFrag(frag, read); return m ? saHTML(m) : null; } });
+      return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, native: true, unsupported: r.stats.unsupported };
+    } catch (e) { console.warn("native DOCX import failed, falling back to Mammoth", e); }
+  }
   const zip = await JSZip.loadAsync(buf);
   let docXml = await zip.file("word/document.xml")!.async("string");
   const rels = relTargets(await zip.file("word/_rels/document.xml.rels")!.async("string"));
   const read = async (id: string) => { const t = rels[id]; const f = t && zip.file(norm(t)); return f ? await f.async("string") : undefined; };
   let sa = 0;
-  const loadSA = async (frag: string): Promise<SAModel | null> => {
-    const ids = /<dgm:relIds\b[^>]*>/.exec(frag)?.[0];
-    if (!ids) return null;
-    const g = (k: string) => new RegExp(`r:${k}="([^"]+)"`).exec(ids)?.[1] ?? "";
-    const data = await read(g("dm"));
-    if (!data) return null;
-    const ext = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(frag);
-    const size = ext ? { w: Math.round(+ext[1] / EMU_PX), h: Math.round(+ext[2] / EMU_PX) } : { w: 576, h: 360 };
-    const alt = /<wp:docPr[^>]*descr="([^"]*)"/.exec(frag)?.[1] ?? "";
-    const dRel = /relId="([^"]+)"/.exec(data)?.[1];
-    const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing: dRel ? await read(dRel) : undefined }, size, alt);
-    if (/<wp:anchor\b/.test(frag)) m.wrap = "left";
-    if (m.imp) m.imp.sig = sigOf(m);
-    sa++;
-    return m;
-  };
+  const loadSA = async (frag: string): Promise<SAModel | null> => { const m = await loadSAFrag(frag, read); if (m) sa++; return m; };
   // our own packages: sequential altChunks + diagram drawings
   if (/<w:altChunk\b/.test(docXml)) {
     const out: string[] = [];

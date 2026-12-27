@@ -1,38 +1,53 @@
 import { useCallback, useRef, useState } from "react";
-import { clone, findNode, nid, ops, eachNode, defaultModel, type FxSpec, type SAModel, type SANode, type TextSpec } from "./model";
+import { clone, findNode, nid, ops, eachNode, defaultModel, resetNodeFormat, flatten, type FxSpec, type GradSpec, type SAModel, type SANode, type TextSpec } from "./model";
 import { layoutById, sampleNodes } from "./layouts";
 import { readSA, saHTML, writeSA, undoSA, canUndoSA } from "./dom";
 import { renderModel } from "./render";
 import type { Ed } from "../useEditor";
 
-export type NodePatch = Partial<Pick<SANode, "fill" | "line" | "lineW" | "dash" | "shape" | "img">> & { fx?: FxSpec | null; tx?: TextSpec };
+export type NodePatch = Partial<Pick<SANode, "fill" | "line" | "lineW" | "shape" | "img">> & { dash?: string | null; alpha?: number | null; grad?: GradSpec | null; fx?: FxSpec | null; tx?: TextSpec };
 
 /** Controller for the selected SmartArt object. All commands mutate the model stored in the object (`data-sa`) and re-render it. */
 export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [selNode, setSelNodeS] = useState<string | null>(null);
   const [, setTick] = useState(0);
+  const [multi, setMulti] = useState<string[]>([]); // additional shapes selected with Ctrl/Shift (Word: collective formatting)
   const [textPane, setTextPane] = useState(false);
   const [gallery, setGallery] = useState<null | "insert" | "change">(null);
   const lastText = useRef(0);
+  const elRef = useRef<HTMLElement | null>(null), selRef = useRef<string | null>(null), multiRef = useRef<string[]>([]);
   const model = el && el.isConnected ? readSA(el) : null;
   const redraw = () => setTick((t) => t + 1);
 
-  const paintSel = (e: HTMLElement | null, id: string | null) => {
+  const paintSel = (e: HTMLElement | null, id: string | null, extra: string[] = []) => {
     document.querySelectorAll(".smartart.sel").forEach((n) => n !== e && n.classList.remove("sel"));
     document.querySelectorAll(".sa-shp.sel").forEach((n) => n.classList.remove("sel"));
     e?.classList.add("sel");
-    if (e && id) e.querySelectorAll(`.sa-shp[data-nid="${id}"]`).forEach((n) => n.classList.add("sel"));
+    if (e) [id, ...extra].forEach((i) => i && e.querySelectorAll(`.sa-shp[data-nid="${i}"]`).forEach((n) => n.classList.add("sel")));
   };
-  const select = useCallback((e: HTMLElement | null, id: string | null = null) => { setEl(e); setSelNodeS(id); paintSel(e, id); if (!e) setTextPane(false); }, []);
-  const selectNode = (id: string | null) => { setSelNodeS(id); paintSel(el, id); };
+  /** additive = Ctrl/Shift+click: toggles the shape in a multi-selection inside the same diagram */
+  const select = useCallback((e: HTMLElement | null, id: string | null = null, additive = false) => {
+    if (additive && e && id && e === elRef.current && selRef.current) {
+      const cur = [selRef.current, ...multiRef.current];
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      const [p, ...rest] = next;
+      selRef.current = p ?? null; multiRef.current = rest;
+      setSelNodeS(p ?? null); setMulti(rest); paintSel(e, p ?? null, rest);
+      return;
+    }
+    elRef.current = e; selRef.current = id; multiRef.current = [];
+    setEl(e); setSelNodeS(id); setMulti([]); paintSel(e, id); if (!e) setTextPane(false);
+  }, []);
+  const selectNode = (id: string | null) => { selRef.current = id; multiRef.current = []; setSelNodeS(id); setMulti([]); paintSel(el, id); };
 
   const commit = (m: SAModel, nextSel: string | null | undefined = undefined, record = true) => {
     if (!el) return;
     writeSA(el, m, record);
     const s = nextSel === undefined ? selNode : nextSel;
     if (nextSel !== undefined) setSelNodeS(nextSel);
-    paintSel(el, s ?? null);
+    paintSel(el, s ?? null, nextSel === undefined ? multi : []);
+    if (nextSel !== undefined) { selRef.current = nextSel; multiRef.current = []; setMulti([]); }
     ed.bump(); ed.computeStats(); redraw();
   };
   const mutate = (fn: (m: SAModel) => void | SAModel, nextSel?: string | null, record = true) => {
@@ -77,14 +92,22 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   const outlineEdit = (rows: { node: SANode; level: number }[], sel: string | null) => mutate((m) => { m.nodes = ops.fromOutline(rows); }, sel);
 
   /* ---- appearance ---- */
-  const targetIds = (): string[] => { if (!model) return []; if (selNode) return [selNode]; const a: string[] = []; eachNode(model.nodes, (n) => a.push(n.id)); return a; };
+  /** Word: a selected shape (or several) is formatted alone; with the whole graphic selected every shape is formatted */
+  const targetIds = (): string[] => { if (!model) return []; if (selNode) return [selNode, ...multi]; const a: string[] = []; eachNode(model.nodes, (n) => a.push(n.id)); return a; };
+  /** effective text format of the primary target, used for toggle-button state */
+  const fmt = (): NonNullable<SANode["tx"]> => { const id = targetIds()[0]; const n = model && id ? findNode(model.nodes, id) : null; return n?.tx ?? {}; };
   const patchNodes = (p: NodePatch) => mutate((m) => {
     targetIds().forEach((id) => {
       const n = findNode(m.nodes, id); if (!n) return;
-      const { fx, tx, ...rest } = p;
+      const { fx, tx, alpha, grad, dash, ...rest } = p;
       Object.assign(n, rest);
+      if (alpha !== undefined) { if (alpha === null) delete n.alpha; else n.alpha = alpha; }
+      if (grad !== undefined) { if (grad === null) delete n.grad; else { n.grad = grad; } }
+      if (dash !== undefined) { if (dash === null) delete n.dash; else n.dash = dash; }
+      // a solid colour choice replaces a gradient, as in Word's single "Fill" property
+      if (rest.fill !== undefined && grad === undefined) delete n.grad;
       if (fx === null) delete n.fx; else if (fx) n.fx = { ...n.fx, ...fx };
-      if (tx) n.tx = { ...n.tx, ...tx };
+      if (tx) { n.tx = { ...n.tx, ...tx }; (Object.keys(n.tx) as (keyof TextSpec)[]).forEach((k) => n.tx![k] === undefined && delete n.tx![k]); if (!Object.keys(n.tx).length) delete n.tx; }
     });
   });
   const clearEffects = () => mutate((m) => targetIds().forEach((id) => { const n = findNode(m.nodes, id); if (n) delete n.fx; }));
@@ -97,8 +120,10 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
     mutate((m) => { m.layout = id; delete m.warn; });
   };
   const toggleRtl = () => mutate((m) => { m.rtl = !m.rtl; });
-  const reset = () => mutate((m) => { m.colors = "accent1_2"; m.style = "simple"; m.rtl = false; eachNode(m.nodes, (n) => { delete n.fill; delete n.line; delete n.lineW; delete n.dash; delete n.fx; delete n.tx; delete n.shape; }); });
-  const resetShape = () => mutate((m) => { targetIds().forEach((id) => { const n = findNode(m.nodes, id); if (n) { delete n.fill; delete n.line; delete n.lineW; delete n.dash; delete n.fx; delete n.tx; delete n.shape; } }); });
+  /** Word "Reset Graphic": discards every formatting change (colours, style, per-shape fill/line/effects/text) but keeps text, hierarchy, order, layout, size and the right-to-left direction. */
+  const reset = () => mutate((m) => { m.colors = "accent1_2"; m.style = "simple"; eachNode(m.nodes, resetNodeFormat); });
+  /** Word "Reset Shape": only the selected shape(s). Disabled without a selected shape. */
+  const resetShape = () => { if (!selNode) { toast("Выберите фигуру, чтобы сбросить её форматирование"); return; } mutate((m) => { targetIds().forEach((id) => { const n = findNode(m.nodes, id); if (n) resetNodeFormat(n); }); }); };
   const setSize = (w: number, h: number) => mutate((m) => { m.w = Math.max(80, Math.min(1400, Math.round(w))); m.h = Math.max(60, Math.min(1400, Math.round(h))); });
   const setWrap = (w: string) => mutate((m) => { m.wrap = w; });
   const rotate = (deg: number) => mutate((m) => { m.rot = (((m.rot ?? 0) + deg) % 360 + 360) % 360; });
@@ -126,8 +151,27 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   const deleteObject = () => { if (el) { el.remove(); select(null); ed.bump(); ed.computeStats(); } };
   const undo = (redo = false) => { if (el && undoSA(el, redo)) { paintSel(el, selNode); ed.bump(); redraw(); return true; } return false; };
   const canUndo = (redo = false) => canUndoSA(el, redo);
+  /** command availability exactly follows the selected layout and shape (Word greys out inapplicable commands) */
+  const can = (() => {
+    if (!model || !L) return { add: false, addBefore: false, addAbove: false, addBelow: false, bullet: false, remove: false, promote: false, demote: false, up: false, down: false };
+    const sel = selNode;
+    const sameRef = (r: { nodes: SANode[] }) => r.nodes !== model.nodes;
+    const rows = flatten(model.nodes);
+    const row = sel ? rows.find((r) => r.node.id === sel) : undefined;
+    const topLevelFull = model.nodes.length >= L.max;
+    return {
+      add: !(topLevelFull && (!row || row.level === 1)), addBefore: !(topLevelFull && (!row || row.level === 1)),
+      addAbove: !!row && !(row.level === 2 && topLevelFull), addBelow: !!row,
+      bullet: !!row || model.nodes.length > 0,
+      remove: !!row && !(row.level === 1 && model.nodes.length <= L.min),
+      promote: !!row && sameRef(ops.promote(model.nodes, sel)),
+      demote: !!row && sameRef(ops.demote(model.nodes, sel)),
+      up: !!row && sameRef(ops.move(model.nodes, sel, -1)),
+      down: !!row && sameRef(ops.move(model.nodes, sel, 1)),
+    };
+  })();
   const hiddenIds = (): Set<string> => new Set(model && L ? model.nodes.slice(L.max).flatMap((n) => { const a: string[] = []; const w = (x: SANode) => { a.push(x.id); x.children.forEach(w); }; w(n); return a; }) : []);
 
-  return { el, model, layout: L, selNode, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, remove, promote, demote, move, setText, outlineEdit, patchNodes, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, redraw, nid };
+  return { el, model, layout: L, selNode, multi, can, fmt, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, remove, promote, demote, move, setText, outlineEdit, patchNodes, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, redraw, nid };
 }
 export type SA = ReturnType<typeof useSmartArt>;

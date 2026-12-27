@@ -342,7 +342,7 @@ export default function App() {
     setMini(null);
     const saEl = t.closest<HTMLElement>(".smartart");
     if (saEl) {
-      sa.select(saEl, (t.closest("[data-nid]") as HTMLElement | null)?.getAttribute("data-nid") ?? null);
+      sa.select(saEl, (t.closest("[data-nid]") as HTMLElement | null)?.getAttribute("data-nid") ?? null, e.ctrlKey || e.shiftKey || e.metaKey);
       if (tab !== "Конструктор SmartArt" && tab !== "Формат") setTabRaw("Конструктор SmartArt");
     } else if (sa.el) sa.select(null);
     setSelBox(t.closest<HTMLElement>(".textbox"));
@@ -485,9 +485,13 @@ export default function App() {
       const clone = ed.ref.current!.cloneNode(true) as HTMLElement;
       clone.querySelectorAll("[contenteditable]:not(.smartart)").forEach((n) => n.removeAttribute("contenteditable"));
       clone.querySelectorAll("img.sel").forEach((n) => n.classList.remove("sel"));
-      const { blob, smartarts } = await buildDocx(clone, { wrapDoc, orientation: page.landscape ? "landscape" : "portrait", margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) } });
+      const plain = (h: string) => { const d = document.createElement("div"); d.innerHTML = h; return (d.textContent ?? "").trim(); };
+      const [pw, ph] = PAGE_CM[page.size];
+      const { blob, smartarts, native, stats } = await buildDocx(clone, { wrapDoc, title, header: plain(hf.header), footer: plain(hf.footer), pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait", margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) } });
       download(blob, title.replace(/\.docx$/i, "") + ".docx");
-      if (smartarts) toast(`Сохранено SmartArt как редактируемые диаграммы DrawingML: ${smartarts}`);
+      if (!native) toast("Нативный экспорт WordprocessingML не удался — использован резервный HTML-экспорт (форматирование ограничено)");
+      else if (stats?.unsupported) toast(`Сохранено в DOCX; элементов без точного аналога в Word: ${stats.unsupported} (текстовые поля, формулы и т. п. упрощены)`);
+      else if (smartarts) toast(`Сохранено SmartArt как редактируемые диаграммы DrawingML: ${smartarts}`);
       setFileDirty(false);
       snapshot();
       toast("Документ сохранён: " + title + ".docx");
@@ -510,7 +514,10 @@ export default function App() {
         if (/\.docx$/i.test(f.name)) {
           const r = await readDocx(await f.arrayBuffer());
           html = r.html;
-          if (r.warnings) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
+          if (r.page) setPage({ landscape: r.page.landscape, ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}) });
+          if (r.header || r.footer) setHFState({ header: r.header ? esc(r.header) : "", footer: r.footer ? esc(r.footer) : "" });
+          if (r.native && r.unsupported) toast(`Открыто; объектов без поддержки (формулы, надписи, сноски и т. п.): ${r.unsupported}`);
+          else if (r.warnings) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
           else if (r.smartarts) toast(`Открыт файл; SmartArt импортирован как редактируемые объекты: ${r.smartarts}`);
         } else if (/\.html?$/i.test(f.name)) {
           const d = new DOMParser().parseFromString(await f.text(), "text/html");

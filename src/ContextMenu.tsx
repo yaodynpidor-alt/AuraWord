@@ -8,6 +8,7 @@ import { readSA } from "./smartart/dom";
 import { findNode } from "./smartart/model";
 import { LAYOUTS } from "./smartart/layouts";
 import { SHAPE_KINDS, pickImage } from "./smartart/ui";
+import { DASHES } from "./smartart/render";
 import { esc } from "./useEditor";
 import { htmlToMarkdown, markdownToHtml } from "./markdown";
 
@@ -501,7 +502,7 @@ function smartartMenu(c: AppCtx, el: HTMLElement, nid: string | null): MenuEntry
   const m = readSA(el)!;
   const n = nid ? findNode(m.nodes, nid) : null;
   const L = sa.layout;
-  const fills = [sw(COLORS, (col) => sa.patchNodes({ fill: col })), { label: "Нет заливки", onClick: () => sa.patchNodes({ fill: null }) }];
+  const fills = [sw(COLORS, (col) => sa.patchNodes({ fill: col, grad: null })), { label: "Нет заливки", onClick: () => sa.patchNodes({ fill: null }) }, sep, { label: "Прозрачность", sub: [0, 25, 50, 75].map((p) => ({ label: `${p} %`, checked: Math.round((1 - (n?.alpha ?? 1)) * 100) === p, onClick: () => sa.patchNodes({ alpha: p ? 1 - p / 100 : null }) })) }, { label: "Градиентная заливка", sub: [["Светлый — вниз", "#ffffff", "#156082", 90], ["Тёмный — вниз", "#156082", "#0e2841", 90], ["Вправо", "#e97132", "#ffc000", 0], ["Диагональ", "#0f9ed5", "#a02b93", 45], ["Без градиента", "", "", 0]].map(([l, a, b, g]) => ({ label: String(l), onClick: () => sa.patchNodes({ grad: a ? { a: String(a), b: String(b), angle: +g } : null }) })) }];
   const objItems: MenuEntry[] = [
     { label: "Обтекание текстом", icon: "justify", sub: ([["inline", "В тексте"], ["center", "По центру"], ["left", "Квадрат — слева"], ["right", "Квадрат — справа"], ["topbottom", "Сверху и снизу"], ["behind", "За текстом"], ["front", "Перед текстом"]] as [string, string][]).map(([k, l]) => ({ label: l, checked: m.wrap === k, onClick: () => sa.setWrap(k) })) },
     { label: "Размер и положение…", icon: "size", onClick: () => sizeDialog(c, el, (w, h) => sa.setSize(w, h), (r) => { sa.setRot(+r.rot); }) },
@@ -512,17 +513,17 @@ function smartartMenu(c: AppCtx, el: HTMLElement, nid: string | null): MenuEntry
     { label: "Изменить текст", icon: "pencil", disabled: !n, onClick: () => window.dispatchEvent(new CustomEvent("sa-edit", { detail: nid })) },
     { label: "Область текста", icon: "textPane", checked: sa.textPane, onClick: () => sa.setTextPane(!sa.textPane) },
     sep,
-    { label: "Добавить фигуру", icon: "addShape", sub: [{ label: "Добавить фигуру после", onClick: () => sa.addShape("after") }, { label: "Добавить фигуру перед", onClick: () => sa.addShape("before") }, { label: "Добавить фигуру выше", disabled: !n, onClick: () => sa.addShape("above") }, { label: "Добавить фигуру ниже", disabled: !n, onClick: () => sa.addShape("below") }] },
+    { label: "Добавить фигуру", icon: "addShape", sub: [{ label: "Добавить фигуру после", disabled: !sa.can.add, onClick: () => sa.addShape("after") }, { label: "Добавить фигуру перед", disabled: !sa.can.addBefore, onClick: () => sa.addShape("before") }, { label: "Добавить фигуру выше", disabled: !sa.can.addAbove, onClick: () => sa.addShape("above") }, { label: "Добавить фигуру ниже", disabled: !sa.can.addBelow, onClick: () => sa.addShape("below") }] },
     { label: "Добавить маркер", icon: "bullets", onClick: () => sa.addBullet() },
-    { label: "Повысить уровень", icon: "outdent", disabled: !n, onClick: () => sa.promote() }, { label: "Понизить уровень", icon: "indent", disabled: !n, onClick: () => sa.demote() },
-    { label: "Переместить вверх", icon: "moveUp", disabled: !n, onClick: () => sa.move(-1) }, { label: "Переместить вниз", icon: "moveDown", disabled: !n, onClick: () => sa.move(1) },
+    { label: "Повысить уровень", icon: "outdent", disabled: !sa.can.promote, onClick: () => sa.promote() }, { label: "Понизить уровень", icon: "indent", disabled: !sa.can.demote, onClick: () => sa.demote() },
+    { label: "Переместить вверх", icon: "moveUp", disabled: !sa.can.up, onClick: () => sa.move(-1) }, { label: "Переместить вниз", icon: "moveDown", disabled: !sa.can.down, onClick: () => sa.move(1) },
     { label: "Вставить рисунок в фигуру…", icon: "picture", disabled: !n, onClick: () => nid && pickImage(sa, nid) },
-    { label: "Удалить фигуру", icon: "trash", disabled: !n || (!!L && m.nodes.length <= L.min && m.nodes.some((x) => x.id === nid)), onClick: () => sa.remove() },
+    { label: "Удалить фигуру", icon: "trash", disabled: !sa.can.remove, onClick: () => sa.remove() },
     sep,
     { label: "Изменить фигуру", icon: "shapes", disabled: !n, sub: SHAPE_KINDS.map(([k, l]) => ({ label: l, checked: n?.shape === k, onClick: () => sa.patchNodes({ shape: k }) })) },
-    { label: "Сбросить фигуру", icon: "history", onClick: () => sa.resetShape() },
+    { label: "Сбросить фигуру", icon: "history", disabled: !n, onClick: () => sa.resetShape() },
     { label: "Заливка фигуры", icon: "fill", sub: fills },
-    { label: "Контур фигуры", icon: "pencil", sub: [sw(COLORS, (col) => sa.patchNodes({ line: col })), { label: "Нет контура", onClick: () => sa.patchNodes({ line: null }) }, { label: "Толщина 3 пт", onClick: () => sa.patchNodes({ lineW: 4 }) }] },
+    { label: "Контур фигуры", icon: "pencil", sub: [sw(COLORS, (col) => sa.patchNodes({ line: col })), { label: "Нет контура", onClick: () => sa.patchNodes({ line: null }) }, { label: "Толщина", sub: [0.5, 1, 2.25, 3, 4.5, 6].map((w) => ({ label: `${String(w).replace(".", ",")} пт`, onClick: () => sa.patchNodes({ lineW: w / 0.75 }) })) }, { label: "Тип линии", sub: DASHES.map(([k, l]) => ({ label: l, checked: (n?.dash ?? "solid") === k, onClick: () => sa.patchNodes({ dash: k === "solid" ? null : k }) })) }] },
     { label: "Эффекты фигуры", icon: "star", sub: [{ label: "Внешняя тень", onClick: () => sa.patchNodes({ fx: { shadow: "outer" } }) }, { label: "Свечение", onClick: () => sa.patchNodes({ fx: { glow: "#0f9ed5" } }) }, { label: "Рельеф", onClick: () => sa.patchNodes({ fx: { bevel: "soft" } }) }, { label: "Без эффектов", onClick: () => sa.clearEffects() }] },
     { label: "Формат фигуры…", icon: "shapes", disabled: !n, onClick: () => c.ask("Формат фигуры SmartArt", [{ key: "fill", label: "Заливка (пусто — по схеме)", type: "color", value: n?.fill ?? "" }, { key: "line", label: "Контур (пусто — по схеме)", type: "color", value: n?.line ?? "" }, { key: "lw", label: "Толщина контура (пикс.)", type: "number", value: String(n?.lineW ?? 1) }, { key: "tc", label: "Цвет текста (пусто — авто)", type: "color", value: n?.tx?.color ?? "" }, { key: "sz", label: "Размер текста (пикс., 0 — авто)", type: "number", value: String(n?.tx?.size ?? 0) }]).then((r) => { if (!r) return; sa.patchNodes({ fill: r.fill || undefined, line: r.line || undefined, lineW: +r.lw, tx: { color: r.tc || undefined, size: +r.sz || undefined } }); }) },
     sep,

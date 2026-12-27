@@ -2,9 +2,9 @@ import { findNode, mix, readable, schemeById, shade, styleById, tint, waById, ty
 import { layoutById, sampleNodes, visibleNodes, type LayoutDef } from "./layouts";
 import { FF, fit, pathOf, textBox, type Shp } from "./shapes";
 
-export interface RText { lines: string[]; size: number; color: string; bold: boolean; italic: boolean; underline: boolean; font?: string; ta: "l" | "c" | "r"; x: number; y0: number; lh: number; placeholder: boolean; wa?: WAStyle; outline?: string; box: [number, number, number, number] }
+export interface RText { lines: string[]; size: number; color: string; bold: boolean; italic: boolean; underline: boolean; strike: boolean; font?: string; ta: "l" | "c" | "r"; va: "t" | "m" | "b"; x: number; y0: number; lh: number; placeholder: boolean; wa?: WAStyle; outline?: string; box: [number, number, number, number] }
 export interface RItem {
-  s: Shp; d: string; tf: string; fill: string | null; stops?: [number, string][]; line: string | null; lw: number; dash?: string; opacity: number;
+  s: Shp; d: string; tf: string; fill: string | null; stops?: [number, string][]; line: string | null; lw: number; dash?: string; opacity: number; fillAlpha: number; gradAngle?: number;
   fx: FxSpec; extrude: number; bevel: number; shadow: number; text: RText | null; img?: string; picPlaceholder: boolean; selectable: boolean;
 }
 export interface Resolved { W: number; H: number; items: RItem[]; n: number; scene?: string; hidden: number }
@@ -12,6 +12,15 @@ export interface RenderOpts { thumb?: boolean; colors?: string; style?: string; 
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const rnd = (n: number) => Math.round(n * 100) / 100;
+/** DrawingML preset dash names (a:prstDash) → SVG stroke-dasharray, scaled by line width like Word; legacy numeric lists pass through */
+export const DASHES: [string, string, number[]][] = [["solid", "Сплошная линия", []], ["sysDot", "Квадратные точки", [1, 1]], ["sysDash", "Тире (короткое)", [3, 1]], ["dash", "Пунктир", [4, 3]], ["dashDot", "Штрихпунктир", [4, 3, 1, 3]], ["lgDash", "Длинные штрихи", [8, 3]], ["lgDashDot", "Длинный штрихпунктир", [8, 3, 1, 3]]];
+export function dashArray(d: string | undefined, lw: number): string | undefined {
+  if (!d || d === "solid") return undefined;
+  const p = DASHES.find((x) => x[0] === d);
+  if (!p) return d;
+  const k = Math.max(1, lw);
+  return p[2].map((v) => rnd(v * k)).join(",");
+}
 
 export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
   const L = layoutById(m.layout), W = m.w, H = m.h;
@@ -42,6 +51,7 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       if (nd.line !== undefined) line = nd.line;
       if (nd.lineW !== undefined) lw = nd.lineW;
       if (nd.fill && !nd.tx?.color) p = { ...p, text: readable(nd.fill) };
+      if (nd.grad && !nd.tx?.color) p = { ...p, text: readable(nd.grad.a) };
     }
     const colored = !!fill && fill.toLowerCase() !== "#ffffff" && ["node", "child", "accent", "conn"].includes(s.role);
     let stops: [number, string][] | undefined;
@@ -52,6 +62,9 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       else if (g === 3) stops = [[0, tint(fill, 0.32)], [0.5, tint(fill, 0.08)], [0.5, shade(fill, 0.1)], [1, fill]];
       else if (g === 4) stops = [[0, tint(fill, 0.6)], [0.45, fill], [0.5, shade(fill, 0.2)], [1, tint(fill, 0.35)]];
     }
+    let gradAngle: number | undefined;
+    if (nd?.grad && ["node", "child", "accent", "conn", "bg"].includes(s.role)) { stops = [[0, nd.grad.a], [1, nd.grad.b]]; gradAngle = nd.grad.angle; fill = nd.grad.a; }
+    const fillAlpha = nd?.alpha !== undefined ? Math.max(0, Math.min(1, nd.alpha)) : 1;
     const sel = !!s.nid && !s.arrow;
     const hasShadow = style.shadow && ["node", "child", "accent"].includes(s.role) && fill ? style.shadow : 0;
     let text: RText | null = null;
@@ -69,14 +82,14 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
         const bold = t.bold ?? !!s.bold;
         const fr = fit(lines, Math.max(4, tw), Math.max(4, th), t.size ? t.size : Math.min(s.bullets?.length ? 18 : 32, Math.max(8, th * 0.45)), 5, bold);
         const wa = waById(t.wa);
-        const ta = s.ta ?? "c";
+        const ta = t.ta ?? s.ta ?? "c";
         const rtl = m.rtl ? (ta === "l" ? "r" : ta === "r" ? "l" : "c") : ta;
         const lh = fr.size * 1.18;
-        const va = s.va ?? "m";
+        const va = t.va ?? s.va ?? "m";
         const hTot = fr.lines.length * lh;
         const yTop = va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2;
         const color = t.color ?? (placeholder ? mix(p.text, fill ?? "#ffffff", 0.35) : p.text);
-        text = { lines: fr.lines, size: fr.size, color, bold: bold || !!wa?.bold, italic: !!t.italic || !!wa?.italic, underline: !!t.underline, font: t.font, ta: rtl as "l" | "c" | "r", x: rtl === "l" ? tx + 2 : rtl === "r" ? tx + tw - 2 : tx + tw / 2, y0: yTop + fr.size * 0.92, lh, placeholder, wa, outline: t.outline, box: [tx, ty, tw, th] };
+        text = { lines: fr.lines, size: fr.size, color, bold: bold || !!wa?.bold, italic: !!t.italic || !!wa?.italic, underline: !!t.underline, strike: !!t.strike, font: t.font, ta: rtl as "l" | "c" | "r", va, x: rtl === "l" ? tx + 2 : rtl === "r" ? tx + tw - 2 : tx + tw / 2, y0: yTop + fr.size * 0.92, lh, placeholder, wa, outline: t.outline, box: [tx, ty, tw, th] };
         if (!t.size) (bySize[s.role] ??= []).push(fr.size);
       }
     }
@@ -85,7 +98,7 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     if (m.rtl) tf += `translate(${W} 0) scale(-1 1) `;
     if (s.rot) tf += `rotate(${rnd(s.rot)} ${rnd(s.x + s.w / 2)} ${rnd(s.y + s.h / 2)})`;
     if (m.rtl && text) text.x = W - text.x + (text.ta === "c" ? W - 2 * text.x : 0) * 0; // recomputed below
-    items.push({ s, d: pathOf(s), tf: tf.trim(), fill, stops, line, lw, dash: nd?.dash, opacity, fx, extrude: style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0, bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0, shadow: hasShadow, text, img: nd?.img, picPlaceholder: !!s.pic && !nd?.img, selectable: sel });
+    items.push({ s, d: pathOf(s), tf: tf.trim(), fill, stops, line, lw, dash: dashArray(nd?.dash, lw), opacity, fillAlpha, gradAngle, fx, extrude: style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0, bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0, shadow: hasShadow, text, img: nd?.img, picPlaceholder: !!s.pic && !nd?.img, selectable: sel });
   }
   // equal font sizes inside one role (Word's primFontSz "equ")
   for (const it of items) {
@@ -93,7 +106,7 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     const arr = bySize[it.s.role];
     if (arr && arr.length > 1 && !(it.s.nid && findNode(m.nodes, it.s.nid)?.tx?.size)) {
       const mn = Math.min(...arr.filter((x) => x > 4));
-      if (mn < it.text.size) { it.text.size = mn; it.text.lh = mn * 1.18; const [, ty, , th] = it.text.box; const hTot = it.text.lines.length * it.text.lh; const va = it.s.va ?? "m"; it.text.y0 = (va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2) + mn * 0.92; }
+      if (mn < it.text.size) { it.text.size = mn; it.text.lh = mn * 1.18; const [, ty, , th] = it.text.box; const hTot = it.text.lines.length * it.text.lh; const va = it.text.va; it.text.y0 = (va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2) + mn * 0.92; }
     }
   }
   if (m.rtl) for (const it of items) if (it.text) { const t = it.text; const [bx, , bw] = t.box; const mx = W - (bx + bw); t.x = t.ta === "l" ? mx + 2 : t.ta === "r" ? mx + bw - 2 : mx + bw / 2; }
@@ -105,10 +118,10 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
   const u = `sa${uid}_`;
   const defs: string[] = [];
   const gradIds = new Map<string, string>();
-  const grad = (stops: [number, string][]) => {
-    const key = stops.map((x) => x.join("@")).join("|");
+  const grad = (stops: [number, string][], angle = 90) => {
+    const key = stops.map((x) => x.join("@")).join("|") + "#" + angle;
     let id = gradIds.get(key);
-    if (!id) { id = `${u}g${gradIds.size}`; gradIds.set(key, id); defs.push(`<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`); }
+    if (!id) { id = `${u}g${gradIds.size}`; gradIds.set(key, id); defs.push(`<linearGradient id="${id}" x1="${rnd(0.5 - Math.cos((angle * Math.PI) / 180) / 2)}" y1="${rnd(0.5 - Math.sin((angle * Math.PI) / 180) / 2)}" x2="${rnd(0.5 + Math.cos((angle * Math.PI) / 180) / 2)}" y2="${rnd(0.5 + Math.sin((angle * Math.PI) / 180) / 2)}">${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`); }
     return id;
   };
   const filters = new Set<string>();
@@ -131,8 +144,8 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     const tfA = it.tf ? ` transform="${it.tf}"` : "";
     const fx = it.fx;
     const fid = fx.glow ? filt("glow", fx.glow) : fx.soft ? filt("soft", String(fx.soft)) : (fx.shadow ?? (it.shadow === 1 ? "outer" : it.shadow === 2 ? "inner" : "")) === "outer" ? filt("sh") : (fx.shadow ?? (it.shadow === 2 ? "inner" : "")) === "inner" ? filt("ish") : "";
-    const fillAttr = it.fill === null ? "none" : it.stops ? `url(#${grad(it.stops)})` : it.fill;
-    const base = `fill="${fillAttr}"${it.line ? ` stroke="${it.line}" stroke-width="${it.lw}" stroke-linejoin="round"${it.dash ? ` stroke-dasharray="${it.dash}"` : ""}` : ""}${it.opacity < 1 ? ` opacity="${rnd(it.opacity)}"` : ""}`;
+    const fillAttr = it.fill === null ? "none" : it.stops ? `url(#${grad(it.stops, it.gradAngle ?? 90)})` : it.fill;
+    const base = `fill="${fillAttr}"${it.line ? ` stroke="${it.line}" stroke-width="${it.lw}" stroke-linejoin="round"${it.dash ? ` stroke-dasharray="${it.dash}"` : ""}` : ""}${it.opacity < 1 ? ` opacity="${rnd(it.opacity)}"` : ""}${it.fillAlpha < 1 ? ` fill-opacity="${rnd(it.fillAlpha)}"` : ""}`;
     const ex = fx.bevel ? 0 : it.extrude;
     if (ex) for (let e = Math.min(ex, 9); e > 0; e -= 1.5) parts.push(`<path d="${it.d}"${tfA ? ` transform="${it.tf} translate(${rnd(e * 0.45)} ${rnd(e)})"` : ` transform="translate(${rnd(e * 0.45)} ${rnd(e)})"`} fill="${shade(it.fill ?? "#888", 0.38)}"/>`);
     if (fx.reflection && it.fill) parts.push(`<path d="${it.d}" transform="${it.tf ? it.tf + " " : ""}translate(0 ${rnd(2 * s.y + s.h + 3)}) scale(1 -1)" fill="${it.fill}" opacity=".22"/>`);
@@ -171,7 +184,7 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
       if (t.outline) stroke = ` stroke="${t.outline}" stroke-width="0.8" paint-order="stroke"`;
       const anchor = t.ta === "l" ? "start" : t.ta === "r" ? "end" : "middle";
       const tspans = t.lines.map((ln, i) => `<tspan x="${rnd(t.x)}" y="${rnd(t.y0 + i * t.lh)}">${esc(ln.replace(/ {2,}/g, (x) => "\u00a0".repeat(x.length))) || "\u00a0"}</tspan>`).join("");
-      parts.push(`<text font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline ? ' text-decoration="underline"' : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`);
+      parts.push(`<text font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline || t.strike ? ` text-decoration="${[t.underline ? "underline" : "", t.strike ? "line-through" : ""].filter(Boolean).join(" ")}"` : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`);
     }
     if (it.selectable && opts.selectable !== false) {
       const x = s.x, y = s.y, w = s.w, h = s.h;

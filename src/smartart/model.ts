@@ -2,12 +2,15 @@
  * Pure TypeScript (no DOM) so that it can be unit-tested in Node. */
 
 export interface FxSpec { shadow?: "outer" | "inner"; glow?: string; soft?: number; bevel?: "soft" | "hard"; reflection?: boolean }
-export interface TextSpec { color?: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: string; wa?: string; outline?: string }
+export interface TextSpec { color?: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; size?: number; font?: string; wa?: string; outline?: string; ta?: "l" | "c" | "r"; va?: "t" | "m" | "b" }
+export interface GradSpec { a: string; b: string; angle: number }
 export interface SANode {
   id: string;
   text: string;
   children: SANode[];
   fill?: string | null; // null = "no fill"
+  alpha?: number; // fill opacity 0..1 (Word: fill transparency = 1 - alpha)
+  grad?: GradSpec; // two-stop linear gradient fill (overrides `fill` colour)
   line?: string | null;
   lineW?: number;
   dash?: string;
@@ -149,6 +152,8 @@ export const ops = {
   fromOutline(rows: { node: SANode; level: number }[]): SANode[] { return fromRows(rows); },
   toOutline: toRows,
 };
+/** Word "Reset Shape": drops every manual shape/text customisation of ONE shape, keeps text, picture content and position in the hierarchy. */
+export function resetNodeFormat(n: SANode) { delete n.fill; delete n.alpha; delete n.grad; delete n.line; delete n.lineW; delete n.dash; delete n.fx; delete n.tx; delete n.shape; }
 export function findNode(nodes: SANode[], id: string | null): SANode | null {
   if (!id) return null;
   for (const n of nodes) { if (n.id === id) return n; const c = findNode(n.children, id); if (c) return c; }

@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../icons";
-import { Big, ColorGrid, Group, MenuItem, MenuSep, Pop, SmallRow, Spin } from "../ui";
+import { Big, ColorGrid, Group, MenuItem, MenuSep, Pop, SmallRow, Spin, Sq, TextIcon, ChevIcon } from "../ui";
+import { FONTS, SIZES } from "../useEditor";
 import type { AppCtx } from "../types";
 import { CATS, LAYOUTS, layoutById, type Cat, type LayoutDef } from "./layouts";
 import { COLOR_GROUPS, COLOR_SCHEMES, SA_STYLES, WORDART, findNode, flatten, schemeById, styleById, type SAModel } from "./model";
-import { previewSVG, swatchSVG, thumbSVG } from "./render";
+import { DASHES, previewSVG, swatchSVG, thumbSVG } from "./render";
 import { readSA } from "./dom";
 import type { SA } from "./useSmartArt";
 
@@ -233,31 +234,30 @@ export function SADesign({ c }: { c: AppCtx }) {
   const same = LAYOUTS.filter((l) => l.cat === L.cat);
   const startIdx = Math.max(0, Math.min(same.indexOf(L) - 2, same.length - 6));
   const strip = same.slice(startIdx, startIdx + 6);
-  const sel = !!sa.selNode;
   return (
     <>
       <Group label="Создание рисунка">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="addShape" label={"Добавить\nфигуру"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 230 }}>
-              <MenuItem icon="addShape" label="Добавить фигуру после" onClick={() => { sa.addShape("after"); close(); }} />
-              <MenuItem icon="addShape" label="Добавить фигуру перед" onClick={() => { sa.addShape("before"); close(); }} />
-              <MenuItem icon="addShape" label="Добавить фигуру выше" disabled={!sel} onClick={() => { sa.addShape("above"); close(); }} />
-              <MenuItem icon="addShape" label="Добавить фигуру ниже" disabled={!sel} onClick={() => { sa.addShape("below"); close(); }} />
+              <MenuItem icon="addShape" label="Добавить фигуру после" disabled={!sa.can.add} onClick={() => { sa.addShape("after"); close(); }} />
+              <MenuItem icon="addShape" label="Добавить фигуру перед" disabled={!sa.can.addBefore} onClick={() => { sa.addShape("before"); close(); }} />
+              <MenuItem icon="addShape" label="Добавить фигуру выше" disabled={!sa.can.addAbove} onClick={() => { sa.addShape("above"); close(); }} />
+              <MenuItem icon="addShape" label="Добавить фигуру ниже" disabled={!sa.can.addBelow} onClick={() => { sa.addShape("below"); close(); }} />
               <MenuSep />
-              <MenuItem icon="trash" label="Удалить выбранную фигуру" disabled={!sel} onClick={() => { sa.remove(); close(); }} />
+              <MenuItem icon="trash" label="Удалить выбранную фигуру" disabled={!sa.can.remove} onClick={() => { sa.remove(); close(); }} />
             </div>
           )}
         </Pop>
         <div className="rb-col">
-          <SmallRow icon="bullets" label="Добавить маркер" onClick={sa.addBullet} />
+          <SmallRow icon="bullets" label="Добавить маркер" disabled={!sa.can.bullet} onClick={sa.addBullet} />
           <SmallRow icon="textPane" label="Область текста" onClick={() => sa.setTextPane(!sa.textPane)} />
           <SmallRow icon="rtlSwap" label="Справа налево" onClick={sa.toggleRtl} />
         </div>
         <div className="rb-col">
-          <SmallRow icon="outdent" label="Повысить уровень" disabled={!sel} onClick={sa.promote} />
-          <SmallRow icon="indent" label="Понизить уровень" disabled={!sel} onClick={sa.demote} />
-          <div className="rb-row-pair"><SmallRow icon="moveUp" label="Вверх" disabled={!sel} onClick={() => sa.move(-1)} /><SmallRow icon="moveDown" label="Вниз" disabled={!sel} onClick={() => sa.move(1)} /></div>
+          <SmallRow icon="outdent" label="Повысить уровень" disabled={!sa.can.promote} onClick={sa.promote} />
+          <SmallRow icon="indent" label="Понизить уровень" disabled={!sa.can.demote} onClick={sa.demote} />
+          <div className="rb-row-pair"><SmallRow icon="moveUp" label="Вверх" disabled={!sa.can.up} onClick={() => sa.move(-1)} /><SmallRow icon="moveDown" label="Вниз" disabled={!sa.can.down} onClick={() => sa.move(1)} /></div>
         </div>
       </Group>
       <Group label="Макеты">
@@ -295,30 +295,84 @@ export function FxMenu({ apply, close }: { apply: (fx: import("./model").FxSpec 
     </div>
   );
 }
+const GRADS: [string, string, string, number][] = [["Светлый вариант — вниз", "#ffffff", "#156082", 90], ["Тёмный вариант — вниз", "#156082", "#0e2841", 90], ["Линейный вправо", "#e97132", "#ffc000", 0], ["Линейный по диагонали", "#0f9ed5", "#a02b93", 45], ["Зелёный градиент", "#92d050", "#196b24", 90]];
+function SAFontCombo({ sa }: { sa: SA }) {
+  const cur = sa.fmt().font;
+  return (
+    <Pop menuClass="menu-scroll" trigger={({ toggle, open }) => (
+      <button className="rb-combo" style={{ width: 125 }} onClick={toggle} title="Шрифт текста фигуры" aria-expanded={open} aria-haspopup="listbox">
+        <span className="rb-combo-txt">{cur ? cur.split(",")[0].replace(/['"]/g, "") : "Авто (по теме)"}</span><span className="rb-combo-chev"><ChevIcon /></span>
+      </button>
+    )}>
+      {(close) => (
+        <div style={{ width: 230, maxHeight: 320, overflowY: "auto" }}>
+          <MenuItem label="Авто (шрифт темы)" checked={!cur} onClick={() => { sa.patchNodes({ tx: { font: undefined } }); close(); }} />
+          {FONTS.map((f) => <MenuItem key={f.label} label={f.label} checked={cur === f.stack} onClick={() => { sa.patchNodes({ tx: { font: f.stack } }); close(); }} />)}
+        </div>
+      )}
+    </Pop>
+  );
+}
+function SASizeCombo({ sa }: { sa: SA }) {
+  const cur = sa.fmt().size;
+  return (
+    <Pop menuClass="menu-scroll" trigger={({ toggle, open }) => (
+      <button className="rb-combo" style={{ width: 56, marginRight: 3 }} onClick={toggle} title="Размер текста (пт; «Авто» — подбор по фигуре)" aria-expanded={open}>
+        <span className="rb-combo-txt">{cur ? String(Math.round(cur * 0.75 * 10) / 10).replace(".", ",") : "Авто"}</span><span className="rb-combo-chev"><ChevIcon /></span>
+      </button>
+    )}>
+      {(close) => (
+        <div style={{ width: 90, maxHeight: 300, overflowY: "auto" }}>
+          <MenuItem label="Авто" checked={!cur} onClick={() => { sa.patchNodes({ tx: { size: undefined } }); close(); }} />
+          {SIZES.map((v) => <MenuItem key={v} label={String(v).replace(".", ",")} checked={cur === v / 0.75} onClick={() => { sa.patchNodes({ tx: { size: v / 0.75 } }); close(); }} />)}
+        </div>
+      )}
+    </Pop>
+  );
+}
 export function SAFormat({ c }: { c: AppCtx }) {
   const sa = c.sa, m = sa.model;
+  const [lock, setLock] = useState(false);
   if (!m) return null;
-  const target = sa.selNode ? "выбранной фигуры" : "всех фигур";
+  const hasSel = !!sa.selNode;
+  const target = hasSel ? (sa.multi.length ? `выбранных фигур (${sa.multi.length + 1})` : "выбранной фигуры") : "всех фигур";
   const cur = sa.selNode ? findNode(m.nodes, sa.selNode) : null;
+  const f = sa.fmt();
+  const ratio = m.w / m.h;
+  const rows = flatten(m.nodes);
+  const hidden = sa.hiddenIds();
   return (
     <>
       <Group label="Фигуры">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="shapes" label={"Изменить\nфигуру"} chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="shapes" label={"Изменить\nфигуру"} chev disabled={!hasSel} onClick={toggle} />}>
           {(close) => <div style={{ width: 240 }}>{SHAPE_KINDS.map(([k, n]) => <MenuItem key={k} label={n} checked={cur?.shape === k} onClick={() => { sa.patchNodes({ shape: k }); close(); }} />)}<MenuSep /><MenuItem label="Исходная фигура макета" onClick={() => { sa.patchNodes({ shape: undefined }); close(); }} /></div>}
         </Pop>
-        <Big icon="history" label={"Сбросить\nфигуру"} onClick={sa.resetShape} />
+        <Big icon="history" label={"Сбросить\nфигуру"} disabled={!hasSel} onClick={sa.resetShape} />
       </Group>
       <Group label="Стили фигур">
         <div className="rb-col">
-          <Pop trigger={({ toggle, open }) => <SmallRow icon="fill" label="Заливка фигуры" chev open={open} onClick={toggle} title={"Заливка " + target} />}>{(close) => <ColorGrid noneLabel="Нет заливки" close={close} onPick={(col) => sa.patchNodes({ fill: col })} />}</Pop>
+          <Pop trigger={({ toggle, open }) => <SmallRow icon="fill" label="Заливка фигуры" chev open={open} onClick={toggle} title={"Заливка " + target} />}>
+            {(close) => (
+              <div style={{ width: 232 }}>
+                <ColorGrid noneLabel="Нет заливки" close={close} onPick={(col) => sa.patchNodes({ fill: col, grad: null })} />
+                <MenuSep />
+                <MenuItem label="Рисунок…" icon="picture" disabled={!hasSel} onClick={() => { close(); if (sa.selNode) pickImage(sa, sa.selNode); }} />
+                <div className="menu-head">Градиентная заливка</div>
+                {GRADS.map(([n, a, b, ang]) => <MenuItem key={n} label={n} checked={cur?.grad?.a === a && cur?.grad?.b === b && cur?.grad?.angle === ang} onClick={() => { sa.patchNodes({ grad: { a, b, angle: ang } }); close(); }} />)}
+                <MenuItem label="Без градиента" onClick={() => { sa.patchNodes({ grad: null }); close(); }} />
+                <div className="menu-head">Прозрачность заливки</div>
+                {[0, 25, 50, 75].map((p) => <MenuItem key={p} label={`${p} %`} checked={Math.round((1 - (cur?.alpha ?? 1)) * 100) === p} onClick={() => { sa.patchNodes({ alpha: p ? 1 - p / 100 : null }); close(); }} />)}
+              </div>
+            )}
+          </Pop>
           <Pop trigger={({ toggle, open }) => <SmallRow icon="pencil" label="Контур фигуры" chev open={open} onClick={toggle} title={"Контур " + target} />}>
             {(close) => (
-              <div style={{ width: 190 }}>
+              <div style={{ width: 210 }}>
                 <ColorGrid noneLabel="Нет контура" close={close} onPick={(col) => sa.patchNodes({ line: col })} />
                 <MenuSep /><div className="menu-head">Толщина</div>
-                {[0.5, 1, 2, 3, 4.5, 6].map((w) => <MenuItem key={w} label={`${String(w).replace(".", ",")} пт`} onClick={() => { sa.patchNodes({ lineW: w * 1.333 }); close(); }} />)}
-                <div className="menu-head">Штрих</div>
-                <MenuItem label="Сплошной" onClick={() => { sa.patchNodes({ dash: undefined }); close(); }} /><MenuItem label="Пунктир" onClick={() => { sa.patchNodes({ dash: "6,3" }); close(); }} /><MenuItem label="Точки" onClick={() => { sa.patchNodes({ dash: "1,3" }); close(); }} />
+                {[0.25, 0.5, 1, 1.5, 2.25, 3, 4.5, 6].map((w) => <MenuItem key={w} label={`${String(w).replace(".", ",")} пт`} checked={cur?.lineW !== undefined && Math.abs(cur.lineW - w / 0.75) < 0.01} onClick={() => { sa.patchNodes({ lineW: w / 0.75 }); close(); }} />)}
+                <div className="menu-head">Тип линии</div>
+                {DASHES.map(([k, n]) => <MenuItem key={k} label={n} checked={(cur?.dash ?? "solid") === k} onClick={() => { sa.patchNodes({ dash: k === "solid" ? null : k }); close(); }} />)}
               </div>
             )}
           </Pop>
@@ -336,24 +390,43 @@ export function SAFormat({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Текст">
-        <div className="rb-col">
-          <SmallRow icon="alignLeft" label="Полужирный" onClick={() => sa.patchNodes({ tx: { bold: !cur?.tx?.bold } })} />
-          <SmallRow icon="grow" label="Крупнее" onClick={() => sa.patchNodes({ tx: { size: Math.round((cur?.tx?.size ?? 16) + 2) } })} />
-          <SmallRow icon="shrink" label="Мельче" onClick={() => sa.patchNodes({ tx: { size: Math.max(6, Math.round((cur?.tx?.size ?? 16) - 2)) } })} />
+        <div className="rb-2rows">
+          <div className="rb-line"><SAFontCombo sa={sa} /><SASizeCombo sa={sa} /><Sq title="Крупнее" icon="grow" onClick={() => sa.patchNodes({ tx: { size: Math.round((f.size ?? 16) * 1.12 + 1) } })} /><Sq title="Мельче" icon="shrink" onClick={() => sa.patchNodes({ tx: { size: Math.max(6, Math.round((f.size ?? 16) / 1.12 - 1)) } })} /></div>
+          <div className="rb-line">
+            <Sq title="Полужирный" active={!!f.bold} onClick={() => sa.patchNodes({ tx: { bold: !f.bold } })}><TextIcon kind="bold" /></Sq>
+            <Sq title="Курсив" active={!!f.italic} onClick={() => sa.patchNodes({ tx: { italic: !f.italic } })}><TextIcon kind="italic" /></Sq>
+            <Sq title="Подчёркнутый" active={!!f.underline} onClick={() => sa.patchNodes({ tx: { underline: !f.underline } })}><TextIcon kind="underline" /></Sq>
+            <Sq title="Зачёркнутый" active={!!f.strike} onClick={() => sa.patchNodes({ tx: { strike: !f.strike } })}><TextIcon kind="strike" /></Sq>
+            <Sq title="По левому краю" icon="alignLeft" active={f.ta === "l"} onClick={() => sa.patchNodes({ tx: { ta: f.ta === "l" ? undefined : "l" } })} />
+            <Sq title="По центру" icon="alignCenter" active={f.ta === "c"} onClick={() => sa.patchNodes({ tx: { ta: f.ta === "c" ? undefined : "c" } })} />
+            <Sq title="По правому краю" icon="alignRight" active={f.ta === "r"} onClick={() => sa.patchNodes({ tx: { ta: f.ta === "r" ? undefined : "r" } })} />
+            <Pop trigger={({ toggle, open }) => <Sq title="Вертикальное выравнивание текста в фигуре" icon="textPane" active={open} onClick={toggle} />}>
+              {(close) => <div style={{ width: 190 }}>{([["t", "По верхнему краю"], ["m", "По середине"], ["b", "По нижнему краю"]] as const).map(([k, n]) => <MenuItem key={k} label={n} checked={(f.va ?? "m") === k} onClick={() => { sa.patchNodes({ tx: { va: k === "m" ? undefined : k } }); close(); }} />)}</div>}
+            </Pop>
+          </div>
         </div>
       </Group>
       <Group label="Упорядочение">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="object" label={"Обтекание\nтекстом"} chev onClick={toggle} />}>{(close) => <WrapMenu close={close} cur={m.wrap} set={sa.setWrap} />}</Pop>
         <div className="rb-col">
+          <Pop trigger={({ toggle, open }) => <SmallRow icon="textPane" label="Область выделения" chev open={open} onClick={toggle} />}>
+            {(close) => (
+              <div style={{ width: 260, maxHeight: 320, overflowY: "auto" }}>
+                <div className="menu-head">Фигуры рисунка SmartArt</div>
+                {rows.map((r, i) => <MenuItem key={r.node.id} label={`${"\u00a0\u00a0".repeat(r.level - 1)}${r.node.text || `Фигура ${i + 1}`}${hidden.has(r.node.id) ? " (скрыта в макете)" : ""}`} checked={sa.selNode === r.node.id || sa.multi.includes(r.node.id)} onClick={() => { sa.selectNode(r.node.id); close(); }} />)}
+                <MenuSep /><MenuItem label="Весь рисунок SmartArt" checked={!hasSel} onClick={() => { sa.selectNode(null); close(); }} />
+              </div>
+            )}
+          </Pop>
           <SmallRow icon="orientation" label="Повернуть на 90°" onClick={() => sa.rotate(90)} />
           <SmallRow icon="rtlSwap" label="Отразить (справа налево)" onClick={sa.toggleRtl} />
-          <SmallRow icon="object" label="Группа: графика уже сгруппирована" disabled />
         </div>
       </Group>
       <Group label="Размер">
         <div className="rb-col wide">
-          <Spin label="Высота:" icon="size" value={Math.round(m.h / 37.7953 * 100) / 100} unit="см" step={0.1} min={1} max={36} onChange={(v) => sa.setSize(m.w, v * 37.7953)} />
-          <Spin label="Ширина:" icon="size" value={Math.round(m.w / 37.7953 * 100) / 100} unit="см" step={0.1} min={1} max={36} onChange={(v) => sa.setSize(v * 37.7953, m.h)} />
+          <Spin label="Высота:" icon="size" value={Math.round(m.h / 37.7953 * 100) / 100} unit="см" step={0.1} min={1} max={36} onChange={(v) => sa.setSize(lock ? v * 37.7953 * ratio : m.w, v * 37.7953)} />
+          <Spin label="Ширина:" icon="size" value={Math.round(m.w / 37.7953 * 100) / 100} unit="см" step={0.1} min={1} max={36} onChange={(v) => sa.setSize(v * 37.7953, lock ? (v * 37.7953) / ratio : m.h)} />
+          <label className="rb-spin-row" style={{ fontSize: 12 }}><input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} /> Сохранить пропорции</label>
         </div>
       </Group>
     </>

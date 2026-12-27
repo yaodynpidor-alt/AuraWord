@@ -1,0 +1,382 @@
+/* Native WordprocessingML reader: document.xml (+styles, numbering, rels, media) → editor HTML.
+ * Handles files written by AuraWord and by Microsoft Word (direct formatting, paragraph/character styles, lists, tables, images,
+ * hyperlinks, tracked changes, page setup, header/footer text). Features that are not mapped are counted in `stats.unsupported`. */
+import JSZip from "jszip";
+import { NSW } from "./docxWrite";
+
+export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>) => Promise<string | null> }
+export interface ReadResult {
+  html: string;
+  page?: { landscape: boolean; margins?: { t: number; r: number; b: number; l: number }; w?: number; h?: number };
+  header?: string; footer?: string;
+  stats: { paragraphs: number; tables: number; images: number; lists: number; unsupported: number; smartart: number };
+}
+const W = NSW.w;
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escA = (s: string) => esc(s).replace(/"/g, "&quot;");
+const kids = (e: Element | null | undefined, n: string) => (e ? Array.from(e.children).filter((c) => c.localName === n) : []);
+const kid = (e: Element | null | undefined, n: string) => kids(e, n)[0] as Element | undefined;
+const wa = (e: Element | null | undefined, n: string) => (e ? e.getAttributeNS(W, n) ?? e.getAttribute("w:" + n) : null) ?? null;
+const onOff = (e: Element | undefined) => !!e && !["0", "false", "off"].includes((wa(e, "val") ?? "true").toLowerCase());
+const HLX: Record<string, string> = { yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000", darkBlue: "#000080", darkCyan: "#008080", darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000", white: "#ffffff" };
+
+interface RP { b?: boolean; i?: boolean; u?: boolean; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; pt?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean }
+interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; shd?: string; box?: string; bottom?: string; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
+function rpOf(r: Element | undefined): RP {
+  const o: RP = {};
+  if (!r) return o;
+  const b = kid(r, "b"); if (b) o.b = onOff(b);
+  const i = kid(r, "i"); if (i) o.i = onOff(i);
+  const u = kid(r, "u"); if (u) o.u = (wa(u, "val") ?? "single") !== "none";
+  const s = kid(r, "strike") ?? kid(r, "dstrike"); if (s) o.strike = onOff(s);
+  const va = wa(kid(r, "vertAlign"), "val"); if (va) { o.sup = va === "superscript"; o.sub = va === "subscript"; }
+  const c = wa(kid(r, "color"), "val"); if (c && c !== "auto" && /^[0-9a-fA-F]{6}$/.test(c)) o.color = "#" + c.toLowerCase();
+  const h = wa(kid(r, "highlight"), "val"); if (h && HLX[h]) o.bg = HLX[h];
+  const sh = kid(r, "shd"); const f = wa(sh, "fill"); if (f && f !== "auto" && /^[0-9a-fA-F]{6}$/.test(f) && !o.bg) o.bg = "#" + f.toLowerCase();
+  const rf = kid(r, "rFonts"); const font = wa(rf, "ascii") ?? wa(rf, "hAnsi"); if (font) o.font = font;
+  const sz = wa(kid(r, "sz"), "val"); if (sz) o.pt = +sz / 2;
+  const sp = wa(kid(r, "spacing"), "val"); if (sp) o.spc = +sp / 15;
+  const caps = kid(r, "caps"); if (caps) o.caps = onOff(caps);
+  const sc = kid(r, "smallCaps"); if (sc) o.smallCaps = onOff(sc);
+  const v = kid(r, "vanish"); if (v) o.vanish = onOff(v);
+  return o;
+}
+function ppOf(p: Element | undefined): PP {
+  const o: PP = {};
+  if (!p) return o;
+  const jc = wa(kid(p, "jc"), "val"); if (jc) o.jc = jc === "both" || jc === "distribute" ? "justify" : jc === "center" ? "center" : jc === "right" || jc === "end" ? "right" : "left";
+  const ind = kid(p, "ind");
+  if (ind) {
+    const l = wa(ind, "left") ?? wa(ind, "start"), r = wa(ind, "right") ?? wa(ind, "end"), fl = wa(ind, "firstLine"), hg = wa(ind, "hanging");
+    if (l !== null) o.indL = +l / 15; if (r !== null) o.indR = +r / 15; if (fl !== null) o.first = +fl / 15; if (hg !== null) o.hanging = +hg / 15;
+  }
+  const sp = kid(p, "spacing");
+  if (sp) { const b = wa(sp, "before"), a = wa(sp, "after"), ln = wa(sp, "line"); if (b !== null) o.before = +b / 15; if (a !== null) o.after = +a / 15; if (ln !== null) { o.line = +ln; o.lineRule = wa(sp, "lineRule") ?? "auto"; } }
+  if (kid(p, "bidi") && onOff(kid(p, "bidi"))) o.bidi = true;
+  const f = wa(kid(p, "shd"), "fill"); if (f && f !== "auto" && /^[0-9a-fA-F]{6}$/.test(f)) o.shd = "#" + f.toLowerCase();
+  const bd = kid(p, "pBdr");
+  if (bd) { const sides = ["top", "left", "bottom", "right"].filter((s) => { const e = kid(bd, s); return e && !["nil", "none"].includes(wa(e, "val") ?? ""); }); const col = (s: string) => { const c = wa(kid(bd, s), "color"); return c && c !== "auto" ? "#" + c : "#000"; }; if (sides.length === 4) o.box = col("top"); else if (sides.length === 1 && sides[0] === "bottom") o.bottom = col("bottom"); }
+  if (kid(p, "pageBreakBefore") && onOff(kid(p, "pageBreakBefore"))) o.pageBreakBefore = true;
+  if (kid(p, "keepLines")) o.keepLines = onOff(kid(p, "keepLines"));
+  if (kid(p, "keepNext")) o.keepNext = onOff(kid(p, "keepNext"));
+  return o;
+}
+const px = (n: number) => Math.round(n * 100) / 100 + "px";
+function ppCss(p: PP, inList: boolean): string {
+  const s: string[] = [];
+  if (p.jc && p.jc !== "left") s.push(`text-align:${p.jc}`);
+  if (!inList) {
+    if (p.indL) s.push(`margin-left:${px(p.indL)}`);
+    if (p.hanging) s.push(`text-indent:${px(-p.hanging)}`); else if (p.first) s.push(`text-indent:${px(p.first)}`);
+  }
+  if (p.indR) s.push(`margin-right:${px(p.indR)}`);
+  if (p.before !== undefined) s.push(`margin-top:${px(p.before)}`);
+  if (p.after !== undefined) s.push(`margin-bottom:${px(p.after)}`);
+  if (p.line !== undefined) { if (p.lineRule === "auto") s.push(`line-height:${Math.round((p.line / 240) * 1000) / 1000}`); else s.push(`line-height:${px(p.line / 15)}`); }
+  if (p.bidi) s.push("direction:rtl");
+  if (p.shd) s.push(`background-color:${p.shd}`);
+  if (p.box) s.push(`border:1px solid ${p.box}`); else if (p.bottom) s.push(`border-bottom:1px solid ${p.bottom}`);
+  if (p.pageBreakBefore) s.push("break-before:page");
+  if (p.keepLines) s.push("break-inside:avoid");
+  if (p.keepNext) s.push("break-after:avoid");
+  return s.length ? ` style="${s.join(";")}"` : "";
+}
+function wrapRun(text: string, r: RP): string {
+  let h = text;
+  const css: string[] = [];
+  if (r.color) css.push(`color:${r.color}`);
+  if (r.bg) css.push(`background-color:${r.bg}`);
+  if (r.font) css.push(`font-family:'${r.font}'`);
+  if (r.pt) css.push(`font-size:${r.pt}pt`);
+  if (r.spc) css.push(`letter-spacing:${px(r.spc)}`);
+  if (r.caps) css.push("text-transform:uppercase");
+  if (r.smallCaps) css.push("font-variant:small-caps");
+  if (r.vanish) css.push("display:none");
+  if (css.length) h = `<span style="${css.join(";")}">${h}</span>`;
+  if (r.sup) h = `<sup>${h}</sup>`; else if (r.sub) h = `<sub>${h}</sub>`;
+  if (r.strike) h = `<s>${h}</s>`;
+  if (r.u) h = `<u>${h}</u>`;
+  if (r.i) h = `<em>${h}</em>`;
+  if (r.b) h = `<strong>${h}</strong>`;
+  return h;
+}
+const FMT: Record<string, string> = { decimal: "decimal", lowerLetter: "lower-alpha", upperLetter: "upper-alpha", lowerRoman: "lower-roman", upperRoman: "upper-roman" };
+
+export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadHooks = {}): Promise<ReadResult> {
+  const zip = await JSZip.loadAsync(buf);
+  const docF = zip.file("word/document.xml");
+  if (!docF) throw new Error("word/document.xml not found");
+  const parse = (x: string) => { const d = new DOMParser().parseFromString(x, "application/xml"); if (d.getElementsByTagName("parsererror").length) throw new Error("XML parse error"); return d; };
+  const doc = parse(await docF.async("string"));
+  const relsF = zip.file("word/_rels/document.xml.rels");
+  const rels: Record<string, { target: string; ext: boolean }> = {};
+  if (relsF) Array.from(parse(await relsF.async("string")).getElementsByTagName("Relationship")).forEach((r) => { rels[r.getAttribute("Id")!] = { target: r.getAttribute("Target")!, ext: r.getAttribute("TargetMode") === "External" }; });
+  const partPath = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
+  const readRel = async (id: string) => { const r = rels[id]; const f = r && !r.ext ? zip.file(partPath(r.target)) : null; return f ? await f.async("string") : undefined; };
+  const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0 };
+
+  /* styles */
+  type St = { name: string; basedOn?: string; ppr?: Element; rpr?: Element; type: string };
+  const styles = new Map<string, St>();
+  const sF = zip.file("word/styles.xml");
+  if (sF) Array.from(parse(await sF.async("string")).getElementsByTagNameNS(W, "style")).forEach((s) => { const id = wa(s, "styleId"); if (id) styles.set(id, { name: wa(kid(s, "name"), "val") ?? id, basedOn: wa(kid(s, "basedOn"), "val") ?? undefined, ppr: kid(s, "pPr"), rpr: kid(s, "rPr"), type: wa(s, "type") ?? "paragraph" }); });
+  const chain = (id: string | undefined): St[] => { const out: St[] = []; let g = 0; while (id && styles.has(id) && g++ < 12) { out.unshift(styles.get(id)!); id = styles.get(id)!.basedOn; } return out; };
+  const headingLevel = (id: string | undefined): number => { for (const s of chain(id)) { const m = /^heading (\d)$/i.exec(s.name); if (m) return Math.min(6, +m[1]); if (/^title$/i.test(s.name)) return 1; } return 0; };
+  const styleP = (id: string | undefined): PP => Object.assign({}, ...chain(id).map((s) => ppOf(s.ppr)));
+  const styleR = (id: string | undefined): RP => Object.assign({}, ...chain(id).map((s) => rpOf(s.rpr)));
+
+  /* numbering */
+  const absFmt = new Map<string, { fmt: string; start: number }>(); // "abs:lvl"
+  const numAbs = new Map<string, { abs: string; start: Map<number, number> }>();
+  const nF = zip.file("word/numbering.xml");
+  if (nF) {
+    const nd = parse(await nF.async("string"));
+    Array.from(nd.getElementsByTagNameNS(W, "abstractNum")).forEach((a) => kids(a, "lvl").forEach((l) => absFmt.set(`${wa(a, "abstractNumId")}:${wa(l, "ilvl")}`, { fmt: wa(kid(l, "numFmt"), "val") ?? "decimal", start: +(wa(kid(l, "start"), "val") ?? 1) })));
+    Array.from(nd.getElementsByTagNameNS(W, "num")).forEach((n) => { const st = new Map<number, number>(); kids(n, "lvlOverride").forEach((o) => { const s = wa(kid(o, "startOverride"), "val"); if (s) st.set(+(wa(o, "ilvl") ?? 0), +s); }); numAbs.set(wa(n, "numId")!, { abs: wa(kid(n, "abstractNumId"), "val")!, start: st }); });
+  }
+
+  /* media + SmartArt pre-pass (async work must happen before the synchronous conversion) */
+  const imgData = new Map<string, string>();
+  for (const b of Array.from(doc.getElementsByTagNameNS(NSW.a, "blip"))) {
+    const id = b.getAttributeNS(NSW.r, "embed") ?? b.getAttribute("r:embed"); if (!id || imgData.has(id) || !rels[id]) continue;
+    const f = zip.file(partPath(rels[id].target)); if (!f) continue;
+    const ext = rels[id].target.split(".").pop()!.toLowerCase();
+    const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : ext === "svg" ? "image/svg+xml" : "";
+    if (mime) imgData.set(id, `data:${mime};base64,${await f.async("base64")}`);
+  }
+  const saHtml = new Map<Element, string>();
+  if (hooks.smartArt) {
+    for (const d of Array.from(doc.getElementsByTagNameNS(W, "drawing"))) {
+      if (!d.getElementsByTagNameNS("*", "relIds").length) continue;
+      const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel);
+      if (html) saHtml.set(d, html);
+    }
+  }
+
+  /* ---- conversion ---- */
+  const counters = new Map<string, number>();
+  let olStack: { numId: string; lvl: number; tag: string }[] = [];
+  const out: string[] = [];
+  const closeTo = (lvl: number) => { while (olStack.length && olStack[olStack.length - 1].lvl > lvl) { out.push(`</li></${olStack.pop()!.tag}>`); } };
+  const closeAll = () => { while (olStack.length) out.push(`</li></${olStack.pop()!.tag}>`); };
+
+  function runHtml(r: Element, para: RP, ctx: { del?: boolean }): { html: string; blocks: string[]; breakKind?: "page" | "column" }[] {
+    const rp: RP = { ...para };
+    const rs = wa(kid(r, "rPr") ? kid(kid(r, "rPr"), "rStyle") : undefined, "val");
+    if (rs && !/^hyperlink$/i.test(rs)) Object.assign(rp, styleR(rs));
+    Object.assign(rp, rpOf(kid(r, "rPr")));
+    const parts: { html: string; blocks: string[]; breakKind?: "page" | "column" }[] = [];
+    let txt = "";
+    const flush = () => { if (txt) { parts.push({ html: wrapRun(txt, rp), blocks: [] }); txt = ""; } };
+    for (const c of Array.from(r.children)) {
+      switch (c.localName) {
+        case "t": case "delText": txt += esc(c.textContent ?? ""); break;
+        case "tab": txt += '<span style="white-space:pre">\t</span>'; break;
+        case "noBreakHyphen": txt += "-"; break;
+        case "sym": txt += esc(String.fromCodePoint(parseInt(wa(c, "char") ?? "20", 16) & 0xffff)); break;
+        case "br": { const t = wa(c, "type"); if (t === "page" || t === "column") { flush(); parts.push({ html: "", blocks: [], breakKind: t }); } else txt += "<br>"; break; }
+        case "drawing": {
+          flush();
+          const sa = saHtml.get(c);
+          if (sa) { parts.push({ html: "", blocks: [sa] }); stats.smartart++; break; }
+          const blip = c.getElementsByTagNameNS(NSW.a, "blip")[0];
+          const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
+          const src = id ? imgData.get(id) : undefined;
+          if (!src) { stats.unsupported++; break; }
+          const ext = c.getElementsByTagNameNS(NSW.wp, "extent")[0];
+          const dp = c.getElementsByTagNameNS(NSW.wp, "docPr")[0];
+          const wpx = ext ? Math.round(+ext.getAttribute("cx")! / 9525) : 0, hpx = ext ? Math.round(+ext.getAttribute("cy")! / 9525) : 0;
+          stats.images++;
+          parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${wpx ? ` style="width:${wpx}px;height:${hpx}px"` : ""}>`, blocks: [] });
+          break;
+        }
+        case "pict": case "object": case "footnoteReference": case "endnoteReference": case "commentReference": stats.unsupported++; break;
+        default: break;
+      }
+    }
+    flush();
+    void ctx;
+    return parts;
+  }
+
+  function inlineOf(p: Element, base: RP): { html: string; blocks: string[] } {
+    // returns inline html and block-level pieces (SmartArt, breaks) that must be emitted around the paragraph
+    let html = "";
+    const pieces: string[] = []; // sequence: paragraph html chunks and block html interleaved via markers
+    const seg: string[] = [""];
+    const walk = (el: Element, ctx: { del?: boolean; link?: string }) => {
+      for (const c of Array.from(el.children)) {
+        switch (c.localName) {
+          case "r": {
+            for (const part of runHtml(c, base, ctx)) {
+              if (part.breakKind) { pieces.push(seg.pop()!); pieces.push(`\u0001<div class="${part.breakKind === "page" ? "pgbrk" : "colbrk"}" contenteditable="false"${part.breakKind === "column" ? ' style="break-after:column"' : ""}><span>${part.breakKind === "page" ? "Разрыв страницы" : "Разрыв столбца"}</span></div>`); seg.push(""); }
+              else if (part.blocks.length) { pieces.push(seg.pop()!); part.blocks.forEach((b) => pieces.push("\u0001" + b)); seg.push(""); }
+              else seg[seg.length - 1] += part.html;
+            }
+            break;
+          }
+          case "hyperlink": {
+            const id = c.getAttributeNS(NSW.r, "id") ?? c.getAttribute("r:id"), an = wa(c, "anchor");
+            const href = id && rels[id] ? rels[id].target : an ? "#" + an : "";
+            const before = seg[seg.length - 1]; seg[seg.length - 1] = "";
+            walk(c, ctx);
+            const inner = seg[seg.length - 1]; seg[seg.length - 1] = before + (href ? `<a href="${escA(href)}">${inner}</a>` : inner);
+            break;
+          }
+          case "ins": case "del": {
+            const before = seg[seg.length - 1]; seg[seg.length - 1] = "";
+            walk(c, { ...ctx, del: c.localName === "del" });
+            const inner = seg[seg.length - 1]; seg[seg.length - 1] = before + `<${c.localName} class="tc">${inner}</${c.localName}>`;
+            break;
+          }
+          case "sdt": { const sc = kid(c, "sdtContent"); if (sc) walk(sc, ctx); break; }
+          case "smartTag": case "fldSimple": case "customXml": walk(c, ctx); break;
+          case "oMath": case "oMathPara": seg[seg.length - 1] += `<span class="eq">${esc(c.textContent ?? "")}</span>`; stats.unsupported++; break;
+          default: break;
+        }
+      }
+    };
+    walk(p, {});
+    html = seg.join("");
+    pieces.push(html);
+    return { html: "", blocks: pieces };
+  }
+
+  function paragraph(p: Element, inCell = false): { html: string; list?: { numId: string; lvl: number } ; inner: string; plain: boolean; css: string; tag: string } | { raw: string } {
+    stats.paragraphs++;
+    const ppr = kid(p, "pPr");
+    const sid = wa(kid(ppr, "pStyle"), "val") ?? undefined;
+    const hl = headingLevel(sid);
+    const pp: PP = { ...(hl ? {} : styleP(sid)), ...ppOf(ppr) };
+    const base: RP = hl ? {} : styleR(sid);
+    const numPr = kid(ppr, "numPr");
+    const numId = wa(kid(numPr, "numId"), "val"), lvl = +(wa(kid(numPr, "ilvl"), "val") ?? 0);
+    const isList = !!numPr && !!numId && numId !== "0" && !hl && !inCell;
+    const { blocks } = inlineOf(p, base);
+    const tag = hl ? `h${hl}` : "p";
+    const css = ppCss(pp, isList);
+    // blocks: alternating paragraph chunks and \u0001-prefixed block html
+    const chunks = blocks.filter((b) => b !== "" || blocks.length === 1);
+    const body = chunks.map((b) => (b.startsWith("\u0001") ? b.slice(1) : null));
+    if (body.every((b) => b === null)) {
+      const inner = chunks.join("") || "<br>";
+      return { html: `<${tag}${css}>${inner}</${tag}>`, list: isList ? { numId: numId!, lvl } : undefined, inner, plain: true, css, tag };
+    }
+    let html = "";
+    chunks.forEach((b, i) => { html += body[i] !== null ? body[i] : b ? `<${tag}${css}>${b}</${tag}>` : ""; });
+    return { raw: html };
+  }
+
+  function openList(numId: string, lvl: number, pp: string) {
+    const na = numAbs.get(numId);
+    const f = na ? absFmt.get(`${na.abs}:${lvl}`) : undefined;
+    const fmt = f?.fmt ?? "decimal";
+    const bullet = fmt === "bullet" || fmt === "none";
+    const tag = bullet ? "ul" : "ol";
+    const key = `${numId}:${lvl}`;
+    const prev = counters.get(key);
+    const start = prev !== undefined ? prev + 1 : na?.start.get(lvl) ?? f?.start ?? 1;
+    counters.set(key, start - 1);
+    stats.lists++;
+    out.push(`<${tag}${!bullet && start !== 1 ? ` start="${start}"` : ""}${!bullet && FMT[fmt] && FMT[fmt] !== "decimal" ? ` style="list-style-type:${FMT[fmt]}"` : ""}><li${pp}>`);
+    olStack.push({ numId, lvl, tag });
+  }
+  function emitListItem(numId: string, lvl: number, inner: string, css: string) {
+    const top = olStack[olStack.length - 1];
+    if (top && top.numId === numId && top.lvl === lvl) { out.push(`</li><li${css}>`); }
+    else if (top && lvl > top.lvl) { openList(numId, lvl, css); }
+    else {
+      closeTo(lvl);
+      const t2 = olStack[olStack.length - 1];
+      if (t2 && t2.numId === numId && t2.lvl === lvl) out.push(`</li><li${css}>`);
+      else { if (t2 && t2.lvl === lvl) out.push(`</li></${olStack.pop()!.tag}>`); openList(numId, lvl, css); }
+    }
+    const k = `${numId}:${lvl}`; counters.set(k, (counters.get(k) ?? 0) + 1);
+    out.push(inner);
+  }
+
+  function cellBlocks(tc: Element): string {
+    const saveOut = out.splice(0, out.length), saveStack = olStack; olStack = [];
+    body(tc, true);
+    const inner = out.splice(0, out.length).join(""); out.push(...saveOut); olStack = saveStack;
+    const m = /^<p( style="([^"]*)")?>((?:(?!<\/?p[ >]).)*)<\/p>$/s.exec(inner);
+    return m ? m[3] : inner.replace(/<p>/g, '<p style="margin:0">').replace(/<p style="/g, '<p style="margin:0;');
+  }
+  function table(t: Element) {
+    stats.tables++;
+    closeAll();
+    const tp = kid(t, "tblPr"), tb = kid(tp, "tblBorders");
+    const none = !!tb && ["top", "left", "bottom", "right", "insideH", "insideV"].every((s) => { const e = kid(tb, s); return !e || ["nil", "none"].includes(wa(e, "val") ?? ""); });
+    const grid = kids(kid(t, "tblGrid"), "gridCol").map((g) => +(wa(g, "w") ?? 0) / 15);
+    type Cell = { el: Element; c: number; cs: number; rs: number; r: number };
+    const rows = kids(t, "tr");
+    const cells: Cell[] = [], ownerAt = new Map<number, Cell>();
+    rows.forEach((tr, r) => {
+      let c = 0;
+      kids(tr, "trPr").forEach(() => 0);
+      for (const tc of kids(tr, "tc")) {
+        const tcp = kid(tc, "tcPr"), cs = +(wa(kid(tcp, "gridSpan"), "val") ?? 1), vm = kid(tcp, "vMerge");
+        if (vm && (wa(vm, "val") ?? "continue") === "continue") { const o = ownerAt.get(c); if (o) o.rs++; c += cs; continue; }
+        const cell: Cell = { el: tc, c, cs, rs: 1, r }; cells.push(cell); for (let k = 0; k < cs; k++) ownerAt.set(c + k, cell); c += cs;
+      }
+    });
+    let h = `<table class="wt${none ? " none" : ""}"><tbody>`;
+    let inHead = false;
+    rows.forEach((tr, r) => {
+      const hdr = !!kid(kid(tr, "trPr"), "tblHeader");
+      if (hdr && !inHead && r === 0) { h = h.replace("<tbody>", "<thead>"); inHead = true; }
+      if (!hdr && inHead) { h += "</thead><tbody>"; inHead = false; }
+      const hh = wa(kid(kid(tr, "trPr"), "trHeight"), "val");
+      h += `<tr${hh ? ` style="height:${px(+hh / 15)}"` : ""}>`;
+      for (const cell of cells.filter((x) => x.r === r)) {
+        const tcp = kid(cell.el, "tcPr");
+        const fill = wa(kid(tcp, "shd"), "fill"), va = wa(kid(tcp, "vAlign"), "val");
+        const w = r === 0 && cell.cs === 1 && grid[cell.c] ? grid[cell.c] : 0;
+        const css = [fill && fill !== "auto" ? `background-color:#${fill.toLowerCase()}` : "", va === "center" ? "vertical-align:middle" : va === "bottom" ? "vertical-align:bottom" : "", w ? `width:${px(w)}` : ""].filter(Boolean).join(";");
+        h += `<td${cell.cs > 1 ? ` colspan="${cell.cs}"` : ""}${cell.rs > 1 ? ` rowspan="${cell.rs}"` : ""}${css ? ` style="${css}"` : ""}>${cellBlocks(cell.el) || "<br>"}</td>`;
+      }
+      h += "</tr>";
+    });
+    h += inHead ? "</thead><tbody></tbody></table>" : "</tbody></table>";
+    out.push(h.replace("<thead><tr", "<thead><tr"));
+    out.push("<p><br></p>");
+  }
+  function body(parent: Element, inCell = false) {
+    for (const c of Array.from(parent.children)) {
+      switch (c.localName) {
+        case "p": {
+          const r = paragraph(c, inCell);
+          if ("raw" in r) { closeAll(); out.push(r.raw); break; }
+          if (r.list) { const li = r.css; emitListItem(r.list.numId, r.list.lvl, r.inner, li); }
+          else { closeAll(); out.push(r.html); }
+          break;
+        }
+        case "tbl": table(c); break;
+        case "sdt": { const sc = kid(c, "sdtContent"); if (sc) body(sc, inCell); break; }
+        case "customXml": case "ins": body(c, inCell); break;
+        default: break;
+      }
+    }
+    closeAll();
+  }
+  const bodyEl = doc.getElementsByTagNameNS(W, "body")[0];
+  body(bodyEl);
+  // an empty trailing paragraph produced after the last table is harmless; Word always needs one
+  let html = out.join("");
+  if (!html.trim()) html = "<p><br></p>";
+
+  /* page setup + header/footer */
+  const res: ReadResult = { html, stats };
+  const sect = Array.from(bodyEl.children).filter((e) => e.localName === "sectPr").pop();
+  if (sect) {
+    const sz = kid(sect, "pgSz"), mar = kid(sect, "pgMar");
+    if (sz) res.page = { landscape: wa(sz, "orient") === "landscape" || +(wa(sz, "w") ?? 0) > +(wa(sz, "h") ?? 1), w: +(wa(sz, "w") ?? 0) / 567, h: +(wa(sz, "h") ?? 0) / 567 };
+    if (mar && res.page) res.page.margins = { t: +(wa(mar, "top") ?? 1134) / 567, r: +(wa(mar, "right") ?? 1134) / 567, b: +(wa(mar, "bottom") ?? 1134) / 567, l: +(wa(mar, "left") ?? 1134) / 567 };
+    for (const k of ["header", "footer"] as const) {
+      const ref = kids(sect, k + "Reference").find((e) => (wa(e, "type") ?? "default") === "default");
+      const id = ref?.getAttributeNS(NSW.r, "id") ?? ref?.getAttribute("r:id");
+      if (id) { const x = await readRel(id); if (x) { const t = Array.from(parse(x).getElementsByTagNameNS(W, "p")).map((p) => p.textContent ?? "").join("\n").trim(); if (t) res[k] = t; } }
+    }
+  }
+  return res;
+}
