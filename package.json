@@ -25,6 +25,8 @@
     "pixelmatch": "^8.0.0",
     "playwright": "^1.66.1",
     "pngjs": "^7.0.0",
+    "svg-path-bbox": "^2.1.0",
+    "svgpath": "^2.8.0",
     "tailwindcss": "4.1.17",
     "tsx": "^4.23.16",
     "typescript": "5.9.3",

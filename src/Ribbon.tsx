@@ -512,24 +512,29 @@ function Insert({ c }: { c: AppCtx }) {
       <Group label="Иллюстрации">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="picture" label="Рисунки" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 236 }}>
+            <div style={{ width: 230 }}>
               <MenuItem icon="picture" label="Это устройство…" onClick={() => { close(); pickFile("image/*", insertImageFile); }} />
               <MenuItem icon="link" label="По URL-адресу…" onClick={() => { close(); c.ask("Рисунок по URL", [{ key: "u", label: "Адрес изображения" }]).then((r) => r?.u && ed.insertHTML(`<img src="${esc(r.u)}" style="max-width:100%">`)); }} />
-              <MenuSep />
-              <MenuItem icon="smartart" label="SmartArt…" onClick={() => { close(); c.sa.setGallery("insert"); }} />
-              <MenuSep />
-              <div className="menu-head">Фигуры</div>
+            </div>
+          )}
+        </Pop>
+        <Big icon="smartart" label="SmartArt" onClick={() => c.sa.setGallery("insert")} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="shapes" label="Фигуры" chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 230 }}>
               {([["rect", "Прямоугольник"], ["round", "Скруглённый прямоугольник"], ["ellipse", "Овал"], ["diamond", "Ромб"], ["triangle", "Треугольник"], ["hexagon", "Шестиугольник"]] as const).map(([k, n]) => (
                 <MenuItem key={k} icon="shapes" label={n} onClick={() => { close(); ed.insertHTML(`<div class="textbox" data-shape="${k}"><p>Текст</p></div><p><br></p>`); }} />
               ))}
-              <MenuSep />
-              <div className="menu-head">WordArt</div>
-              <div className="wa-grid" style={{ width: 236 }}>
-                {WORDART.map((w) => (
-                  <button key={w.id} className="wa-cell" title={w.name} aria-label={w.name} style={{ color: Array.isArray(w.fill) ? w.fill[0] : w.fill, WebkitTextStroke: w.stroke ? `0.6px ${w.stroke}` : undefined, fontWeight: w.bold ? 700 : 400, fontStyle: w.italic ? "italic" : undefined, textShadow: w.shadow ? "1px 1px 2px #0006" : w.glow ? `0 0 4px ${w.glow}` : undefined }}
-                    onClick={() => { close(); const f = Array.isArray(w.fill) ? `background:linear-gradient(90deg,${w.fill.join(",")});-webkit-background-clip:text;background-clip:text;color:transparent;` : `color:${w.fill};`; ed.insertHTML(`<div class="textbox wordart" data-shape="rect" style="${f}${w.stroke ? `-webkit-text-stroke:${w.sw ?? 0.8}px ${w.stroke};` : ""}${w.shadow ? "text-shadow:2px 3px 3px #0006;" : ""}${w.bold ? "font-weight:700;" : ""}${w.italic ? "font-style:italic;" : ""}"><p>Текст WordArt</p></div><p><br></p>`); }}>A</button>
-                ))}
-              </div>
+            </div>
+          )}
+        </Pop>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="wordart" label="WordArt" chev onClick={toggle} />}>
+          {(close) => (
+            <div className="wa-grid" style={{ width: 236 }}>
+              {WORDART.map((w) => (
+                <button key={w.id} className="wa-cell" title={w.name} aria-label={w.name} style={{ color: Array.isArray(w.fill) ? w.fill[0] : w.fill, WebkitTextStroke: w.stroke ? `0.6px ${w.stroke}` : undefined, fontWeight: w.bold ? 700 : 400, fontStyle: w.italic ? "italic" : undefined, textShadow: w.shadow ? "1px 1px 2px #0006" : w.glow ? `0 0 4px ${w.glow}` : undefined }}
+                  onClick={() => { close(); const f = Array.isArray(w.fill) ? `background:linear-gradient(90deg,${w.fill.join(",")});-webkit-background-clip:text;background-clip:text;color:transparent;` : `color:${w.fill};`; ed.insertHTML(`<div class="textbox wordart" data-shape="rect" style="${f}${w.stroke ? `-webkit-text-stroke:${w.sw ?? 0.8}px ${w.stroke};` : ""}${w.shadow ? "text-shadow:2px 3px 3px #0006;" : ""}${w.bold ? "font-weight:700;" : ""}${w.italic ? "font-style:italic;" : ""}"><p>Текст WordArt</p></div><p><br></p>`); }}>A</button>
+              ))}
             </div>
           )}
         </Pop>
@@ -588,7 +593,7 @@ function Insert({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="symbol" label="Символ" onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="symbol" label="Символ" chev onClick={toggle} />}>
           {(close) => (
             <div className="p-2 grid gap-[2px]" style={{ gridTemplateColumns: "repeat(10, 26px)" }}>
               {SYMBOLS.map((s, i) => <button key={i} className="sym-cell" onClick={() => { ed.exec("insertText", s); close(); }}>{s}</button>)}
@@ -720,15 +725,15 @@ function References({ c }: { c: AppCtx }) {
       <Group label="Оглавление">
         <Big icon="toc" label={"Вставить\nоглавление"} onClick={() => insertToc(c)} />
         <div className="rb-col">
-          <SmallRow icon="refresh" label="Обновить оглавление" disabled={!hasToc} onClick={() => updateToc(c)} />
-          <SmallRow icon="trash" color="#616161" label="Удалить оглавление" disabled={!hasToc} onClick={() => { ed.ref.current?.querySelector("[data-toc]")?.remove(); ed.bump(); }} />
+          <SmallRow icon="replace" label="Обновить оглавление" disabled={!hasToc} onClick={() => updateToc(c)} color="#2f8f4d" />
+          <SmallRow icon="trash" label="Удалить оглавление" disabled={!hasToc} onClick={() => { ed.ref.current?.querySelector("[data-toc]")?.remove(); ed.bump(); }} />
         </div>
       </Group>
       <Group label="Сноски">
         <Big icon="footnote" label={"Вставить\nсноску"} onClick={() => addNote(c, "fn")} />
         <div className="rb-col">
           <SmallRow icon="endnote" label="Вставить концевую сноску" onClick={() => addNote(c, "en")} />
-          <SmallRow icon="footnote" label="Показывать сноски" disabled={!hasFn} onClick={() => ed.ref.current?.querySelector(".fn-area")?.scrollIntoView({ block: "center" })} />
+          <SmallRow icon="showFn" label="Показывать сноски" disabled={!hasFn} onClick={() => ed.ref.current?.querySelector(".fn-area")?.scrollIntoView({ block: "center" })} />
           <SmallRow icon="showFn" label="Показывать концевые сноски" disabled={!hasEn} onClick={() => ed.ref.current?.querySelector(".en-area")?.scrollIntoView({ block: "center" })} />
         </div>
       </Group>
@@ -822,8 +827,8 @@ function Review({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Примечания">
         <Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} />
-        <Big icon="commentPrev" label="Предыдущее" disabled={!hasCm} onClick={() => c.stepComment(-1)} />
-        <Big icon="commentNext" label="Следующее" disabled={!hasCm} onClick={() => c.stepComment(1)} />
+        <Big icon="comment" label="Предыдущее" disabled={!hasCm} onClick={() => c.stepComment(-1)} />
+        <Big icon="comment" label="Следующее" disabled={!hasCm} onClick={() => c.stepComment(1)} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="commentDel" label="Удалить" chev disabled={!hasCm} onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 230 }}>

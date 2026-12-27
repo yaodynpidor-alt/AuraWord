@@ -595,7 +595,8 @@ export default function App() {
     const marker = ev && root?.contains(t) ? markerTarget(ev, t) : null;
     const items = marker ? [...markerMenu(ctx, marker)] : buildMenu(ctx, t);
     if (!items) return;
-    const withMini = !!(root && root.contains(t) && !marker && !t.closest(".smartart,table,.textbox,.cm,.hf,.hf-edit,sup.fnref,sup.enref,[data-field='page']") && !["IMG", "UL", "OL"].includes(t.tagName));
+    const s = window.getSelection();
+    const withMini = !!(s && !s.isCollapsed && root && root.contains(s.anchorNode) && !t.closest(".smartart,table") && t.tagName !== "IMG" && s.toString().trim());
     openMenu(x, y, items, withMini);
   }
 

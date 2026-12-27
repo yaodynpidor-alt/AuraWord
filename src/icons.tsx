@@ -1,4 +1,4 @@
-import { ICON_LAYERS } from "./iconLayers";
+
 // Compact outline icon set (20x20 grid). Sub-paths are separated automatically at every "M".
 export const ICON_PATHS: Record<string, string> = {
   undo: "M7.5 3L3.5 7l4 4M3.5 7h8a5 5 0 0 1 0 10H8.5",
@@ -179,25 +179,14 @@ const DOT = /^M[\d.]+ [\d.]+h\.01$/; // "dot" sub-path (list bullets, waffle): r
  * `sw` is in SCREEN PIXELS (non-scaling stroke).
  */
 export function Icon({ name, size = 20, color, sw, className }: { name: string; size?: number; color?: string; sw?: number; className?: string }) {
-  const layers = ICON_LAYERS[name];
   const d = ICON_PATHS[name];
-  if (!d && !layers) {
+  if (!d) {
     const msg = `[AuraWord] Unknown icon "${name}" (not defined in src/icons.tsx)`;
     if (import.meta.env.DEV) throw new Error(msg);
     console.error(msg);
     return <span className="icon-missing" style={{ width: size, height: size }} title={msg} />;
   }
-  if (layers) {
-    const lw = sw ?? strokeFor(size);
-    return (
-      <svg className={className} width={size} height={size} viewBox="0 0 20 20" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false" data-icon={name} style={{ flex: "none" }}>
-        {layers.map((l, li) => l.d.split(/(?=M)/).filter(Boolean).map((p, i) => (
-          <path key={li + "-" + i} d={p.trim()} vectorEffect="non-scaling-stroke" stroke={l.c ?? color ?? "currentColor"} fill={l.f ?? "none"} strokeWidth={DOT.test(p.trim()) ? Math.max(2, lw * 1.9) : lw * (l.sw ?? 1)} />
-        )))}
-      </svg>
-    );
-  }
-  const parts = (d as string).split(/(?=M)/).filter(Boolean);
+  const parts = d.split(/(?=M)/).filter(Boolean);
   const c = color ?? DEFAULT_COLOR[name] ?? "currentColor";
   const w = sw ?? strokeFor(size);
   return (
@@ -213,7 +202,6 @@ export function Icon({ name, size = 20, color, sw, className }: { name: string; 
       strokeLinejoin="round"
       aria-hidden
       focusable="false"
-      data-icon={name}
       style={{ flex: "none" }}
     >
       {parts.map((p, i) => (
@@ -223,5 +211,5 @@ export function Icon({ name, size = 20, color, sw, className }: { name: string; 
   );
 }
 
-export const iconNames = Array.from(new Set([...Object.keys(ICON_PATHS), ...Object.keys(ICON_LAYERS)]));
-export const hasIcon = (n: string) => n in ICON_PATHS || n in ICON_LAYERS;
+export const iconNames = Object.keys(ICON_PATHS);
+export const hasIcon = (n: string) => n in ICON_PATHS;
