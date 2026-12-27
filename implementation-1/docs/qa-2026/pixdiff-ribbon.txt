@@ -1,0 +1,7 @@
+Главная          diff px: 0 
+Вставка          diff px: 166 bbox x 887-944, y 108-115
+Макет            diff px: 504 bbox x 290-806, y 108-115
+Ссылки           diff px: 0 
+Рецензирование   diff px: 0 
+Вид              diff px: 0 
+Справка          diff px: 0 

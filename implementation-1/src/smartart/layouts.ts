@@ -1,0 +1,668 @@
+import { flatten, mkNode, type SANode } from "./model";
+import { gearPath, polar, ringArrow, sector, type Shp } from "./shapes";
+
+export type Cat = "list" | "process" | "cycle" | "hierarchy" | "relationship" | "matrix" | "pyramid" | "picture";
+export const CATS: { id: Cat; name: string }[] = [
+  { id: "list", name: "Список" }, { id: "process", name: "Процесс" }, { id: "cycle", name: "Цикл" }, { id: "hierarchy", name: "Иерархия" },
+  { id: "relationship", name: "Отношение" }, { id: "matrix", name: "Матрица" }, { id: "pyramid", name: "Пирамида" }, { id: "picture", name: "Рисунок" },
+];
+export interface LCtx { nodes: SANode[]; W: number; H: number }
+export interface LayoutDef {
+  id: string; name: string; cat: Cat; desc: string;
+  /** uniqueId suffix of the matching built-in Word layout (urn:microsoft.com/office/officeart/2005/8/layout/<wordId>); only set when known with confidence */
+  wordId?: string;
+  min: number; max: number; // limits for level-1 shapes
+  depth: 1 | 2 | 3; // number of outline levels the layout draws
+  /** org-chart layouts: the "Add Assistant" command is available (Word enables it only for these) */
+  asst?: boolean;
+  sample: { t: string; c?: string[] }[];
+  build: (c: LCtx) => Shp[];
+}
+export const bulletsOf = (nd: SANode) => flatten(nd.children).map((f) => "    ".repeat(Math.max(0, f.level - 1)) + f.node.text);
+
+/* -------- small builders -------- */
+const N = (nd: SANode, kind: string, x: number, y: number, w: number, h: number, ci: number, o: Partial<Shp> = {}): Shp => ({ nid: nd.id, kind, x, y, w, h, role: "node", ci, text: nd.text, ...o });
+const NB = (nd: SANode, kind: string, x: number, y: number, w: number, h: number, ci: number, o: Partial<Shp> = {}): Shp => N(nd, kind, x, y, w, h, ci, { bullets: bulletsOf(nd), ...o });
+const C = (kind: string, x: number, y: number, w: number, h: number, ci: number, o: Partial<Shp> = {}): Shp => ({ kind, x, y, w, h, role: "conn", ci, noText: true, arrow: true, ...o });
+const LINE = (pts: [number, number][], ci = 0, o: Partial<Shp> = {}): Shp => ({ kind: "line", x: 0, y: 0, w: 0, h: 0, role: "line", ci, pts, noText: true, arrow: true, ...o });
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+
+function gridPos(n: number, W: number, H: number, aspect: number, gapF = 0.1) {
+  let best = { w: 0, c: 1, r: n };
+  for (let c = 1; c <= n; c++) {
+    const r = Math.ceil(n / c);
+    // total height = r*h + (r-1)*gap with h = w*aspect and gap = w*gapF  →  w <= H / (r*aspect + (r-1)*gapF)
+    const w = Math.min(W / (c + (c - 1) * gapF), H / (r * aspect + (r - 1) * gapF));
+    if (w > best.w) best = { w, c, r };
+  }
+  const w = best.w, h = w * aspect, g = w * gapF;
+  const out: { x: number; y: number; w: number; h: number }[] = [];
+  const y0 = (H - (best.r * h + (best.r - 1) * g)) / 2;
+  for (let i = 0; i < n; i++) {
+    const row = Math.floor(i / best.c), inRow = Math.min(best.c, n - row * best.c);
+    const x0 = (W - (inRow * w + (inRow - 1) * g)) / 2;
+    out.push({ x: x0 + (i - row * best.c) * (w + g), y: y0 + row * (h + g), w, h });
+  }
+  return { cells: out, cols: best.c, rows: best.r, w, h, g };
+}
+
+/* ================= LIST ================= */
+const blockList = (kind: string, aspect: number): LayoutDef["build"] => ({ nodes, W, H }) => gridPos(nodes.length, W, H, aspect).cells.map((p, i) => N(nodes[i], kind, p.x, p.y, p.w, p.h, i));
+const vBulletList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, gap = 0.18;
+  const hk = nodes.map((x) => (x.children.length ? 1 : 0));
+  const units = n + sum(hk) * 1.0 + (n - 1) * gap;
+  const u = Math.min(H / units, 62);
+  let y = (H - u * units) / 2;
+  const out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    out.push(N(nd, "round", 0, y, W, u, i, { ta: "l", tb: [14, y + 2, W - 28, u - 4] }));
+    y += u;
+    if (hk[i]) { out.push({ nid: nd.id, kind: "rect", x: W * 0.06, y, w: W * 0.9, h: u, role: "label", ci: i, noText: false, bullets: bulletsOf(nd), ta: "l", text: "" }); y += u; }
+    y += u * gap;
+  });
+  return out;
+};
+const vBlockList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, g = 8, h = Math.min((H - (n - 1) * g) / n, 90), y0 = (H - (n * h + (n - 1) * g)) / 2, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const y = y0 + i * (h + g);
+    out.push(N(nd, "rect", 0, y, W * 0.3, h, i));
+    out.push({ nid: nd.id, kind: "rect", x: W * 0.3 + 4, y, w: W * 0.7 - 4, h, role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l" });
+  });
+  return out;
+};
+const vBoxList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, ph = Math.min(H / (2 * n + 0.45 * (n - 1)), 40), bh = ph * 1.5, g = ph * 0.45, tot = n * (ph / 2 + bh) + (n - 1) * g, out: Shp[] = [];
+  let y = (H - tot) / 2;
+  nodes.forEach((nd, i) => {
+    out.push({ nid: nd.id, kind: "rect", x: W * 0.02, y: y + ph / 2, w: W * 0.96, h: bh, role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l", tb: [W * 0.08, y + ph, W * 0.84, bh - ph * 0.5] });
+    out.push(N(nd, "round", W * 0.06, y, W * 0.55, ph, i, { bullets: undefined }));
+    y += ph / 2 + bh + g;
+  });
+  return out;
+};
+const hBulletList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, g = 8, w = (W - (n - 1) * g) / n, hh = Math.min(H * 0.22, 56), out: Shp[] = [];
+  const y0 = H * 0.06, bh = H * 0.88 - hh;
+  nodes.forEach((nd, i) => {
+    const x = i * (w + g);
+    out.push(N(nd, "roundTop", x, y0, w, hh, i, { bullets: undefined }));
+    out.push({ nid: nd.id, kind: "rect", x, y: y0 + hh, w, h: bh, role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l", va: "t" });
+  });
+  return out;
+};
+const groupedList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const rows = nodes.map((x) => Math.max(1, x.children.length)), n = nodes.length, g = 10, rg = 4;
+  const total = sum(rows), rh = Math.min((H - (n - 1) * g - (total - n) * rg) / total, 60);
+  let y = (H - (total * rh + (n - 1) * g + (total - n) * rg)) / 2;
+  const out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const gh = rows[i] * rh + (rows[i] - 1) * rg;
+    out.push(N(nd, "rect", 0, y, W * 0.3, gh, i));
+    const kids = nd.children.length ? nd.children : [null];
+    kids.forEach((k, j) => {
+      const yy = y + j * (rh + rg);
+      if (k) out.push({ nid: k.id, kind: "rect", x: W * 0.3 + 6, y: yy, w: W * 0.7 - 6, h: rh, role: "child", ci: i, text: k.text, ta: "l" });
+      else out.push({ kind: "rect", x: W * 0.3 + 6, y: yy, w: W * 0.7 - 6, h: rh, role: "child", ci: i, noText: true, arrow: true });
+    });
+    y += gh + g;
+  });
+  return out;
+};
+const linedList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const rows = nodes.map((x) => Math.max(1, x.children.length)), total = sum(rows), rh = Math.min(H / total, 56);
+  let y = (H - total * rh) / 2;
+  const out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const gh = rows[i] * rh;
+    out.push(LINE([[0, y], [W, y]], i, { lineW: 2 } as Partial<Shp>));
+    out.push({ nid: nd.id, kind: "rect", x: 0, y, w: W * 0.28, h: gh, role: "label", ci: i, text: nd.text, ta: "l", bold: true, va: "m" });
+    nd.children.forEach((k, j) => {
+      if (j) out.push(LINE([[W * 0.3, y + j * rh], [W, y + j * rh]], i, { op: 0.5 }));
+      out.push({ nid: k.id, kind: "rect", x: W * 0.3, y: y + j * rh, w: W * 0.7, h: rh, role: "label", ci: i, text: k.text, ta: "l", va: "m" });
+    });
+    y += gh;
+  });
+  return out;
+};
+const colTable = (stacked: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, g = 8, w = (W - (n - 1) * g) / n, mk = Math.max(1, ...nodes.map((x) => x.children.length)), hh = Math.min(H / (mk + 2), 54);
+  const kh = Math.min((H - hh - (mk) * 5) / mk, 54), out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const x = i * (w + g);
+    if (!stacked) {
+      out.push(N(nd, "round", x, 0, w, hh, i, { bullets: undefined }));
+      nd.children.forEach((k, j) => out.push({ nid: k.id, kind: "rect", x, y: hh + 5 + j * (kh + 5), w, h: kh, role: "child", ci: i, text: k.text }));
+    } else {
+      out.push(N(nd, "rect", x, H - hh, w, hh, i, { bullets: undefined }));
+      nd.children.forEach((k, j) => out.push({ nid: k.id, kind: "round", x, y: H - hh - 5 - (j + 1) * kh - j * 5, w, h: kh, role: "child", ci: i, text: k.text }));
+    }
+  });
+  return out;
+};
+const vChevronList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, g = 8, h = Math.min((H - (n - 1) * g) / n, 80), y0 = (H - (n * h + (n - 1) * g)) / 2, cw = W * 0.2, a = Math.min(h * 0.28, 18), out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const y = y0 + i * (h + g);
+    out.push(N(nd, "poly", 0, y, cw, h, i, { pts: [[0, y], [cw / 2, y + a], [cw, y], [cw, y + h - a], [cw / 2, y + h], [0, y + h - a]], tb: [2, y + a, cw - 4, h - 2 * a], bullets: undefined }));
+    out.push({ nid: nd.id, kind: "rect", x: cw + 6, y, w: W - cw - 6, h, role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l" });
+  });
+  return out;
+};
+const sqAccent: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, g = 10, h = Math.min((H - (n - 1) * g) / n, 70), y0 = (H - (n * h + (n - 1) * g)) / 2, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const y = y0 + i * (h + g);
+    out.push({ kind: "rect", x: 0, y, w: h * 0.45, h, role: "accent", ci: i, noText: true, arrow: true });
+    out.push({ nid: nd.id, kind: "rect", x: h * 0.45 + 4, y, w: W - h * 0.45 - 4, h, role: "child", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l" });
+  });
+  return out;
+};
+const trapList: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, g = 6, w = (W - (n - 1) * g) / n, hh = H * 0.34, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const x = i * (w + g);
+    out.push(N(nd, "trapezoid", x, H * 0.05, w, hh, i, { bullets: undefined }));
+    out.push({ nid: nd.id, kind: "rect", x: x + w * 0.04, y: H * 0.05 + hh + 6, w: w * 0.92, h: H * 0.85 - hh - 6, role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l", va: "t" });
+  });
+  return out;
+};
+const vCurved: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, h = Math.min(H / (n * 1.25), 56), g = (H - n * h) / Math.max(1, n), out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const y = g / 2 + i * (h + g), bulge = Math.sin((Math.PI * (i + 0.5)) / n) * W * 0.08, d = h * 0.95;
+    out.push(N(nd, "ellipse", 6 + bulge, y + (h - d) / 2, d, d, i, { bullets: undefined, noText: true, text: String(i + 1) }));
+    out.push({ nid: nd.id, kind: "round", x: W * 0.16 + bulge, y, w: W * 0.84 - bulge, h, role: "child", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l" });
+  });
+  return out;
+};
+
+/* ================= PROCESS ================= */
+function linearRow(nodes: SANode[], W: number, H: number, o: { kind: string; gapF: number; aspect: number; sep: "arrow" | "none"; chev?: boolean; ratioMax?: number }) {
+  const n = nodes.length;
+  const w = W / (n + (n - 1) * o.gapF), h = Math.min(w * o.aspect, H * 0.9), y = (H - h) / 2, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const x = i * w * (1 + o.gapF);
+    out.push(NB(nd, o.kind, x, y, w, h, i));
+    if (i < n - 1 && o.sep === "arrow") out.push(C("rightArrow", x + w + w * o.gapF * 0.15, y + h / 2 - w * 0.14, w * o.gapF * 0.7, w * 0.28, i));
+  });
+  return out;
+}
+const basicProcess: LayoutDef["build"] = ({ nodes, W, H }) => linearRow(nodes, W, H, { kind: "rect", gapF: 0.4, aspect: 0.6, sep: "arrow" });
+const vProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, gf = 0.45, h = Math.min(H / (n + (n - 1) * gf), 70), w = Math.min(W, h * 3.6), x = (W - w) / 2, y0 = (H - (n * h + (n - 1) * h * gf)) / 2, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const y = y0 + i * h * (1 + gf);
+    out.push(NB(nd, "round", x, y, w, h, i));
+    if (i < n - 1) out.push(C("downArrow", W / 2 - h * 0.22, y + h + h * gf * 0.12, h * 0.44, h * gf * 0.76, i));
+  });
+  return out;
+};
+const altFlow: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, w = W / (n * 0.9 + 0.5), h = Math.min(H * 0.34, w * 0.7), out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const up = i % 2 === 0, x = i * w * 0.9, y = up ? H * 0.5 - h - 10 : H * 0.5 + 10;
+    out.push(NB(nd, "round", x, y, w, h, i));
+    if (i < n - 1) out.push(C("rightArrow", x + w * 0.62, H / 2 - h * 0.14, w * 0.55, h * 0.28, i, { rot: up ? 26 : -26 }));
+  });
+  return out;
+};
+const chevronProc = (kind: "chev" | "closed"): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, a = 0.38, w = W / (n - (n - 1) * 0.28 * 0 + 0) / (1 - a * 0.0), step = W / (n + a * 0.5), cw = step * (1 + a * 0.5), h = Math.min(cw * 0.5, H * 0.45), out: Shp[] = [];
+  void w;
+  const hasKids = nodes.some((x) => x.children.length);
+  const y = hasKids ? H * 0.12 : (H - h) / 2;
+  nodes.forEach((nd, i) => {
+    out.push(N(nd, kind === "closed" && i === 0 ? "homePlate" : "chevron", i * step, y, cw, h, i, { bullets: undefined }));
+    if (nd.children.length) out.push({ nid: nd.id, kind: "rect", x: i * step + step * 0.12, y: y + h + 8, w: step * 0.85, h: H - y - h - 14, role: "label", ci: i, text: "", bullets: bulletsOf(nd), ta: "l", va: "t" });
+  });
+  return out;
+};
+const blockProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, out: Shp[] = [{ kind: "rightArrow", x: 0, y: H * 0.1, w: W, h: H * 0.8, role: "bg", ci: 0, noText: true, arrow: true }];
+  const g = 10, w = (W * 0.8 - (n - 1) * g) / n, h = H * 0.42;
+  nodes.forEach((nd, i) => out.push(NB(nd, "round", W * 0.04 + i * (w + g), (H - h) / 2, w, h, i)));
+  return out;
+};
+const incArrows: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, step = W / (n + 0.3), w = step * 1.3, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const h = H * (0.38 + (0.52 * (n > 1 ? i : 1)) / Math.max(1, n - 1));
+    out.push(NB(nd, "homePlate", i * step, (H - h) / 2, w, h, i, { ta: "l" }));
+  });
+  return out;
+};
+const contArrow: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, out: Shp[] = [{ kind: "rightArrow", x: 0, y: H * 0.5, w: W, h: H * 0.42, role: "bg", ci: 0, noText: true, arrow: true }];
+  const w = W * 0.88 / n;
+  nodes.forEach((nd, i) => {
+    out.push({ nid: nd.id, kind: "rect", x: i * w + 6, y: H * 0.04, w: w - 4, h: H * 0.36, role: "label", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l", va: "b" });
+    out.push({ kind: "ellipse", x: i * w + 10, y: H * 0.5 + H * 0.21 - 9, w: 18, h: 18, role: "accent", ci: i, noText: true, arrow: true });
+  });
+  return out;
+};
+const procArrows: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, step = W / (n + 0.25), w = step * 1.2, h = Math.min(H * 0.5, w * 0.8), out: Shp[] = [];
+  nodes.forEach((nd, i) => out.push(NB(nd, "homePlate", i * step, (H - h) / 2, w, h, i)));
+  return out;
+};
+const timeline = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, w = W / n, ym = H / 2, out: Shp[] = [{ kind: "rightArrow", x: 0, y: ym - 14, w: W, h: 28, role: "bg", ci: 0, noText: true, arrow: true }];
+  nodes.forEach((nd, i) => {
+    const cx = i * w + w / 2, up = i % 2 === 0;
+    out.push({ kind: "ellipse", x: cx - 11, y: ym - 11, w: 22, h: 22, role: "accent", ci: i, noText: true, arrow: true });
+    if (circle) out.push(LINE([[cx, up ? ym - 11 : ym + 11], [cx, up ? ym - H * 0.14 : ym + H * 0.14]], i));
+    const bw = circle ? Math.min(w * 1.7, 200) : w - 8, bx = Math.max(0, Math.min(W - bw, cx - bw / 2));
+    if (circle) out.push(N(nd, "round", bx, up ? H * 0.04 : ym + H * 0.14, bw, H * 0.3, i, { bullets: bulletsOf(nd) }));
+    else out.push({ nid: nd.id, kind: "rect", x: i * w + 4, y: up ? H * 0.06 : ym + 24, w: w - 8, h: H * 0.34, role: "label", ci: i, text: nd.text, bullets: bulletsOf(nd), va: up ? "b" : "t" });
+  });
+  return out;
+};
+const steps = (up: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, w = W / (n * 1.0 + 0.2), h = Math.min(H / (n + 0.8) * 1.15, 80), out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const k = up ? i : n - 1 - i;
+    const x = i * (W - w * 1.05) / Math.max(1, n - 1), y = H - h - k * ((H - h) / Math.max(1, n - 1));
+    out.push(NB(nd, "rect", n === 1 ? (W - w) / 2 : x, n === 1 ? (H - h) / 2 : y, w * 1.05, h, i));
+    if (i < n - 1) out.push(C(up ? "upArrow" : "downArrow", x + w * 1.05 / 2 - 9 + w * 0.5, up ? y - 22 : y + h + 2, 18, 20, i, { rot: 0 }));
+  });
+  return out;
+};
+const snake = (round: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length;
+  let cols = Math.max(1, Math.min(n, Math.round(Math.sqrt((n * W) / (H * 1.3))))); if (n <= 4) cols = n <= 3 ? n : 2; if (n >= 5 && n <= 6) cols = 3;
+  const rows = Math.ceil(n / cols), gf = 0.38, w = Math.min(W / (cols + (cols - 1) * gf), (H / (rows + (rows - 1) * gf)) / (round ? 1 : 0.6)), h = round ? w : w * 0.6, gx = w * gf, gy = h * (round ? 0.38 : 0.45), out: Shp[] = [];
+  const x0 = (W - (cols * w + (cols - 1) * gx)) / 2, y0 = (H - (rows * h + (rows - 1) * gy)) / 2;
+  nodes.forEach((nd, i) => {
+    const r = Math.floor(i / cols), cI = i % cols, c = r % 2 ? cols - 1 - cI : cI, x = x0 + c * (w + gx), y = y0 + r * (h + gy);
+    out.push(NB(nd, round ? "ellipse" : "rect", x, y, w, h, i));
+    if (i < n - 1) {
+      const lastInRow = cI === cols - 1;
+      if (!lastInRow) out.push(C("rightArrow", r % 2 ? x - gx * 0.85 : x + w + gx * 0.15, y + h / 2 - w * 0.12, gx * 0.7, w * 0.24, i, { rot: r % 2 ? 180 : 0 }));
+      else out.push(C("downArrow", x + w / 2 - w * 0.12, y + h + gy * 0.12, w * 0.24, gy * 0.76, i));
+    }
+  });
+  return out;
+};
+const equation = (vertical: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length;
+  if (n === 1) { const d = Math.min(W, H) * 0.8; return [N(nodes[0], "ellipse", (W - d) / 2, (H - d) / 2, d, d, 0)]; }
+  const L = vertical ? H : W, T = vertical ? W : H, unit = L / (n + (n - 1) * 0.6 + 0.4);
+  const d = Math.min(unit, T * 0.8), res = Math.min(unit * 1.4, T * 0.9), out: Shp[] = [];
+  const total = (n - 1) * d + res + (n - 1) * d * 0.6;
+  let p = (L - total) / 2;
+  nodes.forEach((nd, i) => {
+    const last = i === n - 1, s = last ? res : d, q = (T - s) / 2;
+    out.push(N(nd, "ellipse", vertical ? q : p, vertical ? p : q, s, s, i));
+    p += s;
+    if (!last) { const g = d * 0.6, k = Math.min(d * 0.4, g * 0.8); out.push(C(i === n - 2 ? "equals" : "plus", vertical ? (T - k) / 2 : p + (g - k) / 2, vertical ? p + (g - k) / 2 : (T - k) / 2, k, k, i)); p += g; }
+  });
+  return out;
+};
+
+/* ================= CYCLE ================= */
+function ring(n: number, W: number, H: number, dF = 0.55) {
+  const R0 = Math.min(W, H) / 2, d = n === 1 ? R0 * 1.4 : Math.min(R0 * dF, R0 * 2 * Math.sin(Math.PI / n) * 0.78), R = n === 1 ? 0 : R0 - d / 2 - 4;
+  return { cx: W / 2, cy: H / 2, R, d, R0 };
+}
+const cycleBuild = (kind: "basic" | "text" | "block" | "nondir" | "cont" | "multi"): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, { cx, cy, R, d } = ring(n, W, H, kind === "block" ? 0.5 : 0.52), out: Shp[] = [];
+  if (kind === "nondir" && n > 1) out.push({ kind: "path", x: cx - R, y: cy - R, w: 2 * R, h: 2 * R, d: `M${cx - R} ${cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`, role: "line", ci: 0, noText: true, arrow: true, op: 0.5 });
+  nodes.forEach((nd, i) => {
+    const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
+    if (kind === "block") out.push(NB(nd, "round", px - d * 0.75, py - d * 0.45, d * 1.5, d * 0.9, i));
+    else if (kind === "text") out.push(N(nd, "ellipse", px - d / 2, py - d / 2, d, d, i, { role: "child" }));
+    else out.push(NB(nd, "ellipse", px - d / 2, py - d / 2, d, d, i));
+    if (n > 1 && kind !== "nondir") {
+      const half = (180 / n);
+      if (kind === "cont" || kind === "text") {
+        const gapA = (d / 2 + 8) / R * (180 / Math.PI);
+        out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d: ringArrow(cx, cy, R, Math.max(10, d * 0.28), a + gapA, a + 360 / n - gapA), role: "conn", ci: i, noText: true, arrow: true });
+      } else {
+        const [ax, ay] = polar(cx, cy, R, a + half), s = d * 0.32;
+        if (kind === "multi") { out.push(C("rightArrow", ax - s * 0.6, ay - s * 0.55, s * 1.2, s * 0.5, i, { rot: a + half })); out.push(C("leftArrow", ax - s * 0.6, ay + s * 0.05, s * 1.2, s * 0.5, i, { rot: a + half })); }
+        else out.push(C("rightArrow", ax - s * 0.6, ay - s * 0.5, s * 1.2, s, i, { rot: a + half }));
+      }
+    }
+  });
+  return out;
+};
+const segCycle: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 2, r0 = R * 0.36, gap = n > 1 ? 2.5 : 0, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const a0 = (i * 360) / n + gap, a1 = ((i + 1) * 360) / n - gap, am = (a0 + a1) / 2, [tx, ty] = polar(cx, cy, (R + r0) / 2, am), bw = Math.min(R * 0.7, R * 2 * Math.sin(Math.PI / n) * 0.55 + 20);
+    out.push(N(nd, "path", cx - R, cy - R, 2 * R, 2 * R, i, { d: n === 1 ? sector(cx, cy, r0, R, 0, 359.9) : sector(cx, cy, r0, R, a0, a1), tb: [tx - bw / 2, ty - bw * 0.3, bw, bw * 0.6] }));
+  });
+  return out;
+};
+const pie: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 2, out: Shp[] = [];
+  nodes.forEach((nd, i) => {
+    const a0 = (i * 360) / n, a1 = ((i + 1) * 360) / n, am = (a0 + a1) / 2, [tx, ty] = polar(cx, cy, R * 0.62, am), bw = Math.min(R * 0.9, R * 2 * Math.sin(Math.PI / n) * 0.6 + 24);
+    out.push(N(nd, "path", cx - R, cy - R, 2 * R, 2 * R, i, { d: n === 1 ? sector(cx, cy, 0, R, 0, 359.9) : sector(cx, cy, 0, R, a0, a1), tb: [tx - bw / 2, ty - bw * 0.3, bw, bw * 0.6] }));
+  });
+  return out;
+};
+function radialItems(nodes: SANode[]) { const c = nodes[0]; return { c, around: c.children.length ? c.children : nodes.slice(1) }; }
+const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const { c, around } = radialItems(nodes), n = around.length, out: Shp[] = [];
+  const R0 = Math.min(W, H) / 2, cd = R0 * (kind === "venn" ? 0.78 : 0.64), od = n ? Math.min(R0 * 0.56, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.7) : 0, R = R0 - od / 2 - 3, cx = W / 2, cy = H / 2;
+  around.forEach((nd, i) => {
+    const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
+    if (kind === "venn") { out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text, op: 0.6, ta: "c" }); return; }
+    const [ax, ay] = polar(cx, cy, (R + cd / 2 + od / 2) / 2, a), s = Math.max(10, (R - cd / 2 - od / 2) * 0.8);
+    out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: kind === "conv" ? a + 270 : a + 90 }));
+    out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text });
+  });
+  out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, op: kind === "venn" ? 0.9 : undefined });
+  return out;
+};
+
+/* ================= HIERARCHY ================= */
+interface TNode { nd: SANode; depth: number; pos: number; kids: TNode[]; asst?: boolean }
+function buildTree(nodes: SANode[], maxDepth: number): { roots: TNode[]; leaves: number; levels: number } {
+  let leaf = 0, levels = 1;
+  const rec = (nd: SANode, depth: number, asst = false): TNode => {
+    levels = Math.max(levels, depth + 1);
+    const as = nd.children.filter((c) => c.asst), reg = nd.children.filter((c) => !c.asst);
+    // assistants get their own lane (a leaf lane, left of the parent's regular children) and their own row; regular children move one row down
+    const asstT: TNode[] = depth + 1 < maxDepth ? as.map((a) => { levels = Math.max(levels, depth + 2); return { nd: a, depth: depth + 1, pos: leaf++, kids: [], asst: true }; }) : [];
+    const shift = asstT.length ? 1 : 0;
+    const regT = depth + 1 < maxDepth ? reg.map((k) => rec(k, depth + 1 + shift)) : [];
+    const t: TNode = { nd, depth, pos: 0, kids: [...asstT, ...regT], asst };
+    t.pos = regT.length ? (regT[0].pos + regT[regT.length - 1].pos) / 2 : leaf++;
+    return t;
+  };
+  const roots = nodes.map((r) => rec(r, 0));
+  return { roots, leaves: Math.max(1, leaf), levels };
+}
+type TreeKind = "org" | "hier" | "nameTitle" | "half" | "picCircle" | "labeled";
+const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMax = 3): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const { roots, leaves, levels } = buildTree(nodes, depthMax), out: Shp[] = [];
+  const lanes = leaves, L = horizontal ? W : H, T = horizontal ? H : W;
+  const labelW = kind === "labeled" ? (horizontal ? 0 : 0) : 0;
+  void labelW;
+  const gapF = 0.5;
+  let nw: number, nh: number;
+  if (horizontal) { nh = Math.min(T / (lanes * 1.35), 54); nw = Math.min(L / (levels * (1 + gapF)) * 1.05, 150); }
+  else { nw = Math.min(T / (lanes * 1.2), 140); nh = Math.min(L / (levels * (1 + gapF + 0.2)), kind === "nameTitle" ? 64 : kind === "picCircle" ? 70 : 56); }
+  if (kind === "picCircle") { nw = Math.max(nw, nh * 1.6); const cap = (T / lanes) * 0.96; if (nw > cap) { nw = cap; nh = Math.min(nh, nw / 1.6); } } // never wider than its lane → stays inside the canvas
+  const lvlStep = horizontal ? (L - nw) / Math.max(1, levels - 1) : (L - nh) / Math.max(1, levels - 1);
+  const stepL = levels === 1 ? 0 : Math.min(lvlStep, (horizontal ? nw : nh) * (1 + gapF + 0.3));
+  const offL = ((horizontal ? L - nw : L - nh) - stepL * (levels - 1)) / 2;
+  const lanePitch = T / lanes;
+  const posOf = (t: TNode) => { const lane = (t.pos + 0.5) * lanePitch; return horizontal ? { x: offL + t.depth * stepL, y: lane - nh / 2 } : { x: lane - nw / 2, y: offL + t.depth * stepL }; };
+  if (kind === "labeled") for (let d = 0; d < levels; d++) { const p = offL + d * stepL; out.push(horizontal ? { kind: "rect", x: p - 4, y: 0, w: nw + 8, h: H, role: "bg", ci: d, noText: true, arrow: true } : { kind: "rect", x: 0, y: p - 4, w: W, h: nh + 8, role: "bg", ci: d, noText: true, arrow: true }); }
+  let idx = 0;
+  const conns: [number, number][][] = [];
+  const walk = (t: TNode, parent?: TNode) => {
+    const { x, y } = posOf(t), ci = t.depth === 0 ? idx++ % 6 : t.depth;
+    const nodeKind = kind === "picCircle" ? "round" : rounded || kind === "hier" ? "round" : "rect";
+    if (kind === "nameTitle") {
+      out.push(N(t.nd, "rect", x, y, nw, nh * 0.62, ci, { text: t.nd.text.split("\n")[0], bullets: undefined }));
+      out.push({ nid: t.nd.id, kind: "rect", x, y: y + nh * 0.62, w: nw, h: nh * 0.38, role: "child", ci, text: t.nd.text.split("\n").slice(1).join(" "), noText: false });
+    } else if (kind === "half") {
+      out.push(N(t.nd, "rect", x, y + nh * 0.18, nw, nh * 0.82, ci, { bullets: undefined }));
+      out.push({ kind: "path", x, y, w: nw, h: nh, d: `M${x + nw * 0.3} ${y + nh * 0.18}a${nw * 0.2} ${nh * 0.18} 0 0 1 ${nw * 0.4} 0z`, role: "accent", ci, noText: true, arrow: true });
+    } else if (kind === "picCircle") {
+      const d = nh;
+      out.push({ nid: t.nd.id, kind: "ellipse", x, y, w: d, h: d, role: "accent", ci, pic: true, noText: true });
+      out.push(N(t.nd, nodeKind, x + d * 0.7, y + d * 0.1, nw - d * 0.7, d * 0.8, ci, { role: "child", ta: "l", bullets: undefined, tb: [x + d * 0.85, y + d * 0.12, nw - d * 1.0, d * 0.76] }));
+    } else out.push(N(t.nd, nodeKind, x, y, nw, nh, ci, { bullets: undefined }));
+    if (parent) {
+      const a = posOf(parent), p0: [number, number] = horizontal ? [a.x + nw, a.y + nh / 2] : [a.x + nw / 2, a.y + nh], p1: [number, number] = horizontal ? [x, y + nh / 2] : [x + nw / 2, y];
+      const mid = horizontal ? (p0[0] + p1[0]) / 2 : (p0[1] + p1[1]) / 2;
+      if (t.asst && !horizontal) { const side: [number, number] = [x + nw / 2 < a.x + nw / 2 ? x + nw : x, y + nh / 2]; conns.push([p0, [p0[0], side[1]], side]); }
+      else conns.push(horizontal ? [p0, [mid, p0[1]], [mid, p1[1]], p1] : [p0, [p0[0], mid], [p1[0], mid], p1]);
+    }
+    t.kids.forEach((k) => walk(k, t));
+  };
+  roots.forEach((r) => walk(r));
+  // connectors beneath nodes
+  const lines: Shp = { kind: "path", x: 0, y: 0, w: W, h: H, d: conns.map((c) => "M" + c.map((p) => `${Math.round(p[0] * 10) / 10} ${Math.round(p[1] * 10) / 10}`).join("L")).join(""), role: "line", ci: 0, noText: true, arrow: true };
+  return [lines, ...out];
+};
+const hierLevels: LayoutDef["build"] = ({ nodes, W, H }) => {
+  // Horizontal multi-level: header chevrons per level + columns of boxes
+  const { roots, leaves, levels } = buildTree(nodes, 3), out: Shp[] = [];
+  const colW = W / levels, hh = 34, bh = Math.min((H - hh - 8) / leaves - 6, 44);
+  for (let d = 0; d < levels; d++) out.push({ kind: "chevron", x: d * colW, y: 0, w: d === levels - 1 ? colW : colW + 8, h: hh, role: "accent", ci: d, noText: true, arrow: true });
+  const walk = (t: TNode) => { out.push(N(t.nd, "round", t.depth * colW + 6, hh + 8 + (t.pos + 0.5) * ((H - hh - 8) / leaves) - bh / 2, colW - 14, bh, t.depth, { role: t.depth ? "child" : "node", bullets: undefined })); t.kids.forEach(walk); };
+  roots.forEach(walk);
+  return out;
+};
+
+/* ================= RELATIONSHIP ================= */
+const balance: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const out: Shp[] = [], bw = W * 0.4, bh = H * 0.58, by = H * 0.08;
+  out.push({ kind: "poly", x: W / 2 - 24, y: H * 0.78, w: 48, h: H * 0.18, pts: [[W / 2, H * 0.74], [W / 2 + 26, H * 0.96], [W / 2 - 26, H * 0.96]], role: "accent", ci: 0, noText: true, arrow: true });
+  out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: [[W * 0.06, H * 0.69], [W * 0.94, H * 0.69], [W * 0.94, H * 0.74], [W * 0.06, H * 0.74]], role: "accent", ci: 0, noText: true, arrow: true });
+  nodes.slice(0, 2).forEach((nd, i) => out.push(NB(nd, "round", i ? W - bw - W * 0.04 : W * 0.04, by, bw, bh, i, { va: "m" })));
+  return out;
+};
+const funnel: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const out: Shp[] = [], items = nodes.length > 1 ? nodes.slice(0, -1) : [], last = nodes[nodes.length - 1], n = items.length;
+  out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: [[W * 0.22, H * 0.33], [W * 0.78, H * 0.33], [W * 0.56, H * 0.84], [W * 0.44, H * 0.84]], role: "bg", ci: 0, noText: true, arrow: true });
+  const d = Math.min(H * 0.38, W * 0.6 / Math.max(1, n) * 1.4);
+  items.forEach((nd, i) => { const x = W / 2 - (n * d * 0.78 + d * 0.22) / 2 + i * d * 0.78; out.push({ nid: nd.id, kind: "ellipse", x, y: H * 0.02 + (i % 2) * 8, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.82 }); });
+  out.push(N(last, "round", W * 0.3, H * 0.86, W * 0.4, H * 0.13, n, { bullets: undefined }));
+  return out;
+};
+const gears: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const R = Math.min(W, H) / 2, specs = [{ cx: W * 0.5 - R * 0.3, cy: H * 0.5 + R * 0.12, r: R * 0.58, t: 12, rot: 0 }, { cx: W * 0.5 + R * 0.62, cy: H * 0.5 - R * 0.42, r: R * 0.44, t: 9, rot: 20 }, { cx: W * 0.5 + R * 0.68, cy: H * 0.5 + R * 0.58, r: R * 0.34, t: 7, rot: 8 }];
+  return nodes.slice(0, 3).map((nd, i) => { const s = specs[i]; return N(nd, "path", s.cx - s.r, s.cy - s.r, 2 * s.r, 2 * s.r, i, { d: gearPath(s.cx, s.cy, s.r, s.t, s.rot), tb: [s.cx - s.r * 0.45, s.cy - s.r * 0.3, s.r * 0.9, s.r * 0.6] }); });
+};
+const arrowsRel = (kind: "opposing" | "conv" | "div" | "counter"): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const out: Shp[] = [];
+  if (kind === "opposing" || kind === "counter") {
+    const [a, b] = nodes;
+    if (kind === "opposing") { if (a) out.push(NB(a, "rightArrow", 0, H * 0.06, W, H * 0.4, 0)); if (b) out.push(NB(b, "leftArrow", 0, H * 0.54, W, H * 0.4, 1)); }
+    else { if (a) out.push(NB(a, "upArrow", 0, 0, W * 0.4, H, 0)); if (b) out.push(NB(b, "downArrow", W * 0.6, 0, W * 0.4, H, 1)); if (a) out.push({ kind: "rect", x: W * 0.42, y: 0, w: W * 0.16, h: H, role: "label", ci: 0, noText: true, arrow: true }); }
+    return out;
+  }
+  const items = kind === "conv" ? nodes.slice(0, -1) : nodes.slice(1), hub = kind === "conv" ? nodes[nodes.length - 1] : nodes[0], n = Math.max(1, items.length);
+  const h = Math.min((H - (n - 1) * 8) / n, 60), iw = W * 0.3, y0 = (H - (n * h + (n - 1) * 8)) / 2;
+  const hx = kind === "conv" ? W * 0.68 : 0, ix = kind === "conv" ? 0 : W * 0.7;
+  out.push(N(hub, "round", hx, H * 0.22, W * 0.32, H * 0.56, 0));
+  items.forEach((nd, i) => {
+    const y = y0 + i * (h + 8);
+    out.push(N(nd, "round", ix, y, iw, h, i + 1, { bullets: undefined }));
+    out.push(C("rightArrow", W * 0.34, y + h / 2 - 14, W * 0.3, 28, i + 1, { rot: 0, ...(kind === "div" ? {} : {}) }));
+  });
+  return out;
+};
+const venn = (kind: "basic" | "linear" | "stacked"): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, out: Shp[] = [];
+  if (kind === "stacked") {
+    const D = Math.min(W, H);
+    nodes.forEach((nd, i) => { const d = D * (1 - (i * 0.8) / Math.max(1, n)); out.push({ nid: nd.id, kind: "ellipse", x: (W - D) / 2 + (D - d) / 2, y: (H - D) / 2 + (D - d), w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.7, tb: [(W - D) / 2 + (D - d) / 2 + d * 0.25, (H - D) / 2 + (D - d) + d * 0.04, d * 0.5, d * 0.16], va: "t" }); });
+    return out;
+  }
+  if (kind === "linear" || n <= 2) {
+    const d = Math.min(H * 0.9, W / (n * 0.7 + 0.3)), step = d * 0.7;
+    nodes.forEach((nd, i) => out.push({ nid: nd.id, kind: "ellipse", x: (W - (step * (n - 1) + d)) / 2 + i * step, y: (H - d) / 2, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.65, tb: [(W - (step * (n - 1) + d)) / 2 + i * step + (i === 0 ? d * 0.12 : i === n - 1 ? d * 0.4 : d * 0.32), (H - d) / 2 + d * 0.3, d * (n === 1 ? 0.7 : 0.46), d * 0.4] }));
+    return out;
+  }
+  const R0 = Math.min(W, H) / 2, d = R0 * (n === 3 ? 1.1 : 0.9), R = R0 - d / 2 + (n === 3 ? 4 : 0);
+  nodes.forEach((nd, i) => { const [px, py] = polar(W / 2, H / 2, R * (n === 3 ? 0.62 : 0.8), (i * 360) / n); out.push({ nid: nd.id, kind: "ellipse", x: px - d / 2, y: py - d / 2, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.6, tb: (() => { const [tx, ty] = polar(W / 2, H / 2, R * (n === 3 ? 0.9 : 1.08), (i * 360) / n); return [tx - d * 0.25, ty - d * 0.14, d * 0.5, d * 0.28] as [number, number, number, number]; })() }); });
+  return out;
+};
+const target: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, D = Math.min(H, W * 0.55), out: Shp[] = [], cx = D / 2 + 4, cy = H / 2;
+  for (let i = 0; i < n; i++) { const d = D * (1 - i / n), x = cx - d / 2, y = cy + D / 2 - d; out.push({ nid: nodes[i].id, kind: "ellipse", x, y, w: d, h: d, role: "node", ci: i, noText: true, text: "" }); }
+  nodes.forEach((nd, i) => {
+    const d = D * (1 - i / n), ty = cy + D / 2 - d + (d / n) * 0.5, lh = Math.min(H / n, 60);
+    const ly = (H - n * lh) / 2 + i * lh + lh / 2;
+    out.push(LINE([[cx, ty], [D + 24, ly]], i, { op: 0.7 }));
+    out.push({ nid: nd.id, kind: "rect", x: D + 28, y: ly - lh / 2, w: W - D - 32, h: lh, role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
+  });
+  return out;
+};
+const circleRel: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const { c, around } = radialItems(nodes), n = around.length, R0 = Math.min(W, H) / 2, cd = R0 * 0.8, od = n ? Math.min(R0 * 0.62, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.9) : 0, R = R0 - od / 2 - 2, out: Shp[] = [];
+  around.forEach((nd, i) => { const [px, py] = polar(W / 2, H / 2, R, (i * 360) / n); out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text }); });
+  out.push({ nid: c.id, kind: "ellipse", x: W / 2 - cd / 2, y: H / 2 - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text });
+  return out;
+};
+
+/* ================= MATRIX ================= */
+const matrix = (kind: "basic" | "titled" | "grid" | "cycle"): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const out: Shp[] = [], q = kind === "titled" ? nodes.slice(1, 5) : nodes.slice(0, 4), g = kind === "grid" ? 0 : 8, w = Math.min((W - g) / 2, ((H - g) / 2) / 0.7), h = Math.min(w * 0.7, (H - g) / 2), x0 = (W - (2 * w + g)) / 2, y0 = (H - (2 * h + g)) / 2;
+  const cells = [[0, 0], [1, 0], [0, 1], [1, 1]];
+  q.forEach((nd, i) => out.push(NB(nd, kind === "cycle" ? "round" : "rect", x0 + cells[i][0] * (w + g), y0 + cells[i][1] * (h + g), w, h, i, kind === "grid" ? { role: "child" } : {})));
+  if (kind === "grid") { out.push(LINE([[W / 2, y0], [W / 2, y0 + 2 * h]], 0, { lineW: 3 } as Partial<Shp>)); out.push(LINE([[x0, H / 2], [x0 + 2 * w, H / 2]], 0)); }
+  if (kind === "titled" && nodes[0]) { const tw = w * 0.8, th = h * 0.5; out.push(N(nodes[0], "round", W / 2 - tw / 2, H / 2 - th / 2, tw, th, 4, { bullets: undefined })); }
+  if (kind === "cycle") out.push({ kind: "ellipse", x: W / 2 - h * 0.3, y: H / 2 - h * 0.3, w: h * 0.6, h: h * 0.6, role: "accent", ci: 4, noText: true, arrow: true });
+  return out;
+};
+
+/* ================= PYRAMID ================= */
+const pyramid = (kind: "basic" | "inv" | "seg" | "list"): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, out: Shp[] = [], g = 3, rh = (H - (n - 1) * g) / n;
+  if (kind === "list") {
+    nodes.forEach((nd, i) => { const w = W * (0.35 + (0.65 * (i + 1)) / n), y = i * (rh + g); out.push(NB(nd, "rect", (W - w) / 2, y, w, rh, i)); });
+    return out;
+  }
+  const bw = (y: number) => (kind === "inv" ? (1 - y / H) * W : (y / H) * W); // full width at y
+  nodes.forEach((nd, i) => {
+    const y0 = i * (rh + g), y1 = y0 + rh, w0 = bw(y0), w1 = bw(y1), cx = W / 2;
+    const pts: [number, number][] = [[cx - w0 / 2, y0], [cx + w0 / 2, y0], [cx + w1 / 2, y1], [cx - w1 / 2, y1]];
+    const tw = Math.max(Math.min(w0, w1) * 0.8, 0), small = Math.min(w0, w1) < 8;
+    if (kind === "seg") {
+      const cnt = 2 * i + 1, step = (w1 - 0) / cnt;
+      for (let k = 0; k < cnt; k++) { const up = k % 2 === 0; const xl = cx - w1 / 2 + k * (w1 / (cnt + 0)) ; void step; const tri: [number, number][] = up ? [[xl + (w1 / cnt) / 2, y0], [xl + w1 / cnt, y1], [xl, y1]] : [[xl, y0], [xl + w1 / cnt, y0], [xl + (w1 / cnt) / 2, y1]]; if (cnt > 1) { out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: tri, role: "node", ci: i, noText: true, arrow: true, op: 0.95 }); } }
+      if (cnt === 1) out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: [[cx, y0], [cx + w1 / 2, y1], [cx - w1 / 2, y1]], role: "node", ci: i, noText: true, arrow: true });
+      out.push({ nid: nd.id, kind: "rect", x: W * 0.62 + (kind === "seg" ? 0 : 0), y: y0, w: W * 0.38, h: rh, role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
+      return;
+    }
+    const pk = small && kind === "basic" ? "poly" : "poly";
+    out.push(N(nd, pk, cx - Math.max(w0, w1) / 2, y0, Math.max(w0, w1), rh, i, { pts, tb: [cx - tw / 2, y0 + rh * 0.1, tw, rh * 0.85], bullets: undefined }));
+  });
+  return out;
+};
+
+/* ================= PICTURE ================= */
+const picAccent: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, g = 10, h = Math.min((H - (n - 1) * g) / n, 88), y0 = (H - (n * h + (n - 1) * g)) / 2, out: Shp[] = [];
+  nodes.forEach((nd, i) => { const y = y0 + i * (h + g); out.push({ nid: nd.id, kind: "ellipse", x: 0, y, w: h, h, role: "accent", ci: i, pic: true, noText: true }); out.push(N(nd, "round", h * 0.6, y + h * 0.12, W - h * 0.6, h * 0.76, i, { bullets: bulletsOf(nd), ta: "l", tb: [h * 0.6 + h * 0.5, y + h * 0.14, W - h * 1.2, h * 0.72] })); });
+  return out;
+};
+const picCaption = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
+  const n = nodes.length, g = 10, w = (W - (n - 1) * g) / n, pw = circle ? Math.min(w, H * 0.65) : w, ph = circle ? pw : Math.min(H * 0.62, w * 0.8), out: Shp[] = [];
+  nodes.forEach((nd, i) => { const x = i * (w + g) + (w - pw) / 2, y = (H - ph - 54) / 2; out.push({ nid: nd.id, kind: circle ? "ellipse" : "rect", x, y, w: pw, h: ph, role: "accent", ci: i, pic: true, noText: true }); out.push(N(nd, "rect", i * (w + g), y + ph + 6, w, 48, i, { role: "label", bullets: undefined })); });
+  return out;
+};
+const picBend: LayoutDef["build"] = ({ nodes, W, H }) => gridPos(nodes.length, W, H, 1.15, 0.12).cells.flatMap((p, i) => { const d = Math.min(p.h * 0.62, p.w * 0.7); return [{ nid: nodes[i].id, kind: "ellipse", x: p.x + (p.w - d) / 2, y: p.y, w: d, h: d, role: "accent" as const, ci: i, pic: true, noText: true } as Shp, N(nodes[i], "rect", p.x, p.y + d + 4, p.w, p.h - d - 4, i, { role: "label", bullets: undefined })]; });
+const picCallout: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const { c, around } = radialItems(nodes), n = around.length, D = Math.min(H, W * 0.5), out: Shp[] = [];
+  out.push({ nid: c.id, kind: "ellipse", x: 0, y: (H - D) / 2, w: D, h: D, role: "accent", ci: 0, pic: true, noText: true });
+  out.push(N(c, "ellipse", D * 0.28, (H - D) / 2 + D * 0.62, D * 0.8, D * 0.32, 0, { bullets: undefined }));
+  const h = Math.min((H - (n - 1) * 8) / Math.max(1, n), 60);
+  around.forEach((nd, i) => out.push(N(nd, "round", D + 22, (H - (n * h + (n - 1) * 8)) / 2 + i * (h + 8), W - D - 22, h, i + 1, { ta: "l" })));
+  return out;
+};
+const picTitled: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, g = 8, w = (W - (n - 1) * g) / n, ph = H * 0.66, out: Shp[] = [];
+  nodes.forEach((nd, i) => { const x = i * (w + g); out.push({ nid: nd.id, kind: "rect", x, y: H * 0.08, w, h: ph, role: "accent", ci: i, pic: true, noText: true }); out.push(N(nd, "rect", x, H * 0.08 + ph, w, H * 0.2, i, { bullets: undefined })); });
+  return out;
+};
+
+/* ================= CATALOGUE ================= */
+const S = (n: number, c = 0): { t: string; c?: string[] }[] => Array.from({ length: n }, () => ({ t: "", c: c ? Array(c).fill("") : undefined }));
+const L = (id: string, name: string, cat: Cat, desc: string, sample: LayoutDef["sample"], build: LayoutDef["build"], o: Partial<LayoutDef> = {}): LayoutDef => ({ id, name, cat, desc, sample, build, min: 1, max: 99, depth: 2, ...o });
+
+export const LAYOUTS: LayoutDef[] = [
+  // ---- list
+  L("default", "Простой блочный список", "list", "Используется для отображения несгруппированной или нечастной информации. Размер блоков и текста подстраивается автоматически.", S(5), blockList("rect", 0.6), { wordId: "default", depth: 1 }),
+  L("hList1", "Горизонтальный маркированный список", "list", "Для отображения нескольких групп информации. Заголовки сверху, подпункты — маркированным списком.", S(3, 2), hBulletList, { wordId: "hList1" }),
+  L("vList2", "Вертикальный маркированный список", "list", "Для отображения групп информации или шагов процесса с подпунктами, расположенными под заголовками.", S(2, 2), vBulletList, { wordId: "vList2" }),
+  L("vList5", "Вертикальный блочный список", "list", "Для группированных или связанных данных. Крупный блок слева, подпункты справа.", S(2, 2), vBlockList, { wordId: "vList5" }),
+  L("list1", "Вертикальный список с рамками", "list", "Для групп информации с подпунктами. Заголовок накладывается на рамку с подпунктами.", S(3, 2), vBoxList, { wordId: "list1" }),
+  L("lProcess2", "Сгруппированный список", "list", "Для отображения групп информации и подпунктов; уровни разделены цветом.", S(2, 3), groupedList, { wordId: "lProcess2" }),
+  L("LinedList", "Список с линиями", "list", "Для крупных объёмов текста с иерархией; горизонтальные линии разделяют группы.", S(3, 2), linedList, { wordId: "LinedList" }),
+  L("tableList", "Табличный список", "list", "Для отображения групп связанной информации в виде таблицы.", S(3, 3), colTable(false), {}),
+  L("stackedList", "Составной список", "list", "Для групп информации, где подпункты расположены над родительским блоком.", S(3, 2), colTable(true), {}),
+  L("chevron2", "Вертикальный список шевронов", "list", "Для шагов процесса с подпунктами. Шевроны указывают направление.", S(3, 2), vChevronList, { wordId: "chevron2" }),
+  L("sqAccent", "Список с квадратным акцентом", "list", "Для информации без иерархии; цветной квадрат выделяет каждый элемент.", S(4), sqAccent, {}),
+  L("trapList", "Список с трапециями", "list", "Для групп информации с заголовками в трапециях и подпунктами под ними.", S(3, 2), trapList, {}),
+  L("vCurved", "Вертикальный изогнутый список", "list", "Для последовательного списка элементов с номерами по изогнутой линии.", S(4), vCurved, { depth: 1 }),
+  // ---- process
+  L("process1", "Простой процесс", "process", "Для отображения последовательности шагов. Подходит для небольшого объёма текста.", S(3), basicProcess, { wordId: "process1" }),
+  L("process2", "Вертикальный процесс", "process", "Для отображения последовательности шагов сверху вниз.", S(3), vProcess, { wordId: "process2" }),
+  L("altFlow", "Чередующийся поток", "process", "Для шагов процесса с чередованием положения блоков.", S(3), altFlow, {}),
+  L("chevron1", "Простой процесс из шевронов", "process", "Для шагов процесса или этапов проекта; подпункты — под шевронами.", S(3, 2), chevronProc("chev"), { wordId: "chevron1" }),
+  L("closedChevron", "Замкнутый процесс из шевронов", "process", "Для шагов процесса, где первый шаг выделен пятиугольником.", S(3), chevronProc("closed"), {}),
+  L("hProcess9", "Непрерывный блочный процесс", "process", "Для непрерывной последовательности. Блоки расположены поверх стрелки.", S(3), blockProcess, { wordId: "hProcess9", depth: 1 }),
+  L("incArrows", "Процесс из возрастающих стрелок", "process", "Для процесса, где значимость или размер шагов возрастает.", S(3), incArrows, { depth: 1 }),
+  L("contArrow", "Непрерывный стрелочный процесс", "process", "Для последовательных или связанных шагов вдоль стрелки.", S(3, 2), contArrow, {}),
+  L("procArrows", "Процесс со стрелками", "process", "Для отображения перекрывающихся шагов процесса.", S(3), procArrows, {}),
+  L("timeline", "Простая шкала времени", "process", "Для хронологии событий вдоль линии со стрелкой.", S(4, 1), timeline(false), { wordId: "hProcess11" }),
+  L("timelineCircle", "Шкала времени с круглыми акцентами", "process", "Для хронологии с выносками, чередующимися над и под линией.", S(4), timeline(true), {}),
+  L("stepUp", "Восходящий процесс", "process", "Для шагов, ведущих вверх к цели.", S(3), steps(true), { wordId: "StepUpProcess", depth: 1 }),
+  L("stepDown", "Нисходящий процесс", "process", "Для шагов, ведущих вниз.", S(3), steps(false), { depth: 1 }),
+  L("snake1", "Простой изогнутый процесс", "process", "Для длинной последовательности шагов, переносимых на следующую строку.", S(6), snake(false), {}),
+  L("snake2", "Повторяющийся изогнутый процесс", "process", "Для длинных процессов; шаги в кругах с переносом строк.", S(6), snake(true), {}),
+  L("equation1", "Простое уравнение", "process", "Для отображения слагаемых, приводящих к результату.", S(3), equation(false), { depth: 1 }),
+  L("equationV", "Вертикальное уравнение", "process", "Для вертикального отображения слагаемых и результата.", S(3), equation(true), { depth: 1 }),
+  // ---- cycle
+  L("cycle2", "Простой цикл", "cycle", "Для отображения непрерывного процесса. Подходит для небольшого объёма текста.", S(5), cycleBuild("basic"), { wordId: "cycle2", depth: 1 }),
+  L("cycle1", "Текстовый цикл", "cycle", "Для непрерывного процесса, текст в кругах соединён изогнутыми стрелками.", S(5), cycleBuild("text"), { depth: 1 }),
+  L("cycleBlock", "Блочный цикл", "cycle", "Для непрерывного процесса, шаги в блоках.", S(5), cycleBuild("block"), { depth: 1 }),
+  L("cycleNon", "Ненаправленный цикл", "cycle", "Для связанных элементов без направления.", S(5), cycleBuild("nondir"), { depth: 1 }),
+  L("cycleCont", "Непрерывный цикл", "cycle", "Для непрерывного процесса, стрелки образуют кольцо.", S(5), cycleBuild("cont"), { depth: 1 }),
+  L("cycleMulti", "Разнонаправленный цикл", "cycle", "Для связей в обоих направлениях между этапами.", S(5), cycleBuild("multi"), { depth: 1 }),
+  L("cycleSeg", "Сегментированный цикл", "cycle", "Для частей целого, образующих цикл.", S(3), segCycle, { depth: 1, max: 8 }),
+  L("pie", "Простая круговая диаграмма", "cycle", "Для частей целого в виде секторов.", S(4), pie, { depth: 1, max: 8 }),
+  L("radial1", "Простая радиальная", "cycle", "Для связи элементов с центральной идеей. Центральный блок — первый элемент.", S(1, 4).map((x) => ({ ...x, c: ["", "", "", ""] })), radial("basic"), { wordId: "radial1", min: 1 }),
+  L("radialDiv", "Расходящаяся радиальная", "cycle", "Для элементов, расходящихся от центральной идеи.", [{ t: "", c: ["", "", "", ""] }], radial("diverge"), {}),
+  L("radialVenn", "Радиальная диаграмма Венна", "cycle", "Для пересечения элементов с центральной идеей.", [{ t: "", c: ["", "", "", ""] }], radial("venn"), {}),
+  // ---- hierarchy
+  L("orgChart1", "Организационная диаграмма", "hierarchy", "Для отображения иерархических отношений сверху вниз.", [{ t: "", c: ["", ""] }], treeBuild("org", false), { asst: true, wordId: "orgChart1", depth: 3 }),
+  L("hierarchy1", "Иерархия", "hierarchy", "Для многоуровневой иерархии со скруглёнными блоками.", [{ t: "", c: ["", ""] }], treeBuild("hier", false), { wordId: "hierarchy1", depth: 3 }),
+  L("orgNameTitle", "Организационная диаграмма с должностями", "hierarchy", "Для иерархии с именем и должностью в каждом блоке (должность — вторая строка).", [{ t: "", c: ["", ""] }], treeBuild("nameTitle", false), { asst: true, depth: 3 }),
+  L("orgHalf", "Организационная диаграмма с полукругами", "hierarchy", "Для иерархии, где блоки отмечены полукруглым акцентом.", [{ t: "", c: ["", ""] }], treeBuild("half", false), { asst: true, depth: 3 }),
+  L("hierPic", "Иерархия с круглыми рисунками", "hierarchy", "Для иерархии с рисунками людей или объектов.", [{ t: "", c: ["", ""] }], treeBuild("picCircle", false, true, 2), { asst: true, depth: 2 }),
+  L("hierLabeled", "Иерархия с подписями уровней", "hierarchy", "Для иерархии, где уровни выделены цветными полосами.", [{ t: "", c: ["", ""] }], treeBuild("labeled", false, false), { depth: 3 }),
+  L("hierH", "Горизонтальная иерархия", "hierarchy", "Для иерархии слева направо.", [{ t: "", c: ["", ""] }], treeBuild("hier", true), { wordId: "hierarchy2", depth: 3 }),
+  L("hierHOrg", "Горизонтальная организационная диаграмма", "hierarchy", "Для организационной структуры слева направо.", [{ t: "", c: ["", ""] }], treeBuild("org", true), { asst: true, depth: 3 }),
+  L("hierHLab", "Горизонтальная иерархия с подписями", "hierarchy", "Для иерархии слева направо с выделенными уровнями.", [{ t: "", c: ["", ""] }], treeBuild("labeled", true), { depth: 3 }),
+  L("hierMulti", "Горизонтальная многоуровневая иерархия", "hierarchy", "Для сравнения уровней иерархии в колонках с заголовками-шевронами.", [{ t: "", c: ["", ""] }], hierLevels, { depth: 3 }),
+  // ---- relationship
+  L("balance1", "Баланс", "relationship", "Для сравнения или противопоставления двух идей; подпункты — на чашах весов.", S(2, 2), balance, { wordId: "balance1", max: 2, min: 2 }),
+  L("funnel1", "Воронка", "relationship", "Для отображения того, как элементы объединяются в результат (последний элемент).", S(4), funnel, { wordId: "funnel1", depth: 1, max: 5, min: 2 }),
+  L("gear1", "Шестерёнки", "relationship", "Для отображения взаимосвязанных идей. Не более трёх шестерёнок.", S(3), gears, { wordId: "gear1", depth: 1, max: 3 }),
+  L("arrOpp", "Противоположные стрелки", "relationship", "Для двух противоположных идей.", S(2), arrowsRel("opposing"), { max: 2, min: 2 }),
+  L("arrConv", "Сходящиеся стрелки", "relationship", "Для идей, сходящихся к центральной (последний элемент).", S(4), arrowsRel("conv"), { depth: 1, min: 2 }),
+  L("arrDiv", "Расходящиеся стрелки", "relationship", "Для идей, расходящихся от центральной (первый элемент).", S(4), arrowsRel("div"), { depth: 1, min: 2 }),
+  L("arrCounter", "Стрелки противовеса", "relationship", "Для двух противодействующих сил или идей.", S(2), arrowsRel("counter"), { max: 2, min: 2 }),
+  L("venn1", "Простая диаграмма Венна", "relationship", "Для пересечения областей идей.", S(3), venn("basic"), { wordId: "venn1", depth: 1, max: 7 }),
+  L("vennLinear", "Линейная диаграмма Венна", "relationship", "Для последовательных перекрывающихся идей.", S(3), venn("linear"), { depth: 1, max: 7 }),
+  L("vennStacked", "Составная диаграмма Венна", "relationship", "Для вложенных идей, где каждая следующая содержится в предыдущей.", S(3), venn("stacked"), { depth: 1, max: 6 }),
+  L("target1", "Простая мишень", "relationship", "Для идей, вложенных друг в друга по уровню детализации.", S(3), target, { depth: 1, max: 6 }),
+  L("circleRel", "Круговая связь", "relationship", "Для связи элементов с центральной идеей.", [{ t: "", c: ["", "", "", ""] }], circleRel, {}),
+  L("radialConv", "Сходящаяся радиальная", "relationship", "Для элементов, сходящихся к центральной идее.", [{ t: "", c: ["", "", "", ""] }], radial("conv"), {}),
+  // ---- matrix
+  L("matrix3", "Простая матрица", "matrix", "Для связи четырёх частей с целым. Не более четырёх блоков.", S(4), matrix("basic"), { wordId: "matrix3", max: 4 }),
+  L("matrix1", "Матрица с заголовком", "matrix", "Для четырёх квадрантов вокруг центральной идеи (первый элемент — заголовок).", S(5), matrix("titled"), { wordId: "matrix1", max: 5, depth: 1 }),
+  L("matrix2", "Сетка", "matrix", "Для связи четырёх квадрантов, разделённых осями.", S(4), matrix("grid"), { max: 4 }),
+  L("matrixCycle", "Циклическая матрица", "matrix", "Для связи четырёх частей вокруг центра.", S(4), matrix("cycle"), { max: 4, depth: 1 }),
+  // ---- pyramid
+  L("pyramid1", "Простая пирамида", "pyramid", "Для отображения пропорциональных или иерархических отношений «снизу вверх».", S(3), pyramid("basic"), { wordId: "pyramid1", depth: 1, max: 8 }),
+  L("pyramidInv", "Перевёрнутая пирамида", "pyramid", "Для отображения отношений «сверху вниз» с сужением к вершине.", S(3), pyramid("inv"), { depth: 1, max: 8 }),
+  L("pyramidSeg", "Сегментированная пирамида", "pyramid", "Для пирамиды из сегментов с подписями справа.", S(3), pyramid("seg"), { depth: 1, max: 6 }),
+  L("pyramidList", "Список-пирамида", "pyramid", "Для иерархического списка с растущими уровнями.", S(4), pyramid("list"), { depth: 1, max: 8 }),
+  // ---- picture
+  L("picAccent", "Список с акцентными рисунками", "picture", "Для текста с сопровождающими рисунками в кругах.", S(3), picAccent, { depth: 1 }),
+  L("picCaption", "Рисунки с подписями", "picture", "Для набора рисунков с подписью под каждым.", S(3), picCaption(false), { depth: 1 }),
+  L("picCaptionCircle", "Круглые рисунки с подписями", "picture", "Для набора круглых рисунков с подписями.", S(3), picCaption(true), { depth: 1 }),
+  L("picBend", "Изогнутый список с рисунками", "picture", "Для рисунков с подписями, переносимых на новую строку.", S(6), picBend, { depth: 1 }),
+  L("picCallout", "Круглый рисунок с выносками", "picture", "Для центрального рисунка и связанных пунктов (первый элемент — рисунок).", [{ t: "", c: ["", "", ""] }], picCallout, {}),
+  L("picTitled", "Рисунки с заголовками", "picture", "Для рисунков с заголовками в нижней части.", S(3), picTitled, { depth: 1 }),
+];
+export const layoutById = (id: string) => LAYOUTS.find((l) => l.id === id) ?? LAYOUTS[0];
+export const layoutByWordId = (w: string) => LAYOUTS.find((l) => l.wordId === w);
+export const sampleNodes = (l: LayoutDef, text = ""): SANode[] => l.sample.map((s) => mkNode(text ? text : s.t, (s.c ?? []).map((c) => mkNode(c))));
+/** nodes actually drawn by a layout; extra level-1 nodes beyond `max` stay in the model but are not drawn (as in Word) */
+export const visibleNodes = (l: LayoutDef, nodes: SANode[]) => nodes.slice(0, l.max);
+export const layoutCount = () => LAYOUTS.length;

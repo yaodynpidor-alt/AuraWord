@@ -1,0 +1,57 @@
+[
+  {
+    "name": "size strip: 17 sizes in ONE row",
+    "pass": true,
+    "extra": "[\"8\",\"9\",\"10\",\"10,5\",\"11\",\"12\",\"14\",\"16\",\"18\",\"20\",\"22\",\"24\",\"26\",\"28\",\"36\",\"48\",\"72\"]"
+  },
+  {
+    "name": "size strip: no scrollbars (x or y)",
+    "pass": true,
+    "extra": "menu width 660px"
+  },
+  {
+    "name": "size strip: click applies size",
+    "pass": true,
+    "extra": "16px|<p><span style=\"font-size: 18pt;\">Первый абзац</span></p><p><span style=\"fo"
+  },
+  {
+    "name": "size strip: current value highlighted",
+    "pass": true,
+    "extra": "18"
+  },
+  {
+    "name": "manual size input still works",
+    "pass": true,
+    "extra": ""
+  },
+  {
+    "name": "styles gallery: >= 25 styles",
+    "pass": true,
+    "extra": "32"
+  },
+  {
+    "name": "every style applies to the current paragraph (32/32)",
+    "pass": true,
+    "extra": ""
+  },
+  {
+    "name": "style applies to whole selection and re-apply is idempotent",
+    "pass": true,
+    "extra": "3"
+  },
+  {
+    "name": "switching back to Обычный removes the previous style",
+    "pass": true,
+    "extra": ""
+  },
+  {
+    "name": "mini toolbar is a single row",
+    "pass": true,
+    "extra": "{\"w\":573,\"h\":38}"
+  },
+  {
+    "name": "no JS errors",
+    "pass": true,
+    "extra": ""
+  }
+]

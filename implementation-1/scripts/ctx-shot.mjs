@@ -1,0 +1,20 @@
+// Right-click scenario of Reference 08 (text menu + Mini Toolbar), saves current.png + overlay + diff. usage: node scripts/ctx-shot.mjs [outDir]
+import fs from "node:fs"; import path from "node:path"; import { PNG } from "pngjs"; import pixelmatch from "pixelmatch";
+import { open } from "./lib/capture.mjs";
+const OUT = process.argv[2] || "work/ctx"; fs.mkdirSync(OUT, { recursive: true });
+const { browser, page, errors } = await open();
+await page.click(".editor"); await page.keyboard.type("Пример текста для меню"); await page.keyboard.press("End");
+const box = await page.locator(".editor").boundingBox();
+await page.mouse.click(box.x + 60, box.y + 12, { button: "right" });
+await page.waitForSelector(".ctx-menu"); await page.waitForTimeout(300);
+const g = await page.evaluate(() => { const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; }; return { mini: r(".mini-tb"), menu: r(".ctx-menu"), rows: [...document.querySelectorAll(".ctx-menu > *")].map((e) => { const b = e.getBoundingClientRect(); return [e.className.replace("ctx-", ""), Math.round(b.y - document.querySelector(".ctx-menu").getBoundingClientRect().y), Math.round(b.height)]; }) }; });
+console.log(JSON.stringify(g));
+const m = g.menu, t = g.mini ? g.mini.y : m.y; const x0 = Math.round(m.x) - 2, y0 = Math.round(t) - 8;
+const shot = PNG.sync.read(await page.screenshot());
+const cur = new PNG({ width: 579, height: 480 }); PNG.bitblt(shot, cur, x0, y0, 579, 480, 0, 0); fs.writeFileSync(path.join(OUT, "current.png"), PNG.sync.write(cur));
+const ref = PNG.sync.read(fs.readFileSync("Reference/" + fs.readdirSync("Reference").sort().at(-1)));
+const diff = new PNG({ width: 579, height: 480 }); const n = pixelmatch(ref.data, cur.data, diff.data, 579, 480, { threshold: 0.1 });
+fs.writeFileSync(path.join(OUT, "diff.png"), PNG.sync.write(diff));
+const ov = new PNG({ width: 579, height: 480 }); for (let i = 0; i < ov.data.length; i += 4) { for (let k = 0; k < 3; k++) ov.data[i + k] = (ref.data[i + k] + cur.data[i + k]) >> 1; ov.data[i + 3] = 255; } fs.writeFileSync(path.join(OUT, "overlay.png"), PNG.sync.write(ov));
+console.log("diff px", n, (n / (579 * 480) * 100).toFixed(2) + "%", "errors", errors.length);
+await browser.close();

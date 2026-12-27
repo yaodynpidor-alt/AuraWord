@@ -1,0 +1,16 @@
+# context
+
+- Reference: `Reference/Снимок экрана 2026-12-27 123927.png` — 579×480px (no DPI metadata in file; treated as 1:1 screen pixels, DPR 1)
+- AuraWord capture: viewport 1920×1080, DPR 1, locale ru-RU, cropped (no scaling) at offset (718, 257) found by exhaustive translation search
+- Font: Selawik (open metric-compatible stand-in for Segoe UI; real Segoe UI is not installed in the test environment)
+- pixelmatch threshold: 0.1 (fixed, includeAA = true)
+- **Different pixels: 13826 of 277920 (4.97 %)**
+- Mean absolute error per channel: 4.95 / 255
+
+## Known residual differences
+
+- Text glyphs: stand-in font instead of Segoe UI Variable / Aptos → different antialiasing and glyph shapes (counted in the diff).
+- Icons are hand-drawn SVG, the reference uses Microsoft's own icon artwork → never pixel-identical.
+- Shadow/background around the ribbon card depends on the OS capture.
+
+Files: reference.png · current.png · overlay.png (50 % blend) · diff.png (red = different)
