@@ -116,9 +116,9 @@ export const MenuSep = () => <div className="menu-sep" />;
  *   pane-action         .pane-head .x, .nav-item
  *   statusbar-control   .sb-btn / .sb-view / .sb-zoom
  */
-export function Group({ label, children, launcher, onLauncher }: { label: string; children: ReactNode; launcher?: boolean; onLauncher?: () => void }) {
+export function Group({ label, children, launcher, onLauncher, align = "center" }: { label: string; children: ReactNode; launcher?: boolean; onLauncher?: () => void; /** "center" (default): free space left by a wider label is split evenly; "start": content is pinned left */ align?: "center" | "start" }) {
   return (
-    <div className="rb-group" role="group" aria-label={label}>
+    <div className="rb-group" role="group" aria-label={label} data-align={align}>
       <div className="rb-group-body">{children}</div>
       <div className="rb-group-label">
         <span>{label}</span>

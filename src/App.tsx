@@ -223,6 +223,13 @@ export default function App() {
       }),
     []
   );
+  /* Esc closes the settings dialog wherever the focus is (also when no field is focused) */
+  useEffect(() => {
+    if (!askState) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); askState.resolve(null); setAskState(null); } };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [askState]);
   const [infoState, setInfoState] = useState<null | { title: string; body: ReactNode }>(null);
   const info = useCallback((t: string, body: ReactNode) => setInfoState({ title: t, body }), []);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -582,8 +589,8 @@ export default function App() {
       }
       if (sa.el && !inField && !menu) {
         if ((e.key === "Delete" || e.key === "Backspace") && !askState) { e.preventDefault(); if (sa.selNode) sa.remove(); else sa.deleteObject(); }
-        if (e.ctrlKey && !e.altKey && (k === "z" || k === "я") && sa.canUndo(false)) { e.preventDefault(); sa.undo(false); }
-        if (e.ctrlKey && !e.altKey && (k === "y" || k === "н" || (k === "z" && e.shiftKey)) && sa.canUndo(true)) { e.preventDefault(); sa.undo(true); }
+        if (e.ctrlKey && !e.altKey && (k === "z" || k === "я") && !e.shiftKey) { e.preventDefault(); ed.undo(); }
+        if (e.ctrlKey && !e.altKey && (k === "y" || k === "н" || ((k === "z" || k === "я") && e.shiftKey))) { e.preventDefault(); ed.redo(); }
       }
       if (e.key === "Escape") { setMini(null); }
       if (e.altKey && (k === "q" || k === "й" || k === "ы")) { e.preventDefault(); document.getElementById("cmd-search")?.focus(); }
@@ -922,13 +929,15 @@ export default function App() {
       {/* ===== ask modal ===== */}
       {askState && (
         <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
-          <form className="modal" onSubmit={(e) => { e.preventDefault(); askState.resolve(askState.values); setAskState(null); }}>
+          <form className={"modal" + (askState.fields.some((f) => f.cols === 2) ? " dlg-2col" : "")} role="dialog" aria-modal="true" aria-label={askState.title}
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); askState.resolve(null); setAskState(null); } }}
+            onSubmit={(e) => { e.preventDefault(); askState.resolve(askState.values); setAskState(null); }}>
             <div className="modal-h">{askState.title}</div>
-            <div className="modal-b">
+            <div className={"modal-b" + (askState.fields.some((f) => f.cols === 2) ? " cols2" : "")}>
               {askState.fields.map((f, i) => f.type === "group" ? (
                 <div key={f.key} className="field-group">{f.label}</div>
               ) : (
-                <label key={f.key} className={"field" + (f.type === "check" ? " check" : "")}>
+                <label key={f.key} className={"field" + (f.type === "check" ? " check" : "") + (f.wide ? " wide" : "")}>
                   {f.type === "check" ? (
                     <><input type="checkbox" checked={!!askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.checked ? "1" : "" } })} /><span>{f.label}</span></>
                   ) : (
@@ -941,7 +950,7 @@ export default function App() {
                       ) : f.type === "color" ? (
                         <span className="clr-row"><input type="color" value={askState.values[f.key] || "#000000"} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} /><button type="button" className="btn" onClick={() => setAskState({ ...askState, values: { ...askState.values, [f.key]: "" } })}>Нет</button><span className="clr-v">{askState.values[f.key] || "не задан"}</span></span>
                       ) : (
-                        <input autoFocus={i === 0} type={f.type === "number" ? "number" : "text"} step="any" value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} />
+                        <span className={f.unit ? "inp-unit" : "inp-plain"}><input autoFocus={i === 0} type={f.type === "number" ? "number" : "text"} step={f.step ?? "any"} value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} />{f.unit && <em>{f.unit}</em>}</span>
                       )}
                     </>
                   )}

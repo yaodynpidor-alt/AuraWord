@@ -21,7 +21,7 @@ const onOff = (e: Element | undefined) => !!e && !["0", "false", "off"].includes
 const HLX: Record<string, string> = { yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000", darkBlue: "#000080", darkCyan: "#008080", darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000", white: "#ffffff" };
 
 interface RP { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; pt?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean }
-interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
+interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; bd?: string[]; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
 function rpOf(r: Element | undefined): RP {
   const o: RP = {};
   if (!r) return o;
@@ -59,7 +59,15 @@ function ppOf(p: Element | undefined): PP {
   if (kid(p, "bidi") && onOff(kid(p, "bidi"))) o.bidi = true;
   const f = wa(kid(p, "shd"), "fill"); if (f && f !== "auto" && /^[0-9a-fA-F]{6}$/.test(f)) o.shd = "#" + f.toLowerCase();
   const bd = kid(p, "pBdr");
-  if (bd) { const sides = ["top", "left", "bottom", "right"].filter((s) => { const e = kid(bd, s); return e && !["nil", "none"].includes(wa(e, "val") ?? ""); }); const col = (s: string) => { const c = wa(kid(bd, s), "color"); return c && c !== "auto" ? "#" + c : "#000"; }; if (sides.length === 4) o.box = col("top"); else if (sides.length === 1 && sides[0] === "bottom") o.bottom = col("bottom"); }
+  if (bd) {
+    const CSS: Record<string, string> = { single: "solid", dashed: "dashed", dotted: "dotted", double: "double", thick: "solid", dotDash: "dashed", dash: "dashed" };
+    o.bd = (["top", "left", "bottom", "right"] as const).flatMap((s) => {
+      const e = kid(bd, s); const v = wa(e, "val") ?? "";
+      if (!e || ["nil", "none", ""].includes(v)) return [];
+      const c = wa(e, "color"); const sz = parseInt(wa(e, "sz") ?? "4", 10) || 4;
+      return [`border-${s}:${Math.max(0.5, Math.round((sz / 8) * 100) / 100)}pt ${CSS[v] ?? "solid"} ${c && c !== "auto" ? "#" + c : "#000"}`];
+    });
+  }
   if (kid(p, "pageBreakBefore") && onOff(kid(p, "pageBreakBefore"))) o.pageBreakBefore = true;
   if (kid(p, "keepLines")) o.keepLines = onOff(kid(p, "keepLines"));
   if (kid(p, "keepNext")) o.keepNext = onOff(kid(p, "keepNext"));
@@ -85,7 +93,7 @@ function ppCss(p: PP, inList: boolean): string {
   if (p.line !== undefined) { if (p.lineRule === "auto") s.push(`line-height:${Math.round((p.line / 240) * 1000) / 1000}`); else s.push(`line-height:${px(p.line / 15)}`); }
   if (p.bidi) s.push("direction:rtl");
   if (p.shd) s.push(`background-color:${p.shd}`);
-  if (p.box) s.push(`border:1px solid ${p.box}`); else if (p.bottom) s.push(`border-bottom:1px solid ${p.bottom}`);
+  if (p.bd && p.bd.length) s.push(...p.bd); else if (p.box) s.push(`border:1px solid ${p.box}`); else if (p.bottom) s.push(`border-bottom:1px solid ${p.bottom}`);
   if (p.pageBreakBefore) s.push("break-before:page");
   if (p.keepLines) s.push("break-inside:avoid");
   if (p.keepNext) s.push("break-after:avoid");

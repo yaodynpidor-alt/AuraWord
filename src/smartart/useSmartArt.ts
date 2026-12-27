@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { clone, findNode, nid, ops, eachNode, defaultModel, resetNodeFormat, flatten, type FxSpec, type GradSpec, type SAModel, type SANode, type TextSpec } from "./model";
 import { layoutById, sampleNodes } from "./layouts";
 import { readSA, saHTML, writeSA, undoSA, canUndoSA } from "./dom";
@@ -39,6 +39,20 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
     elRef.current = e; selRef.current = id; multiRef.current = [];
     setEl(e); setSelNodeS(id); setMulti([]); paintSel(e, id); if (!e) setTextPane(false);
   }, []);
+  /** Undo/Redo rebuilds the editor DOM: re-select the same diagram and shape in the restored document so the contextual tabs / panes stay */
+  useEffect(() => {
+    const root = ed.ref.current;
+    if (!root) return;
+    const h = (ev: Event) => {
+      const { saIdx, nid: id } = (ev as CustomEvent<{ saIdx: number; nid: string | null }>).detail;
+      if (saIdx < 0) return;
+      const e = root.querySelectorAll<HTMLElement>(".smartart")[saIdx] ?? null;
+      const ok = !!(e && id && e.querySelector(`.sa-shp[data-nid="${id}"]`));
+      select(e, ok ? id : null);
+    };
+    root.addEventListener("aw-restored", h);
+    return () => root.removeEventListener("aw-restored", h);
+  }, [ed.ref, select]);
   const selectNode = (id: string | null) => { selRef.current = id; multiRef.current = []; setSelNodeS(id); setMulti([]); paintSel(el, id); };
 
   const commit = (m: SAModel, nextSel: string | null | undefined = undefined, record = true) => {

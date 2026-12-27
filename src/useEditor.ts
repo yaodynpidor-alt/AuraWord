@@ -14,6 +14,8 @@ export interface Fmt {
   size: number;
   style: string;
   rtl: boolean;
+  /** line height of the current paragraph as a multiple of the font size (Word «Междустрочный интервал» check mark) */
+  lineH: number;
 }
 export interface BlockInfo {
   left: number;
@@ -115,7 +117,7 @@ export function useEditor(toast: (m: string) => void) {
   const tracking = useRef(false);
   const painter = useRef<null | Record<string, string>>(null);
   const [painterOn, setPainterOn] = useState(false);
-  const [fmt, setFmt] = useState<Fmt>({ bold: false, italic: false, underline: false, strike: false, sub: false, sup: false, ul: false, ol: false, align: "left", font: "Aptos (основной текст)", size: 12, style: "normal", rtl: false });
+  const [fmt, setFmt] = useState<Fmt>({ bold: false, italic: false, underline: false, strike: false, sub: false, sup: false, ul: false, ol: false, align: "left", font: "Aptos (основной текст)", size: 12, style: "normal", rtl: false, lineH: 1.08 });
   const [block, setBlock] = useState<BlockInfo>({ left: 0, right: 0, before: 0, after: 8 });
   const [hist, setHist] = useState({ undo: false, redo: false });
   const [hasSel, setHasSel] = useState(false);
@@ -124,6 +126,73 @@ export function useEditor(toast: (m: string) => void) {
   const [empty, setEmpty] = useState(true);
 
   const inEd = (n: Node | null) => !!(n && ref.current && ref.current.contains(n));
+
+  /* ================= UNIFIED HISTORY =================
+   * One snapshot stack for EVERY change of the document: typing, execCommand, direct DOM edits (paragraph/table/picture/SmartArt operations that
+   * the browser's native undo cannot see). A logical operation = one snapshot = one Ctrl+Z step. Native undo is never used (beforeinput
+   * historyUndo/historyRedo are intercepted), so Ribbon, context menu, Mini Toolbar, dialogs and hot keys share one behaviour.
+   * Typing is grouped by pauses (400 ms); every other command is flushed + recorded immediately. */
+  interface Snap { html: string; sel: { s: number[]; so: number; e: number[]; eo: number } | null }
+  const H = useRef({ stack: [] as Snap[], idx: -1, timer: 0 as number, size: 0, batch: 0 });
+  const norm = (html: string) => html.replace(/ class="([^"]*)"/g, (_m, c: string) => { const t = c.split(/\s+/).filter((x) => x && x !== "sel" && x !== "is-sel"); return t.length ? ` class="${t.join(" ")}"` : ""; });
+  const pathOf = (n: Node | null): number[] | null => {
+    const root = ref.current; const p: number[] = [];
+    while (n && n !== root) { const par: ParentNode | null = n.parentNode; if (!par) return null; p.unshift(Array.prototype.indexOf.call(par.childNodes, n)); n = par as Node; }
+    return n === root ? p : null;
+  };
+  const nodeAt = (p: number[]): Node | null => p.reduce<Node | null>((n, i) => n?.childNodes[i] ?? null, ref.current);
+  const captureSel = (): Snap["sel"] => {
+    const sel = window.getSelection();
+    const r = sel && sel.rangeCount && inEd(sel.anchorNode) ? sel.getRangeAt(0) : saved.current && inEd(saved.current.startContainer) ? saved.current : null;
+    if (!r) return null;
+    const s = pathOf(r.startContainer), e = pathOf(r.endContainer);
+    return s && e ? { s, so: r.startOffset, e, eo: r.endOffset } : null;
+  };
+  const publish = () => setHist({ undo: H.current.idx > 0, redo: H.current.idx < H.current.stack.length - 1 });
+  const record = useCallback(() => {
+    const root = ref.current; if (!root) return;
+    const h = H.current;
+    if (h.batch) return; // inside batch(): the whole group is recorded once at the end
+    if (h.timer) { window.clearTimeout(h.timer); h.timer = 0; }
+    const html = norm(root.innerHTML);
+    if (h.idx >= 0 && h.stack[h.idx].html === html) { h.stack[h.idx].sel = captureSel(); return; }
+    h.stack.length = h.idx + 1;
+    h.stack.push({ html, sel: captureSel() }); h.idx++;
+    h.size += html.length;
+    while (h.stack.length > 200 || (h.size > 80e6 && h.stack.length > 2)) { h.size -= h.stack[0].html.length; h.stack.shift(); h.idx--; }
+    publish();
+  }, []);
+  /** typing: record after a pause so one burst of characters is one Undo step */
+  const recordSoon = useCallback(() => {
+    const h = H.current;
+    if (h.timer) window.clearTimeout(h.timer);
+    h.timer = window.setTimeout(() => { h.timer = 0; record(); }, 400);
+  }, [record]);
+  const touch = useCallback(() => { record(); setVersion((v) => v + 1); }, [record]);
+  const goto = useCallback((i: number) => {
+    const root = ref.current; const h = H.current; const sn = h.stack[i];
+    if (!root || !sn) return;
+    h.idx = i;
+    const sas = Array.from(root.querySelectorAll(".smartart"));
+    const detail = { saIdx: sas.findIndex((e) => e.classList.contains("sel")), nid: root.querySelector(".sa-shp.sel")?.getAttribute("data-nid") ?? null };
+    root.innerHTML = sn.html;
+    root.focus({ preventScroll: true });
+    if (sn.sel) {
+      const a = nodeAt(sn.sel.s), b = nodeAt(sn.sel.e);
+      if (a && b) { try { const r = document.createRange(); r.setStart(a, Math.min(sn.sel.so, a.nodeType === 3 ? (a as Text).length : a.childNodes.length)); r.setEnd(b, Math.min(sn.sel.eo, b.nodeType === 3 ? (b as Text).length : b.childNodes.length)); const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r); saved.current = r.cloneRange(); } catch { /* ignore */ } }
+    }
+    root.dispatchEvent(new CustomEvent("aw-restored", { detail }));
+    publish(); computeStats(); refresh(); setVersion((v) => v + 1);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** run several editor commands as ONE logical operation (one Undo step) */
+  const batch = useCallback((fn: () => void) => {
+    record();
+    H.current.batch++;
+    try { fn(); } finally { H.current.batch--; }
+    touch();
+  }, [record, touch]);
+  const undo = useCallback(() => { record(); const h = H.current; if (h.idx > 0) goto(h.idx - 1); }, [record, goto]);
+  const redo = useCallback(() => { record(); const h = H.current; if (h.idx < h.stack.length - 1) goto(h.idx + 1); }, [record, goto]);
 
   const computeStats = useCallback(() => {
     const root = ref.current;
@@ -173,6 +242,7 @@ export function useEditor(toast: (m: string) => void) {
       size: Math.round(parseFloat(cs.fontSize) * 0.75 * 10) / 10,
       style,
       rtl: bcs.direction === "rtl",
+      lineH: Math.round((parseFloat(bcs.lineHeight) / parseFloat(bcs.fontSize)) * 100) / 100 || 1.08,
     });
     setBlock({
       left: Math.round((parseFloat(bcs.marginLeft) / PX_CM) * 100) / 100 || 0,
@@ -180,11 +250,6 @@ export function useEditor(toast: (m: string) => void) {
       before: Math.round(parseFloat(bcs.marginTop) * 0.75) || 0,
       after: Math.round(parseFloat(bcs.marginBottom) * 0.75) || 0,
     });
-    try {
-      setHist({ undo: document.queryCommandEnabled("undo"), redo: document.queryCommandEnabled("redo") });
-    } catch {
-      /* ignore */
-    }
   }, []);
 
   const restore = useCallback(() => {
@@ -209,7 +274,9 @@ export function useEditor(toast: (m: string) => void) {
     if (!root) return;
     const size = pt ?? Number((root as HTMLElement).dataset.pendingSize || 0);
     if (!size) return;
-    root.querySelectorAll<HTMLElement>('font[size="7"], span[style*="xxx-large"]').forEach((n) => {
+    // Chrome puts the transient marker on <font size=7>, but REUSES an existing <b>/<i>/<u>/<span> if the selection is exactly that element
+    root.querySelectorAll<HTMLElement>('font[size="7"], [style*="xxx-large"]').forEach((n) => {
+      if (n.tagName !== "FONT") { n.style.fontSize = size + "pt"; return; }
       const span = document.createElement("span");
       span.style.fontSize = size + "pt";
       while (n.firstChild) span.appendChild(n.firstChild);
@@ -235,14 +302,16 @@ export function useEditor(toast: (m: string) => void) {
     (cmd: string, val?: string) => {
       const root = ref.current;
       if (!root || root.getAttribute("contenteditable") === "false") return;
+      if (cmd === "undo") return undo();
+      if (cmd === "redo") return redo();
       focusKeepSel();
       document.execCommand("styleWithCSS", false, "true");
       document.execCommand(cmd, false, val);
       refresh();
       computeStats();
-      setVersion((v) => v + 1);
+      touch();
     },
-    [restore, refresh, computeStats]
+    [restore, refresh, computeStats, undo, redo, touch, focusKeepSel]
   );
 
   const insertHTML = useCallback((html: string) => exec("insertHTML", html), [exec]);
@@ -284,7 +353,7 @@ export function useEditor(toast: (m: string) => void) {
       }
       bl.forEach(fn);
       refresh();
-      setVersion((v) => v + 1);
+      touch();
     },
     [selectedBlocks, refresh, toast]
   );
@@ -298,46 +367,32 @@ export function useEditor(toast: (m: string) => void) {
     focusKeepSel();
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount || sel.isCollapsed) { toast("Выделите текст, к которому нужно применить форматирование"); return false; }
-    const full = sel.getRangeAt(0).cloneRange();
-    const blocks = selectedBlocks();
-    const pieces: Range[] = (blocks.length ? blocks : [root]).map((b) => {
-      const r = document.createRange(); r.selectNodeContents(b);
-      if (b.contains(full.startContainer)) r.setStart(full.startContainer, full.startOffset);
-      if (b.contains(full.endContainer)) r.setEnd(full.endContainer, full.endOffset);
-      return r;
-    }).filter((r) => !r.collapsed);
-    document.execCommand("styleWithCSS", false, "true");
-    pieces.forEach((r) => {
-      sel.removeAllRanges(); sel.addRange(r);
-      const tmp = document.createElement("div");
-      tmp.appendChild(r.cloneContents());
-      const tw = document.createTreeWalker(tmp, NodeFilter.SHOW_TEXT);
-      const texts: Text[] = [];
-      while (tw.nextNode()) texts.push(tw.currentNode as Text);
-      texts.forEach((t) => {
-        if (!t.data || t.parentElement?.closest(".smartart, svg, [contenteditable='false']")) return;
-        const sp = document.createElement("span");
-        sp.setAttribute("data-aw-new", "1");
-        fn(sp);
-        t.replaceWith(sp);
-        sp.appendChild(t);
-      });
-      document.execCommand("insertHTML", false, tmp.innerHTML);
+    const range = sel.getRangeAt(0).cloneRange();
+    // every text node that intersects the selection is wrapped IN PLACE (split at the range boundaries) — ancestors (<b>, size, colour …) stay intact
+    const scope = range.commonAncestorContainer;
+    const texts: Text[] = [];
+    if (scope.nodeType === 3) texts.push(scope as Text);
+    else { const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { const t = tw.currentNode as Text; if (range.intersectsNode(t)) texts.push(t); } }
+    const spans: HTMLElement[] = [];
+    texts.forEach((t) => {
+      if (!t.data || t.parentElement?.closest(".smartart, svg, [contenteditable='false']")) return;
+      const start = t === range.startContainer ? range.startOffset : 0;
+      const end = t === range.endContainer ? range.endOffset : t.length;
+      if (start >= end) return;
+      let node = t;
+      if (end < node.length) node.splitText(end);
+      if (start > 0) node = node.splitText(start);
+      const sp = document.createElement("span");
+      fn(sp);
+      node.replaceWith(sp);
+      sp.appendChild(node);
+      spans.push(sp);
     });
-    const fresh = root.querySelectorAll("[data-aw-new]");
-    if (fresh.length) {
-      const rg = document.createRange();
-      rg.setStartBefore(fresh[0]); rg.setEndAfter(fresh[fresh.length - 1]);
-      sel.removeAllRanges(); sel.addRange(rg);
-      // Chrome turns boundary spaces of inserted HTML into &nbsp; — put ordinary spaces back so the text is not polluted with non-breaking spaces
-      fresh.forEach((n) => {
-        const pv = n.previousSibling, nx = n.nextSibling;
-        if (pv?.nodeType === 3 && /\u00a0$/.test((pv as Text).data)) (pv as Text).data = (pv as Text).data.replace(/\u00a0$/, " ");
-        if (nx?.nodeType === 3 && /^\u00a0/.test((nx as Text).data)) (nx as Text).data = (nx as Text).data.replace(/^\u00a0/, " ");
-        n.removeAttribute("data-aw-new");
-      });
-    }
-    refresh(); computeStats(); setVersion((v) => v + 1);
+    if (!spans.length) return false;
+    const rg = document.createRange();
+    rg.setStartBefore(spans[0]); rg.setEndAfter(spans[spans.length - 1]);
+    sel.removeAllRanges(); sel.addRange(rg);
+    refresh(); computeStats(); touch();
     return true;
   };
 
@@ -417,7 +472,7 @@ export function useEditor(toast: (m: string) => void) {
     root.focus({ preventScroll: true });
     refresh();
     computeStats();
-    setVersion((v) => v + 1);
+    touch();
   };
 
   /* ---------- clipboard ---------- */
@@ -469,7 +524,7 @@ export function useEditor(toast: (m: string) => void) {
     painter.current = null;
     setPainterOn(false);
     refresh();
-    setVersion((v) => v + 1);
+    touch();
   };
 
   const changeCase = (mode: "sentence" | "lower" | "upper" | "title" | "toggle") => {
@@ -538,7 +593,7 @@ export function useEditor(toast: (m: string) => void) {
       }
     });
     computeStats();
-    setVersion((v) => v + 1);
+    touch();
     return n;
   };
 
@@ -586,7 +641,7 @@ export function useEditor(toast: (m: string) => void) {
     }
     list.forEach((el) => resolveChange(el, accept));
     computeStats();
-    setVersion((v) => v + 1);
+    touch();
     toast(all ? (accept ? "Все изменения приняты" : "Все изменения отклонены") : accept ? "Изменение принято" : "Изменение отклонено");
   };
 
@@ -602,6 +657,8 @@ export function useEditor(toast: (m: string) => void) {
     if (!root) return;
     const onBefore = (ev: Event) => {
       const e = ev as InputEvent;
+      if (e.inputType === "historyUndo") { e.preventDefault(); undo(); return; }
+      if (e.inputType === "historyRedo") { e.preventDefault(); redo(); return; }
       if (!tracking.current) return;
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount) return;
@@ -650,8 +707,20 @@ export function useEditor(toast: (m: string) => void) {
       fixSizes();
       computeStats();
       refresh();
+      recordSoon();
       setVersion((v) => v + 1);
     };
+    const flush = (e: Event) => { if (e.type === "pointerdown" || (e as KeyboardEvent).ctrlKey || (e as KeyboardEvent).metaKey) { if (H.current.timer) record(); } };
+    document.addEventListener("pointerdown", flush, true);
+    document.addEventListener("keydown", flush, true);
+    // Native undo is never used (its stack knows nothing about direct DOM edits) → hot keys are handled here, layout independent (Ctrl+Я / Ctrl+Н)
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase(), code = e.code;
+      if (code === "KeyZ" || k === "z" || k === "я") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); }
+      else if (code === "KeyY" || k === "y" || k === "н") { e.preventDefault(); e.stopPropagation(); redo(); }
+    };
+    root.addEventListener("keydown", onKey);
     const onUp = () => {
       if (painter.current) applyPainter();
     };
@@ -662,6 +731,9 @@ export function useEditor(toast: (m: string) => void) {
       root.removeEventListener("beforeinput", onBefore);
       root.removeEventListener("input", onInput);
       root.removeEventListener("mouseup", onUp);
+      root.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", flush, true);
+      document.removeEventListener("keydown", flush, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -672,6 +744,7 @@ export function useEditor(toast: (m: string) => void) {
     root.innerHTML = html && html.trim() ? html : "<p><br></p>";
     computeStats();
     refresh();
+    record(); // the loaded document is the base state of the history
   };
   const getHTML = () => ref.current?.innerHTML ?? "";
   const getText = () => ref.current?.innerText ?? "";
@@ -714,7 +787,10 @@ export function useEditor(toast: (m: string) => void) {
     computeStats,
     refresh,
     restore,
-    bump: () => setVersion((v) => v + 1),
+    bump: touch,
+    batch,
+    undo,
+    redo,
   };
 }
 export type Ed = ReturnType<typeof useEditor>;

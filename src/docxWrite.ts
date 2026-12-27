@@ -117,7 +117,7 @@ function rprFromEl(el: HTMLElement, base: RPr): RPr {
 }
 
 /* ---------------- paragraph properties ---------------- */
-interface PInfo { style?: string; jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; num?: { id: number; lvl: number }; rpr: RPr; tabs?: string }
+interface PInfo { style?: string; jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; bd?: Partial<Record<"top" | "left" | "bottom" | "right", { color: string; sz: number; val: string }>>; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; num?: { id: number; lvl: number }; rpr: RPr; tabs?: string }
 const BLOCK = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "blockquote", "pre", "hr", "section", "article", "header", "footer", "figure", "figcaption", "address", "dl", "dd", "dt", "tbody", "thead", "tfoot", "tr", "td", "th", "main", "nav", "aside"]);
 const isBlock = (t: string) => BLOCK.has(t);
 function pXml(p: PInfo): string {
@@ -128,7 +128,8 @@ function pXml(p: PInfo): string {
   if (p.pageBreakBefore) x += "<w:pageBreakBefore/>";
   if (p.noWidow) x += '<w:widowControl w:val="0"/>';
   if (p.num) x += `<w:numPr><w:ilvl w:val="${p.num.lvl}"/><w:numId w:val="${p.num.id}"/></w:numPr>`;
-  if (p.box) x += `<w:pBdr>${["top", "left", "bottom", "right"].map((s) => `<w:${s} w:val="single" w:sz="4" w:space="4" w:color="${p.box}"/>`).join("")}</w:pBdr>`;
+  if (p.bd && Object.keys(p.bd).length) x += `<w:pBdr>${(["top", "left", "bottom", "right"] as const).filter((s) => p.bd![s]).map((s) => `<w:${s} w:val="${p.bd![s]!.val}" w:sz="${p.bd![s]!.sz}" w:space="${s === "left" || s === "right" ? 4 : 1}" w:color="${p.bd![s]!.color}"/>`).join("")}</w:pBdr>`;
+  else if (p.box) x += `<w:pBdr>${["top", "left", "bottom", "right"].map((s) => `<w:${s} w:val="single" w:sz="4" w:space="4" w:color="${p.box}"/>`).join("")}</w:pBdr>`;
   else if (p.bottom) x += `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="${p.bottom}"/></w:pBdr>`;
   if (p.shd) x += `<w:shd w:val="clear" w:color="auto" w:fill="${p.shd}"/>`;
   if (p.bidi) x += "<w:bidi/>";
@@ -158,8 +159,19 @@ function pFromEl(el: HTMLElement, parent: PInfo): PInfo {
   if (el.getAttribute("data-widow") === "0") p.noWidow = true;
   if (st.direction === "rtl" || el.getAttribute("dir") === "rtl") p.bidi = true;
   if (isBlock(tag)) { const bg = cssColor(st.backgroundColor); if (bg) p.shd = bg; }
-  const bd = st.border; if (bd && !/none|^0/.test(bd) && tag !== "table" && tag !== "td" && tag !== "th") { p.box = cssColor(st.borderColor) ?? cssColor(bd.split(" ").pop()) ?? "000000"; }
-  else if (st.borderBottom && !/none|^0/.test(st.borderBottom)) p.bottom = cssColor(st.borderBottomColor) ?? "000000";
+  if (tag !== "table" && tag !== "td" && tag !== "th") {
+    // per-side paragraph borders (CSS shorthand is expanded by the browser into the four sides)
+    const VAL: Record<string, string> = { solid: "single", dashed: "dashed", dotted: "dotted", double: "double" };
+    const bd: NonNullable<PInfo["bd"]> = {};
+    (["top", "left", "bottom", "right"] as const).forEach((side) => {
+      const S = side[0].toUpperCase() + side.slice(1);
+      const sty = (st as unknown as Record<string, string>)["border" + S + "Style"];
+      if (!sty || sty === "none") return;
+      const wpx = cssPx((st as unknown as Record<string, string>)["border" + S + "Width"]) ?? 1;
+      bd[side] = { val: VAL[sty] ?? "single", sz: Math.max(2, Math.min(96, Math.round(wpx * 0.75 * 8))), color: cssColor((st as unknown as Record<string, string>)["border" + S + "Color"]) ?? "000000" };
+    });
+    if (Object.keys(bd).length) p.bd = bd;
+  }
   const pb = st.pageBreakBefore || st.breakBefore; if (pb === "always" || pb === "page") p.pageBreakBefore = true;
   if (st.pageBreakInside === "avoid" || st.breakInside === "avoid") p.keepLines = true;
   if (st.pageBreakAfter === "avoid" || st.breakAfter === "avoid") p.keepNext = true;

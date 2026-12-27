@@ -1,0 +1,1021 @@
+{
+ "rows": [
+  {
+   "id": "default",
+   "name": "Простой блочный список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 29.104000000000003,
+   "minFontLong": 11.604000000000003,
+   "shapes": 12
+  },
+  {
+   "id": "hList1",
+   "name": "Горизонтальный маркированный список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 13.5,
+   "minFontLong": 5,
+   "shapes": 24
+  },
+  {
+   "id": "vList2",
+   "name": "Вертикальный маркированный список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 8.942705570291777px (<9px legibility floor)"
+   ],
+   "minFont": 8.942705570291777,
+   "minFontLong": 9.787982832618026,
+   "shapes": 14
+  },
+  {
+   "id": "vList5",
+   "name": "Вертикальный блочный список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 8px (<9px legibility floor)"
+   ],
+   "minFont": 8,
+   "minFontLong": 7,
+   "shapes": 24
+  },
+  {
+   "id": "list1",
+   "name": "Вертикальный список с рамками",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "min(1): shapes overlap (rect/round)",
+    "mid(7): shapes overlap (rect/round)",
+    "max(12): shapes overlap (rect/round)",
+    "max long: shapes overlap (rect/round)",
+    "mid empty: shapes overlap (rect/round)",
+    "mid+2 kids: shapes overlap (rect/round)",
+    "max+3 kids: shapes overlap (rect/round)",
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 5,
+   "shapes": 24
+  },
+  {
+   "id": "lProcess2",
+   "name": "Сгруппированный список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 7px (<9px legibility floor)"
+   ],
+   "minFont": 7,
+   "minFontLong": 6,
+   "shapes": 24
+  },
+  {
+   "id": "LinedList",
+   "name": "Список с линиями",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 42
+  },
+  {
+   "id": "tableList",
+   "name": "Табличный список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 12.100000000000001,
+   "minFontLong": 5,
+   "shapes": 24
+  },
+  {
+   "id": "stackedList",
+   "name": "Составной список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 13.100000000000001,
+   "minFontLong": 5.100000000000001,
+   "shapes": 24
+  },
+  {
+   "id": "chevron2",
+   "name": "Вертикальный список шевронов",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 8px (<9px legibility floor)"
+   ],
+   "minFont": 8,
+   "minFontLong": 5,
+   "shapes": 24
+  },
+  {
+   "id": "sqAccent",
+   "name": "Список с квадратным акцентом",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max(12): tiny shape 9x21",
+    "max long: tiny shape 9x21"
+   ],
+   "minFont": 9,
+   "minFontLong": 0,
+   "shapes": 24
+  },
+  {
+   "id": "trapList",
+   "name": "Список с трапециями",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 10,
+   "minFontLong": 6,
+   "shapes": 24
+  },
+  {
+   "id": "vCurved",
+   "name": "Вертикальный изогнутый список",
+   "cat": "list",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 8.1px (<9px legibility floor)"
+   ],
+   "minFont": 8.1,
+   "minFontLong": 8.1,
+   "shapes": 24
+  },
+  {
+   "id": "process1",
+   "name": "Простой процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 7px (<9px legibility floor)"
+   ],
+   "minFont": 7,
+   "minFontLong": 5,
+   "shapes": 23
+  },
+  {
+   "id": "process2",
+   "name": "Вертикальный процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 7.887272727272727px (<9px legibility floor)"
+   ],
+   "minFont": 7.887272727272727,
+   "minFontLong": 5,
+   "shapes": 23
+  },
+  {
+   "id": "altFlow",
+   "name": "Чередующийся поток",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 11.5,
+   "minFontLong": 5,
+   "shapes": 23
+  },
+  {
+   "id": "chevron1",
+   "name": "Простой процесс из шевронов",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "mid(7): shapes overlap (chevron/chevron)",
+    "max(12): shapes overlap (chevron/chevron)",
+    "max long: text overflows its box (size 5)",
+    "max long: shapes overlap (chevron/chevron)",
+    "mid empty: shapes overlap (chevron/chevron)",
+    "mid+2 kids: shapes overlap (chevron/chevron)",
+    "max+3 kids: shapes overlap (chevron/chevron)",
+    "short text shrinks to 8.951681706316652px (<9px legibility floor)"
+   ],
+   "minFont": 8.951681706316652,
+   "minFontLong": 5,
+   "shapes": 14
+  },
+  {
+   "id": "closedChevron",
+   "name": "Замкнутый процесс из шевронов",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "mid(7): shapes overlap (homePlate/chevron)",
+    "max(12): shapes overlap (homePlate/chevron)",
+    "max long: text overflows its box (size 5)",
+    "max long: shapes overlap (homePlate/chevron)",
+    "mid empty: shapes overlap (homePlate/chevron)",
+    "mid+2 kids: shapes overlap (homePlate/chevron)",
+    "max+3 kids: shapes overlap (homePlate/chevron)",
+    "short text shrinks to 8.951681706316652px (<9px legibility floor)"
+   ],
+   "minFont": 8.951681706316652,
+   "minFontLong": 5,
+   "shapes": 14
+  },
+  {
+   "id": "hProcess9",
+   "name": "Непрерывный блочный процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 8px (<9px legibility floor)"
+   ],
+   "minFont": 8,
+   "minFontLong": 5,
+   "shapes": 13
+  },
+  {
+   "id": "incArrows",
+   "name": "Процесс из возрастающих стрелок",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 10.5,
+   "minFontLong": 6.5,
+   "shapes": 12
+  },
+  {
+   "id": "contArrow",
+   "name": "Непрерывный стрелочный процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 25
+  },
+  {
+   "id": "procArrows",
+   "name": "Процесс со стрелками",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 8.5px (<9px legibility floor)"
+   ],
+   "minFont": 8.5,
+   "minFontLong": 5,
+   "shapes": 12
+  },
+  {
+   "id": "timeline",
+   "name": "Простая шкала времени",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 25
+  },
+  {
+   "id": "timelineCircle",
+   "name": "Шкала времени с круглыми акцентами",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 18,
+   "minFontLong": 10,
+   "shapes": 37
+  },
+  {
+   "id": "stepUp",
+   "name": "Восходящий процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)"
+   ],
+   "minFont": 10.8546875,
+   "minFontLong": 5,
+   "shapes": 23
+  },
+  {
+   "id": "stepDown",
+   "name": "Нисходящий процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)"
+   ],
+   "minFont": 10.8546875,
+   "minFontLong": 5,
+   "shapes": 23
+  },
+  {
+   "id": "snake1",
+   "name": "Простой изогнутый процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 16.5,
+   "minFontLong": 9.520856031128403,
+   "shapes": 23
+  },
+  {
+   "id": "snake2",
+   "name": "Повторяющийся изогнутый процесс",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 10.5,
+   "minFontLong": 8.704255319148938,
+   "shapes": 23
+  },
+  {
+   "id": "equation1",
+   "name": "Простое уравнение",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 6.5px (<9px legibility floor)"
+   ],
+   "minFont": 6.5,
+   "minFontLong": 5,
+   "shapes": 23
+  },
+  {
+   "id": "equationV",
+   "name": "Вертикальное уравнение",
+   "cat": "process",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max(12): text overflows its box (size 5)",
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 5,
+   "shapes": 23
+  },
+  {
+   "id": "cycle2",
+   "name": "Простой цикл",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 18.354697173721405,
+   "minFontLong": 6.354697173721405,
+   "shapes": 24
+  },
+  {
+   "id": "cycle1",
+   "name": "Текстовый цикл",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 18.354697173721405,
+   "minFontLong": 6.354697173721405,
+   "shapes": 24
+  },
+  {
+   "id": "cycleBlock",
+   "name": "Блочный цикл",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 23.813185893305597,
+   "minFontLong": 9.313185893305597,
+   "shapes": 24
+  },
+  {
+   "id": "cycleNon",
+   "name": "Ненаправленный цикл",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 18.354697173721405,
+   "minFontLong": 6.354697173721405,
+   "shapes": 13
+  },
+  {
+   "id": "cycleCont",
+   "name": "Непрерывный цикл",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 18.354697173721405,
+   "minFontLong": 6.354697173721405,
+   "shapes": 24
+  },
+  {
+   "id": "cycleMulti",
+   "name": "Разнонаправленный цикл",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 18.354697173721405,
+   "minFontLong": 6.354697173721405,
+   "shapes": 36
+  },
+  {
+   "id": "cycleSeg",
+   "name": "Сегментированный цикл",
+   "cat": "cycle",
+   "min": 1,
+   "max": 8,
+   "issues": [
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 9.63094233541284,
+   "shapes": 8
+  },
+  {
+   "id": "pie",
+   "name": "Простая круговая диаграмма",
+   "cat": "cycle",
+   "min": 1,
+   "max": 8,
+   "issues": [
+    "mid(5): shapes overlap (path/path)",
+    "max(8): shapes overlap (path/path)",
+    "max long: shapes overlap (path/path)",
+    "mid empty: shapes overlap (path/path)",
+    "short text shrinks to 6.5px (<9px legibility floor)"
+   ],
+   "minFont": 6.5,
+   "minFontLong": 10.550118911359455,
+   "shapes": 8
+  },
+  {
+   "id": "radial1",
+   "name": "Простая радиальная",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 15.814880000000006,
+   "minFontLong": 6.3195181376392355,
+   "shapes": 23
+  },
+  {
+   "id": "radialDiv",
+   "name": "Расходящаяся радиальная",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 15.814880000000006,
+   "minFontLong": 6.3195181376392355,
+   "shapes": 23
+  },
+  {
+   "id": "radialVenn",
+   "name": "Радиальная диаграмма Венна",
+   "cat": "cycle",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 15.814880000000006,
+   "minFontLong": 6.3195181376392355,
+   "shapes": 12
+  },
+  {
+   "id": "orgChart1",
+   "name": "Организационная диаграмма",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 5,
+   "shapes": 25
+  },
+  {
+   "id": "hierarchy1",
+   "name": "Иерархия",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 6px (<9px legibility floor)"
+   ],
+   "minFont": 6,
+   "minFontLong": 5,
+   "shapes": 25
+  },
+  {
+   "id": "orgNameTitle",
+   "name": "Организационная диаграмма с должностями",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 6.656000000000001px (<9px legibility floor)"
+   ],
+   "minFont": 6.656000000000001,
+   "minFontLong": 5,
+   "shapes": 49
+  },
+  {
+   "id": "orgHalf",
+   "name": "Организационная диаграмма с полукругами",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "min(1): shapes overlap (rect/path)",
+    "mid(7): shapes overlap (rect/path)",
+    "max(12): shapes overlap (rect/path)",
+    "max long: shapes overlap (rect/path)",
+    "mid empty: shapes overlap (rect/path)",
+    "mid+2 kids: shapes overlap (rect/path)",
+    "max+3 kids: shapes overlap (rect/path)",
+    "short text shrinks to 6.463999999999999px (<9px legibility floor)"
+   ],
+   "minFont": 6.463999999999999,
+   "minFontLong": 5,
+   "shapes": 49
+  },
+  {
+   "id": "hierPic",
+   "name": "Иерархия с круглыми рисунками",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "min(1): shapes overlap (ellipse/round)",
+    "mid(7): shapes overlap (ellipse/round)",
+    "max(12): shapes overlap (ellipse/round)",
+    "max long: text overflows its box (size 5)",
+    "max long: shapes overlap (ellipse/round)",
+    "mid empty: shapes overlap (ellipse/round)",
+    "mid+2 kids: shapes overlap (ellipse/round)",
+    "max+3 kids: text overflows its box (size 5)",
+    "max+3 kids: shapes overlap (ellipse/round)",
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 5,
+   "shapes": 49
+  },
+  {
+   "id": "hierLabeled",
+   "name": "Иерархия с подписями уровней",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 5,
+   "shapes": 27
+  },
+  {
+   "id": "hierH",
+   "name": "Горизонтальная иерархия",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 7px (<9px legibility floor)"
+   ],
+   "minFont": 7,
+   "minFontLong": 6.5,
+   "shapes": 25
+  },
+  {
+   "id": "hierHOrg",
+   "name": "Горизонтальная организационная диаграмма",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 7px (<9px legibility floor)"
+   ],
+   "minFont": 7,
+   "minFontLong": 6.5,
+   "shapes": 25
+  },
+  {
+   "id": "hierHLab",
+   "name": "Горизонтальная иерархия с подписями",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 7px (<9px legibility floor)"
+   ],
+   "minFont": 7,
+   "minFontLong": 6.5,
+   "shapes": 27
+  },
+  {
+   "id": "hierMulti",
+   "name": "Горизонтальная многоуровневая иерархия",
+   "cat": "hierarchy",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 8,
+   "shapes": 26
+  },
+  {
+   "id": "balance1",
+   "name": "Баланс",
+   "cat": "relationship",
+   "min": 2,
+   "max": 2,
+   "issues": [],
+   "minFont": 18,
+   "minFontLong": 25,
+   "shapes": 4
+  },
+  {
+   "id": "funnel1",
+   "name": "Воронка",
+   "cat": "relationship",
+   "min": 2,
+   "max": 5,
+   "issues": [],
+   "minFont": 18.111600000000003,
+   "minFontLong": 11.5,
+   "shapes": 6
+  },
+  {
+   "id": "gear1",
+   "name": "Шестерёнки",
+   "cat": "relationship",
+   "min": 1,
+   "max": 3,
+   "issues": [],
+   "minFont": 15.524000000000001,
+   "minFontLong": 6.024000000000001,
+   "shapes": 3
+  },
+  {
+   "id": "arrOpp",
+   "name": "Противоположные стрелки",
+   "cat": "relationship",
+   "min": 2,
+   "max": 2,
+   "issues": [],
+   "minFont": 15,
+   "minFontLong": 22,
+   "shapes": 2
+  },
+  {
+   "id": "arrConv",
+   "name": "Сходящиеся стрелки",
+   "cat": "relationship",
+   "min": 2,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 8.754545454545454px (<9px legibility floor)"
+   ],
+   "minFont": 8.754545454545454,
+   "minFontLong": 7.754545454545454,
+   "shapes": 23
+  },
+  {
+   "id": "arrDiv",
+   "name": "Расходящиеся стрелки",
+   "cat": "relationship",
+   "min": 2,
+   "max": 99,
+   "issues": [
+    "short text shrinks to 8.754545454545454px (<9px legibility floor)"
+   ],
+   "minFont": 8.754545454545454,
+   "minFontLong": 7.754545454545454,
+   "shapes": 23
+  },
+  {
+   "id": "arrCounter",
+   "name": "Стрелки противовеса",
+   "cat": "relationship",
+   "min": 2,
+   "max": 2,
+   "issues": [],
+   "minFont": 18,
+   "minFontLong": 31.5,
+   "shapes": 3
+  },
+  {
+   "id": "venn1",
+   "name": "Простая диаграмма Венна",
+   "cat": "relationship",
+   "min": 1,
+   "max": 7,
+   "issues": [],
+   "minFont": 20.412000000000003,
+   "minFontLong": 7.412000000000003,
+   "shapes": 7
+  },
+  {
+   "id": "vennLinear",
+   "name": "Линейная диаграмма Венна",
+   "cat": "relationship",
+   "min": 1,
+   "max": 7,
+   "issues": [],
+   "minFont": 18.438461538461546,
+   "minFontLong": 6.438461538461546,
+   "shapes": 7
+  },
+  {
+   "id": "vennStacked",
+   "name": "Составная диаграмма Венна",
+   "cat": "relationship",
+   "min": 1,
+   "max": 6,
+   "issues": [
+    "short text shrinks to 8.640000000000002px (<9px legibility floor)"
+   ],
+   "minFont": 8.640000000000002,
+   "minFontLong": 5.140000000000002,
+   "shapes": 6
+  },
+  {
+   "id": "target1",
+   "name": "Простая мишень",
+   "cat": "relationship",
+   "min": 1,
+   "max": 6,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 18
+  },
+  {
+   "id": "circleRel",
+   "name": "Круговая связь",
+   "cat": "relationship",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "mid(7): shapes overlap (ellipse/ellipse)",
+    "max(12): shapes overlap (ellipse/ellipse)",
+    "max long: shapes overlap (ellipse/ellipse)",
+    "mid empty: shapes overlap (ellipse/ellipse)",
+    "mid+2 kids: shapes overlap (ellipse/ellipse)",
+    "max+3 kids: shapes overlap (ellipse/ellipse)"
+   ],
+   "minFont": 18,
+   "minFontLong": 8.282237605536157,
+   "shapes": 12
+  },
+  {
+   "id": "radialConv",
+   "name": "Сходящаяся радиальная",
+   "cat": "relationship",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 15.814880000000006,
+   "minFontLong": 6.3195181376392355,
+   "shapes": 23
+  },
+  {
+   "id": "matrix3",
+   "name": "Простая матрица",
+   "cat": "matrix",
+   "min": 1,
+   "max": 4,
+   "issues": [],
+   "minFont": 18,
+   "minFontLong": 25.5,
+   "shapes": 4
+  },
+  {
+   "id": "matrix1",
+   "name": "Матрица с заголовком",
+   "cat": "matrix",
+   "min": 1,
+   "max": 5,
+   "issues": [
+    "mid(3): shapes overlap (rect/round)",
+    "max(5): shapes overlap (rect/round)",
+    "max long: shapes overlap (rect/round)",
+    "mid empty: shapes overlap (rect/round)"
+   ],
+   "minFont": 32,
+   "minFontLong": 16,
+   "shapes": 5
+  },
+  {
+   "id": "matrix2",
+   "name": "Сетка",
+   "cat": "matrix",
+   "min": 1,
+   "max": 4,
+   "issues": [],
+   "minFont": 18,
+   "minFontLong": 26,
+   "shapes": 6
+  },
+  {
+   "id": "matrixCycle",
+   "name": "Циклическая матрица",
+   "cat": "matrix",
+   "min": 1,
+   "max": 4,
+   "issues": [],
+   "minFont": 32,
+   "minFontLong": 25.5,
+   "shapes": 5
+  },
+  {
+   "id": "pyramid1",
+   "name": "Простая пирамида",
+   "cat": "pyramid",
+   "min": 1,
+   "max": 8,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 5,
+   "shapes": 8
+  },
+  {
+   "id": "pyramidInv",
+   "name": "Перевёрнутая пирамида",
+   "cat": "pyramid",
+   "min": 1,
+   "max": 8,
+   "issues": [
+    "max long: text overflows its box (size 5)",
+    "short text shrinks to 5px (<9px legibility floor)"
+   ],
+   "minFont": 5,
+   "minFontLong": 5,
+   "shapes": 8
+  },
+  {
+   "id": "pyramidSeg",
+   "name": "Сегментированная пирамида",
+   "cat": "pyramid",
+   "min": 1,
+   "max": 6,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 42
+  },
+  {
+   "id": "pyramidList",
+   "name": "Список-пирамида",
+   "cat": "pyramid",
+   "min": 1,
+   "max": 8,
+   "issues": [],
+   "minFont": 16.368750000000002,
+   "minFontLong": 12.868750000000002,
+   "shapes": 8
+  },
+  {
+   "id": "picAccent",
+   "name": "Список с акцентными рисунками",
+   "cat": "picture",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "min(1): shapes overlap (ellipse/round)",
+    "mid(7): shapes overlap (ellipse/round)",
+    "max(12): shapes overlap (ellipse/round)",
+    "max long: shapes overlap (ellipse/round)",
+    "mid empty: shapes overlap (ellipse/round)",
+    "short text shrinks to 8px (<9px legibility floor)"
+   ],
+   "minFont": 8,
+   "minFontLong": 8,
+   "shapes": 24
+  },
+  {
+   "id": "picCaption",
+   "name": "Рисунки с подписями",
+   "cat": "picture",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 24
+  },
+  {
+   "id": "picCaptionCircle",
+   "name": "Круглые рисунки с подписями",
+   "cat": "picture",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 24
+  },
+  {
+   "id": "picBend",
+   "name": "Изогнутый список с рисунками",
+   "cat": "picture",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 0,
+   "minFontLong": 0,
+   "shapes": 24
+  },
+  {
+   "id": "picCallout",
+   "name": "Круглый рисунок с выносками",
+   "cat": "picture",
+   "min": 1,
+   "max": 99,
+   "issues": [
+    "min(1): shapes overlap (ellipse/ellipse)",
+    "mid(7): shapes overlap (ellipse/ellipse)",
+    "max(12): shapes overlap (ellipse/ellipse)",
+    "max long: shapes overlap (ellipse/ellipse)",
+    "mid empty: shapes overlap (ellipse/ellipse)",
+    "mid+2 kids: shapes overlap (ellipse/ellipse)",
+    "max+3 kids: shapes overlap (ellipse/ellipse)",
+    "short text shrinks to 8.754545454545454px (<9px legibility floor)"
+   ],
+   "minFont": 8.754545454545454,
+   "minFontLong": 7.754545454545454,
+   "shapes": 13
+  },
+  {
+   "id": "picTitled",
+   "name": "Рисунки с заголовками",
+   "cat": "picture",
+   "min": 1,
+   "max": 99,
+   "issues": [],
+   "minFont": 13.2,
+   "minFontLong": 6.199999999999999,
+   "shapes": 24
+  }
+ ],
+ "duplicates": [
+  [
+   "cycleSeg",
+   "pie"
+  ],
+  [
+   "radial1",
+   "radialDiv",
+   "radialConv"
+  ]
+ ]
+}

@@ -77,7 +77,12 @@ input, select, textarea { font: inherit; }
 
 .rb-group { display: flex; flex-direction: column; flex: none; padding: 0 5.5px; border-right: 1px solid var(--line); margin: 3px 0 4px; height: 92px; box-sizing: border-box; }
 .rb-group:last-child { border-right: 0; }
-.rb-group-body { flex: 1; min-height: 0; display: flex; align-items: flex-start; position: relative; }
+.rb-group-body { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; position: relative; }
+/* GROUP ALIGNMENT SYSTEM: a group is as wide as max(content, label). When the label is the wider one (Редактор, Отменить, Специальные
+   возможности …) the free space is split evenly on both sides, exactly like Word, so single large buttons are centred. When the content is
+   the wider one there is no free space and nothing moves. The launcher is absolutely positioned and the label is a separate row, so neither
+   takes part in this. Groups that deliberately stretch their content opt out with <Group align="start">. */
+.rb-group[data-align="start"] > .rb-group-body { justify-content: flex-start; }
 .rb-group-label { flex: none; height: 18px; display: flex; align-items: center; justify-content: center; position: relative; font-size: 10px; line-height: 12px; color: var(--ink2); white-space: nowrap; padding: 0 4px; pointer-events: none; }
 .rb-launcher { pointer-events: auto; position: absolute; right: -3px; top: 2px; width: 14px; height: 14px; display: grid; place-items: center; border-radius: 3px; }
 .rb-launcher:hover { background: var(--hover); }
@@ -581,3 +586,17 @@ kbd { background: #f3f3f3; border: 1px solid #ccc; border-radius: 3px; padding: 
 /* ---- formatting dialogs: group headers; hidden text is shown dimmed in the editor, like Word with "show hidden text" ---- */
 .field-group { margin: 10px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #e1e1e1; font-size: 12px; font-weight: 600; color: var(--ink2); }
 [data-vanish="1"] { opacity: .45; text-decoration: underline dotted; }
+
+/* ---- two-column settings dialogs (Абзац, Шрифт): sections, aligned controls, unit suffixes ---- */
+.modal.dlg-2col { width: 620px; max-width: calc(100vw - 32px); }
+.modal-b.cols2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20px; align-content: start; max-height: min(64vh, 560px); }
+.cols2 .field-group { grid-column: 1 / -1; margin: 12px 0 8px; }
+.cols2 .field-group:first-child { margin-top: 0; }
+.cols2 .field.wide, .cols2 .field.check.wide { grid-column: 1 / -1; }
+.cols2 .field.check { align-self: center; margin-bottom: 8px; }
+.inp-unit { position: relative; display: block; }
+.inp-unit input { padding-right: 34px !important; }
+.inp-unit em { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 12px; color: var(--ink2); pointer-events: none; }
+.inp-plain { display: block; }
+.field .inp-unit, .field .inp-plain { margin-bottom: 0; font-size: 13px; color: var(--ink); }
+.modal-f .btn { min-width: 84px; display: inline-flex; align-items: center; justify-content: center; }

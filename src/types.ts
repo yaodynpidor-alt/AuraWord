@@ -49,6 +49,13 @@ export interface Field {
   value?: string;
   type?: "text" | "number" | "textarea" | "select" | "check" | "color" | "group";
   options?: { v: string; l: string }[];
+  /** on a "group" field: lay the dialog out in two columns from here on */
+  cols?: 2;
+  /** span both columns of a two-column dialog */
+  wide?: boolean;
+  /** unit shown right of a number input */
+  unit?: string;
+  step?: number;
 }
 export type DictState = "ready" | "listening" | "processing" | "paused" | "error";
 export interface Dictation {

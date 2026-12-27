@@ -238,9 +238,10 @@ export const ICONS20: Record<string, Layer[]> = {
     D("M10 3.5v13 M3.5 10h13", "gr", "1 1.5"),
   ],
   shading: [
-    F("M3 10.5L8.5 5l5.5 5.5-5 5a1.3 1.3 0 0 1-1.8 0z", "fk", "k"),
-    S("M8.5 5L6.5 3 M3 10.5h11", "k"),
-    F("M16 11.5s1.7 2 1.7 3.3a1.7 1.7 0 0 1-3.4 0c0-1.3 1.7-3.3 1.7-3.3z", "b", "b"),
+    // glyph lives above the 3px colour bar drawn by the button (live area y 2..14.3), drop is inside the box
+    F("M2.5 9.5 8 4l5.5 5.5L9 14a1.3 1.3 0 0 1-1.9 0z", "fk", "k"),
+    S("M8 4 6 2 M2.5 9.5h11", "k"),
+    F("M16 9s1.5 1.8 1.5 3a1.5 1.5 0 0 1-3 0c0-1.2 1.5-3 1.5-3z", "b", "b"),
   ],
   toc: [
     S("M5.5 3.5h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z"),
