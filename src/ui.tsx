@@ -60,7 +60,7 @@ export function Pop({
         <div
           ref={menu}
           className={"menu-pop " + menuClass}
-          style={{ position: "fixed", left: pos?.left ?? -9999, top: pos?.top ?? -9999, zIndex: 1000 }}
+          style={{ position: "fixed", left: pos?.left ?? -9999, top: pos?.top ?? -9999, zIndex: 1600 }}
           onClick={(e) => e.stopPropagation()}
         >
           {children(() => setOpen(false))}
@@ -257,6 +257,7 @@ export function Sq({
   title,
   color,
   children,
+  iconSize = 20,
 }: {
   icon?: string;
   onClick?: () => void;
@@ -266,10 +267,11 @@ export function Sq({
   color?: string;
   children?: ReactNode;
   w?: number;
+  iconSize?: number;
 }) {
   return (
     <button className={"rb-sq" + (active ? " is-active" : "")} disabled={disabled} onClick={onClick} title={title} aria-label={title} aria-pressed={active === undefined ? undefined : !!active}>
-      {icon && <Icon name={icon} size={20} color={color} />}
+      {icon && <Icon name={icon} size={iconSize} color={color} />}
       {children}
     </button>
   );

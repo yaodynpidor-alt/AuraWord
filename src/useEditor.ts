@@ -46,17 +46,62 @@ export const FONTS: { label: string; stack: string }[] = [
 ];
 export const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 
-export const STYLES: { id: string; label: string; tag: string; sub: string }[] = [
-  { id: "normal", label: "Обычный", tag: "p", sub: "Aptos, 12" },
-  { id: "nospace", label: "Без интервала", tag: "p", sub: "Aptos, 12" },
-  { id: "h1", label: "Заголовок 1", tag: "h1", sub: "Aptos Display, 20" },
-  { id: "h2", label: "Заголовок 2", tag: "h2", sub: "Aptos Display, 16" },
-  { id: "h3", label: "Заголовок 3", tag: "h3", sub: "Aptos Display, 14" },
-  { id: "title", label: "Название", tag: "p", sub: "Aptos Display, 28" },
-  { id: "subtitle", label: "Подзаголовок", tag: "p", sub: "Aptos, 14" },
-  { id: "quote", label: "Цитата", tag: "p", sub: "Aptos, 12" },
-  { id: "listpar", label: "Абзац списка", tag: "p", sub: "Aptos, 12" },
+export interface StyleDef { id: string; label: string; tag: string; sub: string; css: Record<string, string>; list?: "ul" | "ol"; group: "base" | "head" | "emph" | "text" | "list" }
+const DISPLAY = '"Aptos Display", Aptos, Calibri, "Segoe UI", sans-serif';
+const BLUE = "#0f4761";
+const mk = (id: string, label: string, tag: string, group: StyleDef["group"], css: Record<string, string> = {}, list?: "ul" | "ol"): StyleDef => {
+  const fam = (css.fontFamily || "Aptos").split(",")[0].replace(/["']/g, "").trim();
+  const size = css.fontSize ? css.fontSize.replace("pt", "") : tag === "h1" ? "20" : tag === "h2" ? "16" : tag === "h3" ? "14" : "12";
+  return { id, label, tag, group, css, list, sub: `${fam}, ${size}` };
+};
+const head = (n: number, size: number, extra: Record<string, string> = {}) => ({ fontFamily: DISPLAY, fontSize: size + "pt", fontWeight: "400", color: BLUE, marginTop: n === 1 ? "18pt" : "8pt", marginBottom: "4pt", lineHeight: "1.08", ...extra });
+/** Every style is stored as real inline CSS on the block (plus data-style), so it survives DOCX export and re-opening. */
+export const STYLES: StyleDef[] = [
+  mk("normal", "Обычный", "p", "base"),
+  mk("nospace", "Без интервала", "p", "base", { marginBottom: "0pt", lineHeight: "1" }),
+  mk("h1", "Заголовок 1", "h1", "head", head(1, 20)),
+  mk("h2", "Заголовок 2", "h2", "head", head(2, 16)),
+  mk("h3", "Заголовок 3", "h3", "head", head(3, 14, { color: "#0f4761" })),
+  mk("h4", "Заголовок 4", "h4", "head", head(4, 12, { fontStyle: "italic" })),
+  mk("h5", "Заголовок 5", "h5", "head", head(5, 12)),
+  mk("h6", "Заголовок 6", "h6", "head", head(6, 12, { fontStyle: "italic", color: "#595959", fontFamily: "Aptos, Calibri, sans-serif" })),
+  mk("h7", "Заголовок 7", "p", "head", head(7, 12, { color: "#595959", fontFamily: "Aptos, Calibri, sans-serif" })),
+  mk("h8", "Заголовок 8", "p", "head", head(8, 12, { fontStyle: "italic", color: "#272727", fontFamily: "Aptos, Calibri, sans-serif" })),
+  mk("h9", "Заголовок 9", "p", "head", head(9, 12, { color: "#272727", fontFamily: "Aptos, Calibri, sans-serif" })),
+  mk("title", "Название", "p", "head", { fontFamily: DISPLAY, fontSize: "28pt", letterSpacing: "-0.5pt", lineHeight: "1", marginBottom: "4pt" }),
+  mk("subtitle", "Подзаголовок", "p", "head", { fontSize: "14pt", color: "#595959", letterSpacing: "0.75pt" }),
+  mk("emphasis", "Выделение", "p", "emph", { fontStyle: "italic" }),
+  mk("strong", "Сильное выделение", "p", "emph", { fontWeight: "700" }),
+  mk("subtle", "Слабое выделение", "p", "emph", { fontStyle: "italic", color: "#404040" }),
+  mk("intense", "Интенсивное выделение", "p", "emph", { fontStyle: "italic", color: BLUE }),
+  mk("subref", "Слабая ссылка", "p", "emph", { fontVariant: "small-caps", color: "#5a5a5a" }),
+  mk("intref", "Сильная ссылка", "p", "emph", { fontVariant: "small-caps", fontWeight: "700", color: BLUE, letterSpacing: "0.25pt" }),
+  mk("booktitle", "Название книги", "p", "emph", { fontStyle: "italic", fontWeight: "700", letterSpacing: "0.25pt" }),
+  mk("quote", "Цитата", "p", "text", { fontStyle: "italic", textAlign: "center", color: "#404040", marginTop: "10pt", marginBottom: "8pt", marginLeft: "43pt", marginRight: "43pt" }),
+  mk("intquote", "Интенсивная цитата", "p", "text", { fontStyle: "italic", textAlign: "center", color: BLUE, marginTop: "18pt", marginBottom: "18pt", marginLeft: "43pt", marginRight: "43pt", borderTop: "1pt solid " + BLUE, borderBottom: "1pt solid " + BLUE, paddingTop: "8pt", paddingBottom: "8pt" }),
+  mk("caption", "Подпись", "p", "text", { fontSize: "9pt", fontStyle: "italic", color: "#0e2841", marginBottom: "10pt", lineHeight: "1" }),
+  mk("body", "Основной текст", "p", "text", { marginBottom: "6pt" }),
+  mk("indent1", "Красная строка", "p", "text", { textIndent: "18pt", textAlign: "justify" }),
+  mk("blocktext", "Текст блока", "p", "text", { marginLeft: "36pt", marginRight: "36pt", textAlign: "justify" }),
+  mk("code", "Код", "p", "text", { fontFamily: 'Consolas, "Courier New", monospace', fontSize: "10pt", backgroundColor: "#f3f3f3", marginBottom: "0pt", lineHeight: "1.2", whiteSpace: "pre-wrap" }),
+  mk("listpar", "Абзац списка", "p", "list", { marginLeft: "36pt" }),
+  mk("list1", "Список", "p", "list", { marginLeft: "18pt", textIndent: "-18pt", marginBottom: "0pt" }),
+  mk("list2", "Список 2", "p", "list", { marginLeft: "36pt", textIndent: "-18pt", marginBottom: "0pt" }),
+  mk("bullet", "Маркированный список", "p", "list", { marginBottom: "0pt" }, "ul"),
+  mk("number", "Нумерованный список", "p", "list", { marginBottom: "0pt" }, "ol"),
 ];
+export const STYLE_GROUPS: { id: StyleDef["group"]; label: string }[] = [
+  { id: "base", label: "Основные" }, { id: "head", label: "Заголовки" }, { id: "emph", label: "Выделение" }, { id: "text", label: "Текст" }, { id: "list", label: "Списки" },
+];
+const STYLE_CSS_KEYS = (() => { const k = new Set<string>(); STYLES.forEach((s) => Object.keys(s.css).forEach((x) => k.add(x))); return [...k]; })();
+/** inline preview of a style (gallery cards / list), capped so that big styles fit a card */
+export const stylePreview = (s: StyleDef, maxPx = 20): Record<string, string | number> => {
+  const c = s.css; const px = c.fontSize ? Math.min(maxPx, parseFloat(c.fontSize) * 1.333) : s.tag === "h1" ? 19 : s.tag === "h2" ? 16 : s.tag === "h3" ? 14 : 15;
+  const o: Record<string, string | number> = { fontSize: Math.min(px, maxPx) };
+  (["fontFamily", "fontWeight", "fontStyle", "color", "letterSpacing", "fontVariant"] as const).forEach((k) => { if (c[k]) o[k] = c[k]; });
+  if (s.id === "intense") o.color = BLUE;
+  return o;
+};
 
 const BLOCK_SEL = "p,h1,h2,h3,h4,h5,h6,li,blockquote,td,th";
 const PX_CM = 37.7953;
@@ -113,7 +158,7 @@ export function useEditor(toast: (m: string) => void) {
     const f = FONTS.find((x) => firstFamily(x.stack).toLowerCase() === fam.toLowerCase());
     const tag = blk.tagName.toLowerCase();
     const ds = blk.getAttribute("data-style");
-    const style = ds || (tag === "h1" || tag === "h2" || tag === "h3" ? tag : blk.style.marginBottom === "0px" ? "nospace" : "normal");
+    const style = ds || (/^h[1-6]$/.test(tag) ? tag : blk.style.marginBottom === "0px" ? "nospace" : "normal");
     setFmt({
       bold: q("bold"),
       italic: q("italic"),
@@ -234,20 +279,83 @@ export function useEditor(toast: (m: string) => void) {
     [selectedBlocks, refresh, toast]
   );
 
+  /** Paragraph styles are applied by editing the DOM directly (retag / enter or leave a list) — execCommand('formatBlock') produces nested <p><ul> garbage and merges paragraphs. */
   const applyStyle = (id: string) => {
     const st = STYLES.find((s) => s.id === id);
-    if (!st) return;
-    exec("formatBlock", st.tag === "p" ? "p" : st.tag);
-    applyBlock((el) => {
+    const root = ref.current;
+    if (!st || !root) return;
+    const blocks = selectedBlocks();
+    if (!blocks.length) { toast("Установите курсор в абзац"); return; }
+    const done: HTMLElement[] = [];
+    const retag = (el: HTMLElement, tag: string): HTMLElement => {
+      if (el.tagName.toLowerCase() === tag) return el;
+      const n = document.createElement(tag);
+      Array.from(el.attributes).forEach((a) => n.setAttribute(a.name, a.value));
+      while (el.firstChild) n.appendChild(el.firstChild);
+      el.replaceWith(n);
+      return n;
+    };
+    const leaveList = (li: HTMLElement): HTMLElement => {
+      const list = li.parentElement as HTMLElement;
+      const p = document.createElement("p");
+      while (li.firstChild) p.appendChild(li.firstChild);
+      const after = Array.from(list.children).slice(Array.from(list.children).indexOf(li) + 1);
+      if (after.length) { const tail = list.cloneNode(false) as HTMLElement; after.forEach((x) => tail.appendChild(x)); list.after(tail); }
+      li.remove();
+      list.after(p);
+      if (!list.children.length) list.remove();
+      return p;
+    };
+    const toList = (el: HTMLElement, type: "ul" | "ol"): HTMLElement => {
+      if (el.tagName === "LI") {
+        const list = el.parentElement as HTMLElement;
+        if (list.tagName.toLowerCase() === type) return el;
+        const n = document.createElement(type); // switch list kind for this item
+        const sibs = Array.from(list.children), i = sibs.indexOf(el), tail = sibs.slice(i + 1);
+        list.after(n); n.appendChild(el);
+        if (tail.length) { const t = list.cloneNode(false) as HTMLElement; tail.forEach((x) => t.appendChild(x)); n.after(t); }
+        if (!list.children.length) list.remove();
+        const pv = n.previousElementSibling;
+        if (pv && pv.tagName.toLowerCase() === type) { while (n.firstChild) pv.appendChild(n.firstChild); n.remove(); }
+        return el;
+      }
+      const li = document.createElement("li");
+      Array.from(el.attributes).filter((a) => a.name === "style").forEach((a) => li.setAttribute(a.name, a.value));
+      while (el.firstChild) li.appendChild(el.firstChild);
+      const prev = el.previousElementSibling;
+      if (prev && prev.tagName.toLowerCase() === type) { prev.appendChild(li); el.remove(); }
+      else { const list = document.createElement(type); list.appendChild(li); el.replaceWith(list); }
+      const l = li.parentElement!, nx = l.nextElementSibling;
+      if (nx && nx.tagName.toLowerCase() === type) { while (nx.firstChild) l.appendChild(nx.firstChild); nx.remove(); }
+      return li;
+    };
+    blocks.forEach((b0) => {
+      let el: HTMLElement = b0;
+      const inTable = !!el.closest("td,th");
+      if (st.list) { if (!inTable) el = toList(el, st.list); }
+      else if (!inTable) { if (el.tagName === "LI") el = leaveList(el); el = retag(el, st.tag); }
+      const prev = STYLES.find((s) => s.id === el.getAttribute("data-style"));
+      const reset = prev ? Object.keys(prev.css) : STYLE_CSS_KEYS.filter((k) => !["textAlign", "marginLeft", "marginRight"].includes(k));
+      reset.forEach((k) => ((el.style as unknown as Record<string, string>)[k] = ""));
       el.removeAttribute("data-style");
-      el.style.marginTop = "";
-      el.style.marginBottom = "";
-      el.style.lineHeight = "";
-      if (id === "nospace") {
-        el.style.marginBottom = "0px";
-        el.style.lineHeight = "1";
-      } else if (["title", "subtitle", "quote", "listpar"].includes(id)) el.setAttribute("data-style", id);
+      if (id !== "normal") el.setAttribute("data-style", id);
+      Object.entries(st.css).forEach(([k, v]) => ((el.style as unknown as Record<string, string>)[k] = v));
+      if (!el.getAttribute("style")) el.removeAttribute("style");
+      done.push(el);
     });
+    // restore a selection over the restyled blocks
+    const sel = window.getSelection();
+    if (sel && done.length) {
+      const r = document.createRange();
+      r.setStart(done[0], 0);
+      r.setEnd(done[done.length - 1], done[done.length - 1].childNodes.length);
+      sel.removeAllRanges(); sel.addRange(r);
+      saved.current = r.cloneRange();
+    }
+    root.focus({ preventScroll: true });
+    refresh();
+    computeStats();
+    setVersion((v) => v + 1);
   };
 
   /* ---------- clipboard ---------- */

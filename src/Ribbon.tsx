@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
-import { FONTS, SIZES, STYLES } from "./useEditor";
+import { FONTS, SIZES, STYLES, STYLE_GROUPS, stylePreview } from "./useEditor";
 import { esc } from "./useEditor";
 import { SADesign, SAFormat } from "./smartart/ui";
 import { WORDART } from "./smartart/model";
@@ -196,6 +196,27 @@ function FontCombo({ c }: { c: AppCtx }) {
     </Pop>
   );
 }
+/** one long horizontal row of standard sizes (no scrolling): every size is its own button */
+function SizeStrip({ cur, onPick }: { cur: number; onPick: (v: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { (ref.current?.querySelector(".size-opt.sel") as HTMLElement | null)?.focus({ preventScroll: true }); }, []);
+  const move = (e: React.KeyboardEvent, d: number) => {
+    const all = [...(ref.current?.querySelectorAll<HTMLElement>(".size-opt") ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    e.preventDefault();
+    all[Math.max(0, Math.min(all.length - 1, i + d))]?.focus();
+  };
+  return (
+    <div className="size-strip" ref={ref} role="listbox" aria-label="Размеры шрифта" onKeyDown={(e) => { if (e.key === "ArrowRight") move(e, 1); else if (e.key === "ArrowLeft") move(e, -1); }}>
+      {SIZES.map((v) => (
+        <button key={v} role="option" aria-selected={cur === v} className={"size-opt" + (cur === v ? " sel" : "")} onClick={() => onPick(v)} title={String(v).replace(".", ",") + " пт"}>
+          {String(v).replace(".", ",")}
+        </button>
+      ))}
+    </div>
+  );
+}
 function SizeCombo({ c }: { c: AppCtx }) {
   const { ed } = c;
   const [txt, setTxt] = useState<string | null>(null);
@@ -222,14 +243,7 @@ function SizeCombo({ c }: { c: AppCtx }) {
         <button className="rb-combo-chev" onClick={toggle} title="Размеры шрифта" aria-label="Размеры шрифта"><ChevIcon /></button>
       )}>
         {(close) => (
-          <div style={{ width: 70, maxHeight: 300, overflowY: "auto" }}>
-            {SIZES.map((s) => (
-              <button key={s} className="menu-item" onClick={() => { ed.setSize(s); close(); }}>
-                <span className="mi-ic">{ed.fmt.size === s && <Icon name="check" size={14} />}</span>
-                <span className="mi-label">{String(s).replace(".", ",")}</span>
-              </button>
-            ))}
-          </div>
+          <SizeStrip cur={ed.fmt.size} onPick={(v) => { ed.setSize(v); close(); }} />
         )}
       </Pop>
     </span>
@@ -246,8 +260,8 @@ function Home({ c }: { c: AppCtx }) {
     <>
       <Group label="Отменить">
         <div className="rb-stack">
-          <Sq icon="undo" title="Отменить (Ctrl+Z)" disabled={!ed.hist.undo || ro} onClick={() => ed.exec("undo")} />
-          <Sq icon="redo" title="Повторить (Ctrl+Y)" disabled={!ed.hist.redo || ro} onClick={() => ed.exec("redo")} />
+          <Sq icon="undo" iconSize={16} title="Отменить (Ctrl+Z)" disabled={!ed.hist.undo || ro} onClick={() => ed.exec("undo")} />
+          <Sq icon="redo" iconSize={16} title="Повторить (Ctrl+Y)" disabled={!ed.hist.redo || ro} onClick={() => ed.exec("redo")} />
         </div>
       </Group>
       <Group label="Буфер обмена">
@@ -362,7 +376,7 @@ function Home({ c }: { c: AppCtx }) {
         <div className="rb-styles">
           {STYLES.slice(0, 3).map((s) => (
             <button key={s.id} className={"style-card" + (f.style === s.id ? " sel" : "")} onClick={() => ed.applyStyle(s.id)} title={s.label}>
-              <span className={"sc-t sc-" + s.id}>{s.label}</span>
+              <span className="sc-t" style={stylePreview(s)}>{s.label}</span>
               <span className="sc-s">{s.sub}</span>
             </button>
           ))}
@@ -370,20 +384,22 @@ function Home({ c }: { c: AppCtx }) {
             <button className="style-more" onClick={toggle} title="Больше"><ChevIcon /></button>
           )}>
             {(close) => (
-              <div style={{ width: 326 }}>
-                <div className="styles-list">
-                  {STYLES.map((s) => (
-                    <div key={s.id} className={"styles-row" + (f.style === s.id ? " sel" : "")}>
-                      <button className={"sc-t sc-" + s.id + " flex-1 text-left"} onClick={() => { ed.applyStyle(s.id); close(); }}>{s.label}</button>
-                      <button className="styles-sub" onClick={() => c.toast("Изменение параметров стиля пока не реализовано")}><Icon name="chevR" size={14} /></button>
+              <div className="styles-gallery">
+                {STYLE_GROUPS.map((g) => (
+                  <div key={g.id}>
+                    <div className="sg-title">{g.label}</div>
+                    <div className="sg-grid">
+                      {STYLES.filter((x) => x.group === g.id).map((st) => (
+                        <button key={st.id} className={"style-card sg-card" + (f.style === st.id ? " sel" : "")} onClick={() => { ed.applyStyle(st.id); close(); }} title={st.label}>
+                          <span className="sc-t" style={stylePreview(st, 16)}>{st.label}</span>
+                          <span className="sc-s">{st.sub}</span>
+                        </button>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}
                 <MenuSep />
-                <MenuItem icon="editor" label="Другие стили" onClick={() => { c.toast("Показаны все доступные стили"); }} />
-                <MenuItem icon="plus" label="Создать стиль на основе выделенного фрагмента" onClick={() => { c.toast("Создание пользовательских стилей пока не реализовано"); close(); }} />
                 <MenuItem icon="clear" label="Очистить формат выделенного фрагмента" onClick={() => { ed.clearFormat(); close(); }} />
-                <MenuItem icon="settings" label="Управлять стилями по умолчанию" chevron />
               </div>
             )}
           </Pop>
@@ -392,7 +408,7 @@ function Home({ c }: { c: AppCtx }) {
       <Group label="Редактирование">
         <div className="rb-col">
           <SmallRow icon="find" label="Найти" onClick={() => c.openFind(false)} />
-          <SmallRow icon="replace" label="Заменить" onClick={() => c.openFind(true)} color="#2a6fd1" />
+          <SmallRow icon="replace" label="Заменить" onClick={() => c.openFind(true)} />
           <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="select" label="Выделить" chev onClick={toggle} />}>
             {(close) => (
               <div style={{ width: 190 }}>
@@ -418,7 +434,7 @@ function Home({ c }: { c: AppCtx }) {
           )} />
       </Group>
       <Group label="Проверка правописания">
-        <Big icon="editor" label="Редактор" onClick={() => statsInfo(c)} color="#1f5fbf" />
+        <Big icon="editor" label="Редактор" onClick={() => statsInfo(c)} />
       </Group>
       <Group label="Надстройки">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="addins" label="Надстройки" chev onClick={toggle} />}>
@@ -686,13 +702,13 @@ function Layout({ c }: { c: AppCtx }) {
         <div className="rb-spins">
           <div>
             <div className="rb-spin-head">Отступ</div>
-            <Spin label="Слева:" icon="indent" unit="см" value={ed.block.left} step={0.25} onChange={(v) => ed.applyBlock((el) => { el.style.marginLeft = v + "cm"; })} />
-            <Spin label="Справа:" icon="outdent" unit="см" value={ed.block.right} step={0.25} onChange={(v) => ed.applyBlock((el) => { el.style.marginRight = v + "cm"; })} />
+            <Spin label="Слева:" icon="indentL" unit="см" value={ed.block.left} step={0.25} onChange={(v) => ed.applyBlock((el) => { el.style.marginLeft = v + "cm"; })} />
+            <Spin label="Справа:" icon="indentR" unit="см" value={ed.block.right} step={0.25} onChange={(v) => ed.applyBlock((el) => { el.style.marginRight = v + "cm"; })} />
           </div>
           <div>
             <div className="rb-spin-head">Интервал</div>
-            <Spin label="Перед:" icon="paraSpacing" unit="пт" value={ed.block.before} step={6} onChange={(v) => ed.applyBlock((el) => { el.style.marginTop = v + "pt"; })} />
-            <Spin label="После:" icon="lineSpacing" unit="пт" value={ed.block.after} step={6} onChange={(v) => ed.applyBlock((el) => { el.style.marginBottom = v + "pt"; })} />
+            <Spin label="Перед:" icon="spaceBefore" unit="пт" value={ed.block.before} step={6} onChange={(v) => ed.applyBlock((el) => { el.style.marginTop = v + "pt"; })} />
+            <Spin label="После:" icon="spaceAfter" unit="пт" value={ed.block.after} step={6} onChange={(v) => ed.applyBlock((el) => { el.style.marginBottom = v + "pt"; })} />
           </div>
         </div>
       </Group>
@@ -725,7 +741,7 @@ function References({ c }: { c: AppCtx }) {
       <Group label="Оглавление">
         <Big icon="toc" label={"Вставить\nоглавление"} onClick={() => insertToc(c)} />
         <div className="rb-col">
-          <SmallRow icon="replace" label="Обновить оглавление" disabled={!hasToc} onClick={() => updateToc(c)} color="#2f8f4d" />
+          <SmallRow icon="refresh" label="Обновить оглавление" disabled={!hasToc} onClick={() => updateToc(c)} />
           <SmallRow icon="trash" label="Удалить оглавление" disabled={!hasToc} onClick={() => { ed.ref.current?.querySelector("[data-toc]")?.remove(); ed.bump(); }} />
         </div>
       </Group>
@@ -734,7 +750,7 @@ function References({ c }: { c: AppCtx }) {
         <div className="rb-col">
           <SmallRow icon="endnote" label="Вставить концевую сноску" onClick={() => addNote(c, "en")} />
           <SmallRow icon="showFn" label="Показывать сноски" disabled={!hasFn} onClick={() => ed.ref.current?.querySelector(".fn-area")?.scrollIntoView({ block: "center" })} />
-          <SmallRow icon="showFn" label="Показывать концевые сноски" disabled={!hasEn} onClick={() => ed.ref.current?.querySelector(".en-area")?.scrollIntoView({ block: "center" })} />
+          <SmallRow icon="showEn" label="Показывать концевые сноски" disabled={!hasEn} onClick={() => ed.ref.current?.querySelector(".en-area")?.scrollIntoView({ block: "center" })} />
         </div>
       </Group>
       <Group label="Ссылка и список литературы">
@@ -784,7 +800,7 @@ function Review({ c }: { c: AppCtx }) {
   return (
     <>
       <Group label="Проверка правописания">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="editor" label="Редактор" chev onClick={toggle} color="#1f5fbf" />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="editor" label="Редактор" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 280 }}>
               <MenuItem label="Проверка орфографии при вводе" checked={c.spell} onClick={() => { c.setSpell(!c.spell); close(); }} />

@@ -1,3 +1,4 @@
+import { ICONS20, ICONS28, TOKENS, type Layer } from "./iconset";
 
 // Compact outline icon set (20x20 grid). Sub-paths are separated automatically at every "M".
 export const ICON_PATHS: Record<string, string> = {
@@ -178,7 +179,26 @@ const DOT = /^M[\d.]+ [\d.]+h\.01$/; // "dot" sub-path (list bullets, waffle): r
  * - prod: console.error + visibly broken dashed box (never a silent wrong icon)
  * `sw` is in SCREEN PIXELS (non-scaling stroke).
  */
+function LayeredIcon({ layers, vb, size, color, sw, className }: { layers: Layer[]; vb: number; size: number; color?: string; sw?: number; className?: string }) {
+  const w = sw ?? (size >= 22 ? 1.15 : 1.1);
+  const tok = (t?: string) => (t === undefined ? "none" : t === "k" ? color ?? TOKENS.k : TOKENS[t] ?? t);
+  return (
+    <svg className={className} width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false" style={{ flex: "none" }}>
+      {layers.map((l, i) =>
+        l.d.split(/(?=M)/).filter(Boolean).map((p, j) => {
+          const dot = /^M[\d.]+ [\d.]+h\.01$/.test(p.trim());
+          return <path key={i + "-" + j} d={p.trim()} fill={tok(l.f)} stroke={tok(l.s)} strokeWidth={dot ? 2.2 : w * (l.w ?? 1)} strokeDasharray={l.da} vectorEffect="non-scaling-stroke" />;
+        })
+      )}
+    </svg>
+  );
+}
+
 export function Icon({ name, size = 20, color, sw, className }: { name: string; size?: number; color?: string; sw?: number; className?: string }) {
+  const big = size >= 24;
+  const l28 = ICONS28[name], l20 = ICONS20[name];
+  const layers = big ? l28 ?? l20 : l20 ?? l28;
+  if (layers) return <LayeredIcon layers={layers} vb={layers === l28 ? 28 : 20} size={size} color={color} sw={sw} className={className} />;
   const d = ICON_PATHS[name];
   if (!d) {
     const msg = `[AuraWord] Unknown icon "${name}" (not defined in src/icons.tsx)`;
@@ -211,5 +231,5 @@ export function Icon({ name, size = 20, color, sw, className }: { name: string; 
   );
 }
 
-export const iconNames = Object.keys(ICON_PATHS);
-export const hasIcon = (n: string) => n in ICON_PATHS;
+export const iconNames = Array.from(new Set([...Object.keys(ICON_PATHS), ...Object.keys(ICONS28), ...Object.keys(ICONS20)]));
+export const hasIcon = (n: string) => n in ICON_PATHS || n in ICONS28 || n in ICONS20;

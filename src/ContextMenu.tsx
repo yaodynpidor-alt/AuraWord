@@ -96,16 +96,14 @@ export function MiniToolbar({ c, x, y }: { c: AppCtx; x: number; y: number }) {
       <div className="mt-row">
         <select className="mt-sel mt-font" title="Шрифт" value={FONTS.find((x) => x.label === f.font)?.label ?? ""} onChange={(e) => { const fo = FONTS.find((x) => x.label === e.target.value); if (fo) ed.setFont(fo.stack); }}>{!FONTS.some((x) => x.label === f.font) && <option value="">{f.font}</option>}{FONTS.map((x) => <option key={x.label}>{x.label}</option>)}</select>
         <select className="mt-sel mt-size" title="Размер шрифта" value={String(f.size)} onChange={(e) => ed.setSize(+e.target.value)}>{!SIZES.includes(f.size) && <option>{f.size}</option>}{SIZES.map((s) => <option key={s}>{s}</option>)}</select>
-        {B("Увеличить размер шрифта", false, () => ed.bumpSize(1), "grow")}{B("Уменьшить размер шрифта", false, () => ed.bumpSize(-1), "shrink")}
-        <StyleBtn c={c} />
-      </div>
-      <div className="mt-row">
         {B("Полужирный", f.bold, () => ed.exec("bold"), undefined, <b>Ж</b>)}{B("Курсив", f.italic, () => ed.exec("italic"), undefined, <i>К</i>)}{B("Подчёркнутый", f.underline, () => ed.exec("underline"), undefined, <u>Ч</u>)}
-        {colorPop("Цвет выделения текста", "highlight", "hiliteColor", "#ffff00")}{colorPop("Цвет шрифта", "fontColor", "foreColor", "#ff0000")}
+        {colorPop("Цвет шрифта", "fontColor", "foreColor", "#ff0000")}{colorPop("Цвет выделения текста", "highlight", "hiliteColor", "#ffff00")}
+        {B("Форматирование по образцу", false, () => ed.startPainter(), "painter")}
         <span className="mt-sep" />
         {B("Маркеры", f.ul, () => ed.exec("insertUnorderedList"), "bullets")}{B("Нумерация", f.ol, () => ed.exec("insertOrderedList"), "numbering")}
-        {B("Уменьшить отступ", false, () => ed.exec("outdent"), "outdent")}{B("Увеличить отступ", false, () => ed.exec("indent"), "indent")}
-        {B("Очистить форматирование", false, () => ed.clearFormat(), "clear")}
+        <StyleBtn c={c} />
+        <span className="mt-sep" />
+        {B("Создать примечание", false, () => c.addComment(), "commentPlus")}
       </div>
     </div>
   );
@@ -124,7 +122,7 @@ function StyleBtn({ c }: { c: AppCtx }) {
   return (
     <span className="mt-pop">
       <button className="mt-b mt-styles" title="Стили" aria-label="Стили" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="paintDrop" size={16} color="#242424" /><Icon name="chevD" size={10} sw={1} /></button>
-      {open && <div className="mt-menu" style={{ width: 170 }}>{STYLES.map((s) => <button key={s.id} className="menu-item" onClick={() => { c.ed.applyStyle(s.id); setOpen(false); }}><span className="mi-label">{s.label}</span></button>)}</div>}
+      {open && <div className="mt-menu" style={{ width: 190, maxHeight: 320, overflowY: "auto" }}>{STYLES.map((s) => <button key={s.id} className="menu-item" onClick={() => { c.ed.applyStyle(s.id); setOpen(false); }}><span className="mi-label">{s.label}</span></button>)}</div>}
     </span>
   );
 }
