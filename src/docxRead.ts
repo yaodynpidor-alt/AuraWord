@@ -20,15 +20,18 @@ const wa = (e: Element | null | undefined, n: string) => (e ? e.getAttributeNS(W
 const onOff = (e: Element | undefined) => !!e && !["0", "false", "off"].includes((wa(e, "val") ?? "true").toLowerCase());
 const HLX: Record<string, string> = { yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000", darkBlue: "#000080", darkCyan: "#008080", darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000", white: "#ffffff" };
 
-interface RP { b?: boolean; i?: boolean; u?: boolean; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; pt?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean }
-interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; shd?: string; box?: string; bottom?: string; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
+interface RP { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; pt?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean }
+interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
 function rpOf(r: Element | undefined): RP {
   const o: RP = {};
   if (!r) return o;
   const b = kid(r, "b"); if (b) o.b = onOff(b);
   const i = kid(r, "i"); if (i) o.i = onOff(i);
-  const u = kid(r, "u"); if (u) o.u = (wa(u, "val") ?? "single") !== "none";
+  const u = kid(r, "u"); if (u) { const uv = wa(u, "val") ?? "single"; o.u = uv !== "none"; if (o.u && uv !== "single") o.ul = uv; const uc = wa(u, "color"); if (o.u && uc && uc !== "auto" && /^[0-9a-fA-F]{6}$/.test(uc)) o.ulc = "#" + uc.toLowerCase(); }
   const s = kid(r, "strike") ?? kid(r, "dstrike"); if (s) o.strike = onOff(s);
+  if (kid(r, "dstrike") && onOff(kid(r, "dstrike"))) o.dstrike = true;
+  const fx = ["outline", "shadow", "emboss", "imprint"].filter((f) => kid(r, f) && onOff(kid(r, f))); if (fx.length) o.fx = fx;
+  const pos = wa(kid(r, "position"), "val"); if (pos && +pos) o.pos = +pos / 2;
   const va = wa(kid(r, "vertAlign"), "val"); if (va) { o.sup = va === "superscript"; o.sub = va === "subscript"; }
   const c = wa(kid(r, "color"), "val"); if (c && c !== "auto" && /^[0-9a-fA-F]{6}$/.test(c)) o.color = "#" + c.toLowerCase();
   const h = wa(kid(r, "highlight"), "val"); if (h && HLX[h]) o.bg = HLX[h];
@@ -52,6 +55,7 @@ function ppOf(p: Element | undefined): PP {
   }
   const sp = kid(p, "spacing");
   if (sp) { const b = wa(sp, "before"), a = wa(sp, "after"), ln = wa(sp, "line"); if (b !== null) o.before = +b / 15; if (a !== null) o.after = +a / 15; if (ln !== null) { o.line = +ln; o.lineRule = wa(sp, "lineRule") ?? "auto"; } }
+  if (kid(p, "widowControl") && !onOff(kid(p, "widowControl"))) o.noWidow = true;
   if (kid(p, "bidi") && onOff(kid(p, "bidi"))) o.bidi = true;
   const f = wa(kid(p, "shd"), "fill"); if (f && f !== "auto" && /^[0-9a-fA-F]{6}$/.test(f)) o.shd = "#" + f.toLowerCase();
   const bd = kid(p, "pBdr");
@@ -62,6 +66,12 @@ function ppOf(p: Element | undefined): PP {
   return o;
 }
 const px = (n: number) => Math.round(n * 100) / 100 + "px";
+function ppAttrs(p: PP): string {
+  let a = "";
+  if (p.line !== undefined && p.lineRule === "atLeast") a += ' data-lh-rule="atLeast"';
+  if (p.noWidow) a += ' data-widow="0"';
+  return a;
+}
 function ppCss(p: PP, inList: boolean): string {
   const s: string[] = [];
   if (p.jc && p.jc !== "left") s.push(`text-align:${p.jc}`);
@@ -79,7 +89,7 @@ function ppCss(p: PP, inList: boolean): string {
   if (p.pageBreakBefore) s.push("break-before:page");
   if (p.keepLines) s.push("break-inside:avoid");
   if (p.keepNext) s.push("break-after:avoid");
-  return s.length ? ` style="${s.join(";")}"` : "";
+  return ppAttrs(p) + (s.length ? ` style="${s.join(";")}"` : "");
 }
 function wrapRun(text: string, r: RP): string {
   let h = text;
@@ -91,8 +101,14 @@ function wrapRun(text: string, r: RP): string {
   if (r.spc) css.push(`letter-spacing:${px(r.spc)}`);
   if (r.caps) css.push("text-transform:uppercase");
   if (r.smallCaps) css.push("font-variant:small-caps");
-  if (r.vanish) css.push("display:none");
-  if (css.length) h = `<span style="${css.join(";")}">${h}</span>`;
+  if (r.pos) css.push(`vertical-align:${r.pos}pt`);
+  const at: string[] = [];
+  if (r.u && r.ul) { at.push(`data-ul="${r.ul}"`); const st = ({ double: "double", dotted: "dotted", dash: "dashed", dashLong: "dashed", wave: "wavy", wavyDouble: "wavy", thick: "solid" } as Record<string, string>)[r.ul]; if (st) css.push(`text-decoration-line:underline;text-decoration-style:${st}`); if (r.ul === "thick") css.push("text-decoration-thickness:2px"); }
+  if (r.u && r.ulc) { at.push(`data-ulc="${r.ulc}"`); css.push(`text-decoration-color:${r.ulc}`); }
+  if (r.dstrike) at.push('data-dstrike="1"');
+  if (r.vanish) at.push('data-vanish="1"');
+  if (r.fx?.length) { at.push(`data-fx="${r.fx.join(" ")}"`); if (r.fx.includes("shadow")) css.push("text-shadow:1px 1px 2px rgba(0,0,0,.45)"); if (r.fx.includes("outline")) css.push("-webkit-text-stroke:0.6px currentColor"); if (r.fx.includes("emboss")) css.push("text-shadow:1px 1px 0 #fff,-1px -1px 0 #888"); if (r.fx.includes("imprint")) css.push("text-shadow:-1px -1px 0 #fff,1px 1px 0 #888"); }
+  if (css.length || at.length) h = `<span${at.length ? " " + at.join(" ") : ""}${css.length ? ` style="${css.join(";")}"` : ""}>${h}</span>`;
   if (r.sup) h = `<sup>${h}</sup>`; else if (r.sub) h = `<sub>${h}</sub>`;
   if (r.strike) h = `<s>${h}</s>`;
   if (r.u) h = `<u>${h}</u>`;

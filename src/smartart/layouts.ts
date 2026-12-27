@@ -13,6 +13,8 @@ export interface LayoutDef {
   wordId?: string;
   min: number; max: number; // limits for level-1 shapes
   depth: 1 | 2 | 3; // number of outline levels the layout draws
+  /** org-chart layouts: the "Add Assistant" command is available (Word enables it only for these) */
+  asst?: boolean;
   sample: { t: string; c?: string[] }[];
   build: (c: LCtx) => Shp[];
 }
@@ -358,18 +360,21 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
 };
 
 /* ================= HIERARCHY ================= */
-interface TNode { nd: SANode; depth: number; pos: number; kids: TNode[] }
+interface TNode { nd: SANode; depth: number; pos: number; kids: TNode[]; asst?: boolean }
 function buildTree(nodes: SANode[], maxDepth: number): { roots: TNode[]; leaves: number; levels: number } {
   let leaf = 0, levels = 1;
-  const rec = (nd: SANode, depth: number): TNode => {
+  const rec = (nd: SANode, depth: number, asst = false): TNode => {
     levels = Math.max(levels, depth + 1);
-    const kids = depth + 1 < maxDepth ? nd.children.map((k) => rec(k, depth + 1)) : [];
-    const t: TNode = { nd, depth, pos: 0, kids };
-    t.pos = kids.length ? (kids[0].pos + kids[kids.length - 1].pos) / 2 : leaf++;
+    const as = nd.children.filter((c) => c.asst), reg = nd.children.filter((c) => !c.asst);
+    // assistants get their own lane (a leaf lane, left of the parent's regular children) and their own row; regular children move one row down
+    const asstT: TNode[] = depth + 1 < maxDepth ? as.map((a) => { levels = Math.max(levels, depth + 2); return { nd: a, depth: depth + 1, pos: leaf++, kids: [], asst: true }; }) : [];
+    const shift = asstT.length ? 1 : 0;
+    const regT = depth + 1 < maxDepth ? reg.map((k) => rec(k, depth + 1 + shift)) : [];
+    const t: TNode = { nd, depth, pos: 0, kids: [...asstT, ...regT], asst };
+    t.pos = regT.length ? (regT[0].pos + regT[regT.length - 1].pos) / 2 : leaf++;
     return t;
   };
   const roots = nodes.map((r) => rec(r, 0));
-  // multiple roots: centre each over its own subtree (already) — fine
   return { roots, leaves: Math.max(1, leaf), levels };
 }
 type TreeKind = "org" | "hier" | "nameTitle" | "half" | "picCircle" | "labeled";
@@ -408,7 +413,8 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
     if (parent) {
       const a = posOf(parent), p0: [number, number] = horizontal ? [a.x + nw, a.y + nh / 2] : [a.x + nw / 2, a.y + nh], p1: [number, number] = horizontal ? [x, y + nh / 2] : [x + nw / 2, y];
       const mid = horizontal ? (p0[0] + p1[0]) / 2 : (p0[1] + p1[1]) / 2;
-      conns.push(horizontal ? [p0, [mid, p0[1]], [mid, p1[1]], p1] : [p0, [p0[0], mid], [p1[0], mid], p1]);
+      if (t.asst && !horizontal) { const side: [number, number] = [x + nw / 2 < a.x + nw / 2 ? x + nw : x, y + nh / 2]; conns.push([p0, [p0[0], side[1]], side]); }
+      else conns.push(horizontal ? [p0, [mid, p0[1]], [mid, p1[1]], p1] : [p0, [p0[0], mid], [p1[0], mid], p1]);
     }
     t.kids.forEach((k) => walk(k, t));
   };
@@ -612,14 +618,14 @@ export const LAYOUTS: LayoutDef[] = [
   L("radialDiv", "Расходящаяся радиальная", "cycle", "Для элементов, расходящихся от центральной идеи.", [{ t: "", c: ["", "", "", ""] }], radial("diverge"), {}),
   L("radialVenn", "Радиальная диаграмма Венна", "cycle", "Для пересечения элементов с центральной идеей.", [{ t: "", c: ["", "", "", ""] }], radial("venn"), {}),
   // ---- hierarchy
-  L("orgChart1", "Организационная диаграмма", "hierarchy", "Для отображения иерархических отношений сверху вниз.", [{ t: "", c: ["", ""] }], treeBuild("org", false), { wordId: "orgChart1", depth: 3 }),
+  L("orgChart1", "Организационная диаграмма", "hierarchy", "Для отображения иерархических отношений сверху вниз.", [{ t: "", c: ["", ""] }], treeBuild("org", false), { asst: true, wordId: "orgChart1", depth: 3 }),
   L("hierarchy1", "Иерархия", "hierarchy", "Для многоуровневой иерархии со скруглёнными блоками.", [{ t: "", c: ["", ""] }], treeBuild("hier", false), { wordId: "hierarchy1", depth: 3 }),
-  L("orgNameTitle", "Организационная диаграмма с должностями", "hierarchy", "Для иерархии с именем и должностью в каждом блоке (должность — вторая строка).", [{ t: "", c: ["", ""] }], treeBuild("nameTitle", false), { depth: 3 }),
-  L("orgHalf", "Организационная диаграмма с полукругами", "hierarchy", "Для иерархии, где блоки отмечены полукруглым акцентом.", [{ t: "", c: ["", ""] }], treeBuild("half", false), { depth: 3 }),
-  L("hierPic", "Иерархия с круглыми рисунками", "hierarchy", "Для иерархии с рисунками людей или объектов.", [{ t: "", c: ["", ""] }], treeBuild("picCircle", false, true, 2), { depth: 2 }),
+  L("orgNameTitle", "Организационная диаграмма с должностями", "hierarchy", "Для иерархии с именем и должностью в каждом блоке (должность — вторая строка).", [{ t: "", c: ["", ""] }], treeBuild("nameTitle", false), { asst: true, depth: 3 }),
+  L("orgHalf", "Организационная диаграмма с полукругами", "hierarchy", "Для иерархии, где блоки отмечены полукруглым акцентом.", [{ t: "", c: ["", ""] }], treeBuild("half", false), { asst: true, depth: 3 }),
+  L("hierPic", "Иерархия с круглыми рисунками", "hierarchy", "Для иерархии с рисунками людей или объектов.", [{ t: "", c: ["", ""] }], treeBuild("picCircle", false, true, 2), { asst: true, depth: 2 }),
   L("hierLabeled", "Иерархия с подписями уровней", "hierarchy", "Для иерархии, где уровни выделены цветными полосами.", [{ t: "", c: ["", ""] }], treeBuild("labeled", false, false), { depth: 3 }),
   L("hierH", "Горизонтальная иерархия", "hierarchy", "Для иерархии слева направо.", [{ t: "", c: ["", ""] }], treeBuild("hier", true), { wordId: "hierarchy2", depth: 3 }),
-  L("hierHOrg", "Горизонтальная организационная диаграмма", "hierarchy", "Для организационной структуры слева направо.", [{ t: "", c: ["", ""] }], treeBuild("org", true), { depth: 3 }),
+  L("hierHOrg", "Горизонтальная организационная диаграмма", "hierarchy", "Для организационной структуры слева направо.", [{ t: "", c: ["", ""] }], treeBuild("org", true), { asst: true, depth: 3 }),
   L("hierHLab", "Горизонтальная иерархия с подписями", "hierarchy", "Для иерархии слева направо с выделенными уровнями.", [{ t: "", c: ["", ""] }], treeBuild("labeled", true), { depth: 3 }),
   L("hierMulti", "Горизонтальная многоуровневая иерархия", "hierarchy", "Для сравнения уровней иерархии в колонках с заголовками-шевронами.", [{ t: "", c: ["", ""] }], hierLevels, { depth: 3 }),
   // ---- relationship

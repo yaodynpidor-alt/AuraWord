@@ -72,6 +72,13 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
     mutate((m) => { m.nodes = r.nodes; }, r.sel);
   };
   const addBullet = () => structural((n, s) => ops.addBullet(n, s));
+  /** Word: "Add Assistant" exists only in org-chart layouts and needs a selected shape */
+  const addAssistant = () => {
+    if (!model || !L) return;
+    if (!L.asst) { toast("Помощника можно добавить только в макетах организационной диаграммы"); return; }
+    if (!selNode) { toast("Выберите фигуру, к которой нужно добавить помощника"); return; }
+    structural((n, s) => ops.addAssistant(n, s));
+  };
   const remove = () => {
     if (!model || !L) return;
     if (!selNode) { toast("Выберите фигуру для удаления"); return; }
@@ -153,7 +160,7 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   const canUndo = (redo = false) => canUndoSA(el, redo);
   /** command availability exactly follows the selected layout and shape (Word greys out inapplicable commands) */
   const can = (() => {
-    if (!model || !L) return { add: false, addBefore: false, addAbove: false, addBelow: false, bullet: false, remove: false, promote: false, demote: false, up: false, down: false };
+    if (!model || !L) return { assistant: false, add: false, addBefore: false, addAbove: false, addBelow: false, bullet: false, remove: false, promote: false, demote: false, up: false, down: false };
     const sel = selNode;
     const sameRef = (r: { nodes: SANode[] }) => r.nodes !== model.nodes;
     const rows = flatten(model.nodes);
@@ -162,6 +169,7 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
     return {
       add: !(topLevelFull && (!row || row.level === 1)), addBefore: !(topLevelFull && (!row || row.level === 1)),
       addAbove: !!row && !(row.level === 2 && topLevelFull), addBelow: !!row,
+      assistant: !!L.asst && !!row && !row.node.asst,
       bullet: !!row || model.nodes.length > 0,
       remove: !!row && !(row.level === 1 && model.nodes.length <= L.min),
       promote: !!row && sameRef(ops.promote(model.nodes, sel)),
@@ -172,6 +180,6 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   })();
   const hiddenIds = (): Set<string> => new Set(model && L ? model.nodes.slice(L.max).flatMap((n) => { const a: string[] = []; const w = (x: SANode) => { a.push(x.id); x.children.forEach(w); }; w(n); return a; }) : []);
 
-  return { el, model, layout: L, selNode, multi, can, fmt, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, remove, promote, demote, move, setText, outlineEdit, patchNodes, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, redraw, nid };
+  return { el, model, layout: L, selNode, multi, can, fmt, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, addAssistant, remove, promote, demote, move, setText, outlineEdit, patchNodes, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, redraw, nid };
 }
 export type SA = ReturnType<typeof useSmartArt>;

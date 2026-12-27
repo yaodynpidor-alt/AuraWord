@@ -244,6 +244,7 @@ export function SADesign({ c }: { c: AppCtx }) {
               <MenuItem icon="addShape" label="Добавить фигуру перед" disabled={!sa.can.addBefore} onClick={() => { sa.addShape("before"); close(); }} />
               <MenuItem icon="addShape" label="Добавить фигуру выше" disabled={!sa.can.addAbove} onClick={() => { sa.addShape("above"); close(); }} />
               <MenuItem icon="addShape" label="Добавить фигуру ниже" disabled={!sa.can.addBelow} onClick={() => { sa.addShape("below"); close(); }} />
+              <MenuItem icon="addShape" label="Добавить помощника" disabled={!sa.can.assistant} onClick={() => { sa.addAssistant(); close(); }} />
               <MenuSep />
               <MenuItem icon="trash" label="Удалить выбранную фигуру" disabled={!sa.can.remove} onClick={() => { sa.remove(); close(); }} />
             </div>

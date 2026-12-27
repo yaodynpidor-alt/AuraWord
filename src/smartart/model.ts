@@ -18,6 +18,7 @@ export interface SANode {
   tx?: TextSpec;
   img?: string;
   shape?: string; // "Change shape"
+  asst?: boolean; // org-chart assistant (dgm:pt type="asst"): drawn beside the parent's stem, between the parent and its regular children
 }
 export interface SAImported {
   /** original package parts of a DOCX made by Word, kept verbatim for re-export */
@@ -91,6 +92,19 @@ export const ops = {
     else { rows.splice(i, 0, { node: nn, level: Math.max(1, lvl - 1) }); }
     return { nodes: fromRows(rows), sel: nn.id };
   },
+  /** Word "Add Assistant": new first child of the selected shape, flagged as assistant (org-chart layouts only) */
+  addAssistant(nodes: SANode[], sel: string | null): Mutation {
+    const rows = toRows(nodes);
+    const nn: SANode = { ...mkNode(""), asst: true };
+    if (!rows.length) return { nodes: [nn], sel: nn.id };
+    let i = sel ? rows.findIndex((r) => r.node.id === sel) : 0;
+    if (i < 0) i = 0;
+    // after the parent's existing assistants, before its regular children
+    let at = i + 1;
+    while (at < rows.length && rows[at].level === rows[i].level + 1 && rows[at].node.asst) at = subtreeEnd(rows, at);
+    rows.splice(at, 0, { node: nn, level: rows[i].level + 1 });
+    return { nodes: fromRows(rows), sel: nn.id };
+  },
   addBullet(nodes: SANode[], sel: string | null): Mutation {
     const rows = toRows(nodes);
     const nn = mkNode("");
@@ -153,7 +167,7 @@ export const ops = {
   toOutline: toRows,
 };
 /** Word "Reset Shape": drops every manual shape/text customisation of ONE shape, keeps text, picture content and position in the hierarchy. */
-export function resetNodeFormat(n: SANode) { delete n.fill; delete n.alpha; delete n.grad; delete n.line; delete n.lineW; delete n.dash; delete n.fx; delete n.tx; delete n.shape; }
+export function resetNodeFormat(n: SANode) { delete n.fill; delete n.alpha; delete n.grad; delete n.line; delete n.lineW; delete n.dash; delete n.fx; delete n.tx; delete n.shape; /* asst is structure, not formatting: kept */ }
 export function findNode(nodes: SANode[], id: string | null): SANode | null {
   if (!id) return null;
   for (const n of nodes) { if (n.id === id) return n; const c = findNode(n.children, id); if (c) return c; }

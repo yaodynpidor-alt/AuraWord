@@ -207,20 +207,67 @@ function listMenu(c: AppCtx, li: HTMLElement | null): MenuEntry[] {
 /* ---- dialogs ---- */
 export function fontDialog(c: AppCtx) {
   const f = c.ed.fmt;
+  const UL = [["none", "(нет)"], ["single", "Одинарное"], ["words", "Только слова"], ["double", "Двойное"], ["thick", "Толстое"], ["dotted", "Точечное"], ["dash", "Пунктирное"], ["wave", "Волнистое"]];
   c.ask("Шрифт", [
+    { key: "g1", label: "Шрифт", type: "group" },
     { key: "font", label: "Шрифт", type: "select", value: f.font, options: FONTS.map((x) => ({ v: x.label, l: x.label })) },
     { key: "size", label: "Размер (пт)", type: "number", value: String(f.size) },
     { key: "b", label: "Полужирный", type: "check", value: f.bold ? "1" : "" }, { key: "i", label: "Курсив", type: "check", value: f.italic ? "1" : "" },
-    { key: "u", label: "Подчёркнутый", type: "check", value: f.underline ? "1" : "" }, { key: "s", label: "Зачёркнутый", type: "check", value: f.strike ? "1" : "" },
+    { key: "col", label: "Цвет текста", type: "color", value: "#000000" },
+    { key: "g2", label: "Подчёркивание", type: "group" },
+    { key: "ul", label: "Подчёркивание", type: "select", value: f.underline ? "single" : "none", options: UL.map(([v, l]) => ({ v, l })) },
+    { key: "ulc", label: "Цвет подчёркивания (пусто — авто)", type: "color", value: "" },
+    { key: "g3", label: "Видоизменение", type: "group" },
+    { key: "s", label: "Зачёркнутый", type: "check", value: f.strike ? "1" : "" }, { key: "ds", label: "Двойное зачёркивание", type: "check", value: "" },
     { key: "sup", label: "Надстрочный", type: "check", value: f.sup ? "1" : "" }, { key: "sub", label: "Подстрочный", type: "check", value: f.sub ? "1" : "" },
-    { key: "col", label: "Цвет текста", type: "color", value: "#000000" }, { key: "hl", label: "Цвет выделения (пусто — нет)", type: "color", value: "" },
+    { key: "sc", label: "Малые прописные", type: "check", value: "" }, { key: "caps", label: "Все прописные", type: "check", value: "" },
+    { key: "hid", label: "Скрытый", type: "check", value: "" },
+    { key: "fx", label: "Эффект текста", type: "select", value: "", options: [{ v: "", l: "(нет)" }, { v: "shadow", l: "Тень" }, { v: "outline", l: "Контур" }, { v: "emboss", l: "Рельеф" }, { v: "imprint", l: "Утопленный" }] },
+    { key: "hl", label: "Цвет выделения (пусто — нет)", type: "color", value: "" },
+    { key: "g4", label: "Интервал и положение", type: "group" },
+    { key: "spc", label: "Межзнаковый интервал (пт; + разреженный, − уплотнённый)", type: "number", value: "0" },
+    { key: "pos", label: "Смещение (пт; + вверх, − вниз)", type: "number", value: "0" },
   ], "ОК").then((r) => {
     if (!r) return;
     const fo = FONTS.find((x) => x.label === r.font); if (fo && r.font !== f.font) c.ed.setFont(fo.stack);
     if (+r.size && +r.size !== f.size) c.ed.setSize(+r.size);
-    (["b", "i", "u", "s", "sup", "sub"] as const).forEach((k) => { const cmd = { b: "bold", i: "italic", u: "underline", s: "strikeThrough", sup: "superscript", sub: "subscript" }[k]; const cur = { b: f.bold, i: f.italic, u: f.underline, s: f.strike, sup: f.sup, sub: f.sub }[k]; if (!!r[k] !== cur) c.ed.exec(cmd); });
+    const tog = (k: "b" | "i" | "sup" | "sub", cur: boolean) => { const cmd = { b: "bold", i: "italic", sup: "superscript", sub: "subscript" }[k]; if (!!r[k] !== cur) c.ed.exec(cmd); };
+    tog("b", f.bold); tog("i", f.italic); tog("sup", f.sup); tog("sub", f.sub);
+    const dstrike = !!r.ds;
+    if (!dstrike && !!r.s !== f.strike) c.ed.exec("strikeThrough");
+    if (dstrike && f.strike) c.ed.exec("strikeThrough"); // replaced by the double-strike span below
+    const customUl = r.ul !== "none" && (r.ul !== "single" || !!r.ulc);
+    if (r.ul === "none" && f.underline) c.ed.exec("underline");
+    else if (r.ul === "single" && !r.ulc && !f.underline) c.ed.exec("underline");
     if (r.col && r.col !== "#000000") c.ed.exec("foreColor", r.col);
     if (r.hl) c.ed.exec("hiliteColor", r.hl);
+    const spc = +r.spc || 0, pos = +r.pos || 0;
+    if (customUl || dstrike || r.sc || r.caps || r.hid || r.fx || spc || pos) {
+      c.ed.applyInline((sp) => {
+        const lines: string[] = [];
+        if (customUl) {
+          lines.push("underline");
+          sp.setAttribute("data-ul", r.ul);
+          sp.style.setProperty("text-decoration-style", { double: "double", dotted: "dotted", dash: "dashed", wave: "wavy" }[r.ul] ?? "solid");
+          if (r.ul === "thick") sp.style.setProperty("text-decoration-thickness", "2px");
+          if (r.ulc) { sp.setAttribute("data-ulc", r.ulc); sp.style.setProperty("text-decoration-color", r.ulc); }
+        }
+        if (dstrike) { lines.push("line-through"); sp.setAttribute("data-dstrike", "1"); if (!customUl) sp.style.setProperty("text-decoration-style", "double"); }
+        if (lines.length) sp.style.setProperty("text-decoration-line", lines.join(" "));
+        if (r.sc) sp.style.fontVariant = "small-caps";
+        if (r.caps) sp.style.textTransform = "uppercase";
+        if (r.hid) sp.setAttribute("data-vanish", "1");
+        if (r.fx) {
+          sp.setAttribute("data-fx", r.fx);
+          if (r.fx === "shadow") sp.style.textShadow = "1px 1px 2px rgba(0,0,0,.45)";
+          if (r.fx === "outline") sp.style.setProperty("-webkit-text-stroke", "0.6px currentColor");
+          if (r.fx === "emboss") sp.style.textShadow = "1px 1px 0 #fff,-1px -1px 0 #888";
+          if (r.fx === "imprint") sp.style.textShadow = "-1px -1px 0 #fff,1px 1px 0 #888";
+        }
+        if (spc) sp.style.letterSpacing = spc + "pt";
+        if (pos) sp.style.verticalAlign = pos + "pt";
+      });
+    }
   });
 }
 function hyperlinkDialog(c: AppCtx, a?: HTMLAnchorElement | null) {
@@ -513,7 +560,7 @@ function smartartMenu(c: AppCtx, el: HTMLElement, nid: string | null): MenuEntry
     { label: "Изменить текст", icon: "pencil", disabled: !n, onClick: () => window.dispatchEvent(new CustomEvent("sa-edit", { detail: nid })) },
     { label: "Область текста", icon: "textPane", checked: sa.textPane, onClick: () => sa.setTextPane(!sa.textPane) },
     sep,
-    { label: "Добавить фигуру", icon: "addShape", sub: [{ label: "Добавить фигуру после", disabled: !sa.can.add, onClick: () => sa.addShape("after") }, { label: "Добавить фигуру перед", disabled: !sa.can.addBefore, onClick: () => sa.addShape("before") }, { label: "Добавить фигуру выше", disabled: !sa.can.addAbove, onClick: () => sa.addShape("above") }, { label: "Добавить фигуру ниже", disabled: !sa.can.addBelow, onClick: () => sa.addShape("below") }] },
+    { label: "Добавить фигуру", icon: "addShape", sub: [{ label: "Добавить фигуру после", disabled: !sa.can.add, onClick: () => sa.addShape("after") }, { label: "Добавить фигуру перед", disabled: !sa.can.addBefore, onClick: () => sa.addShape("before") }, { label: "Добавить фигуру выше", disabled: !sa.can.addAbove, onClick: () => sa.addShape("above") }, { label: "Добавить фигуру ниже", disabled: !sa.can.addBelow, onClick: () => sa.addShape("below") }, { label: "Добавить помощника", disabled: !sa.can.assistant, onClick: () => sa.addAssistant() }] },
     { label: "Добавить маркер", icon: "bullets", onClick: () => sa.addBullet() },
     { label: "Повысить уровень", icon: "outdent", disabled: !sa.can.promote, onClick: () => sa.promote() }, { label: "Понизить уровень", icon: "indent", disabled: !sa.can.demote, onClick: () => sa.demote() },
     { label: "Переместить вверх", icon: "moveUp", disabled: !sa.can.up, onClick: () => sa.move(-1) }, { label: "Переместить вниз", icon: "moveDown", disabled: !sa.can.down, onClick: () => sa.move(1) },

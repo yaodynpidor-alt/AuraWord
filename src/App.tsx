@@ -925,7 +925,9 @@ export default function App() {
           <form className="modal" onSubmit={(e) => { e.preventDefault(); askState.resolve(askState.values); setAskState(null); }}>
             <div className="modal-h">{askState.title}</div>
             <div className="modal-b">
-              {askState.fields.map((f, i) => (
+              {askState.fields.map((f, i) => f.type === "group" ? (
+                <div key={f.key} className="field-group">{f.label}</div>
+              ) : (
                 <label key={f.key} className={"field" + (f.type === "check" ? " check" : "")}>
                   {f.type === "check" ? (
                     <><input type="checkbox" checked={!!askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.checked ? "1" : "" } })} /><span>{f.label}</span></>

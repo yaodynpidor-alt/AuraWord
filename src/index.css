@@ -577,3 +577,7 @@ kbd { background: #f3f3f3; border: 1px solid #ccc; border-radius: 3px; padding: 
 /* SmartArt «Размер»: the 44px label column clipped «Высота:» / «Ширина:» (label overlapped the input) */
 .rb-col.wide .rb-spin-label { width: 56px; }
 .rb-col.wide .rb-spin-row[style] { height: 22px; }
+
+/* ---- formatting dialogs: group headers; hidden text is shown dimmed in the editor, like Word with "show hidden text" ---- */
+.field-group { margin: 10px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #e1e1e1; font-size: 12px; font-weight: 600; color: var(--ink2); }
+[data-vanish="1"] { opacity: .45; text-decoration: underline dotted; }

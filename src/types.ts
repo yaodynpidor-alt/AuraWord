@@ -47,7 +47,7 @@ export interface Field {
   key: string;
   label: string;
   value?: string;
-  type?: "text" | "number" | "textarea" | "select" | "check" | "color";
+  type?: "text" | "number" | "textarea" | "select" | "check" | "color" | "group";
   options?: { v: string; l: string }[];
 }
 export type DictState = "ready" | "listening" | "processing" | "paused" | "error";

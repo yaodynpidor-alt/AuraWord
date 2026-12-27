@@ -3,7 +3,7 @@
  * the graphic stays a *diagram*, never a bitmap. AuraWord additionally stores its exact model in an extLst entry for lossless round-trip.
  * Import reads data/layout/colors/quickStyle (+extent) from packages produced by Word and maps them onto the AuraWord engine. */
 import { ACCENTS, COLOR_SCHEMES, SA_STYLES, THEME, defaultModel, mkNode, schemeById, styleById, uid, type SAModel, type SANode } from "./model";
-import { LAYOUTS, layoutById, layoutByWordId, type Cat } from "./layouts";
+import { LAYOUTS, layoutById, layoutByWordId, sampleNodes, type Cat, type LayoutDef } from "./layouts";
 import { resolve, DASHES, type RItem } from "./render";
 
 export const NS = {
@@ -78,7 +78,7 @@ export function dataXml(m: SAModel, drawingRelId: string): string {
   const walk = (list: SANode[], parent: string) => list.forEach((n, i) => {
     const id = guid("n" + n.id), cxn = guid("c" + n.id), pt = guid("p" + n.id), st = guid("s" + n.id);
     const paras = (n.text || "").split("\n").map((ln) => (ln ? `<a:p>${pProps(n)}<a:r>${runProps(n)}<a:t>${X(ln)}</a:t></a:r></a:p>` : `<a:p><a:endParaRPr lang="ru-RU"/></a:p>`)).join("");
-    pts.push(`<dgm:pt modelId="${id}"><dgm:prSet${n.text ? "" : ' phldrT="[Текст]"'} custT="${n.tx?.size ? 1 : 0}"/>${nodeSpPr(n)}<dgm:t><a:bodyPr/><a:lstStyle/>${paras}</dgm:t></dgm:pt>`);
+    pts.push(`<dgm:pt modelId="${id}"${n.asst ? ' type="asst"' : ""}><dgm:prSet${n.text ? "" : ' phldrT="[Текст]"'} custT="${n.tx?.size ? 1 : 0}"/>${nodeSpPr(n)}<dgm:t><a:bodyPr/><a:lstStyle/>${paras}</dgm:t></dgm:pt>`);
     pts.push(`<dgm:pt modelId="${pt}" type="parTrans" cxnId="${cxn}"><dgm:prSet/><dgm:spPr/>${empty}</dgm:pt>`);
     pts.push(`<dgm:pt modelId="${st}" type="sibTrans" cxnId="${cxn}"><dgm:prSet/><dgm:spPr/>${empty}</dgm:pt>`);
     cx.push(`<dgm:cxn modelId="${cxn}" srcId="${parent}" destId="${id}" srcOrd="${i}" destOrd="0" parTransId="${pt}" sibTransId="${st}"/>`);
@@ -90,10 +90,88 @@ export function dataXml(m: SAModel, drawingRelId: string): string {
 }
 
 const DEFAULT_LAYOUT_BODY = `<dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="list" pri="400"/></dgm:catLst><dgm:sampData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="2"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="3"><dgm:prSet phldr="1"/></dgm:pt></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="4" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="5" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="3" srcOrd="2" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:sampData><dgm:styleData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="3" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="4" srcId="0" destId="2" srcOrd="1" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:styleData><dgm:clrData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/><dgm:pt modelId="3"/><dgm:pt modelId="4"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="5" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="7" srcId="0" destId="3" srcOrd="2" destOrd="0"/><dgm:cxn modelId="8" srcId="0" destId="4" srcOrd="3" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:clrData><dgm:layoutNode name="diagram"><dgm:varLst><dgm:dir/><dgm:resizeHandles val="exact"/></dgm:varLst><dgm:choose name="Name0"><dgm:if name="Name1" func="var" arg="dir" op="equ" val="norm"><dgm:alg type="snake"><dgm:param type="grDir" val="tL"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:if><dgm:else name="Name2"><dgm:alg type="snake"><dgm:param type="grDir" val="tR"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:else></dgm:choose><dgm:shape xmlns:r="${NS.r}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/><dgm:constr type="sp" refType="w" refFor="ch" refForName="sibTrans"/><dgm:constr type="primFontSz" for="ch" forName="node" op="equ" val="65"/></dgm:constrLst><dgm:ruleLst/><dgm:forEach name="Name3" axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:varLst><dgm:bulletEnabled val="1"/></dgm:varLst><dgm:alg type="tx"/><dgm:shape xmlns:r="${NS.r}" type="rect" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst><dgm:constr type="lMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="rMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="tMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="bMarg" refType="primFontSz" fact="0.3"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="5" fact="NaN" max="NaN"/></dgm:ruleLst></dgm:layoutNode><dgm:forEach name="Name4" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans"><dgm:alg type="sp"/><dgm:shape xmlns:r="${NS.r}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>`;
+/* ---- real layoutDef trees ----------------------------------------------------------------------------------------------------------------------
+ * Every layout gets its own dgm:layoutDef: the algorithm family (lin / snake / cycle / hierChild / pyra / composite) is chosen from the layout's category
+ * AND from the geometry the AuraWord engine actually produces for the layout's sample data (flow direction, grid, ring), and the node / connector shape types
+ * are taken from the engine's own shapes. This is an approximation of Word's built-in definitions (not a copy of them): Word recomputes the diagram from this
+ * file, but whether Word's result matches AuraWord's cached drawing has NOT been verified in Microsoft Word. */
+const PRST_OF = (kind: string, fallback: string) => PRST[kind] ?? fallback;
+type Geo = { alg: "lin" | "snake" | "cycle" | "hier" | "pyra" | "matrix"; vertical: boolean; node: string; conn: string | null; bullets: boolean; picture: boolean };
+export function layoutGeometry(L: LayoutDef): Geo {
+  const sample = sampleNodes(L, "Текст"), shapes = L.build({ nodes: sample, W: 480, H: 360 });
+  const nodes = shapes.filter((q) => q.role === "node" || q.role === "child" || q.role === "accent");
+  const conn = shapes.find((q) => q.role === "conn" && q.kind !== "line");
+  const cs = nodes.map((q) => [q.x + q.w / 2, q.y + q.h / 2] as const);
+  const xs = cs.map((c) => c[0]), ys = cs.map((c) => c[1]);
+  const spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
+  const rows = new Set(ys.map((y) => Math.round(y / 12))).size, cols = new Set(xs.map((x) => Math.round(x / 12))).size;
+  const cx = xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length), cy = ys.reduce((a, b) => a + b, 0) / Math.max(1, ys.length);
+  const radii = cs.map((c) => Math.hypot(c[0] - cx, c[1] - cy)), meanR = radii.reduce((a, b) => a + b, 0) / Math.max(1, radii.length);
+  const ring = cs.length >= 3 && meanR > 20 && radii.filter((r) => Math.abs(r - meanR) < meanR * 0.18).length >= cs.length - 1;
+  const firstNode = shapes.find((q) => q.role === "node");
+  let alg: Geo["alg"] = "snake";
+  if (L.cat === "hierarchy") alg = "hier";
+  else if (L.cat === "pyramid") alg = "pyra";
+  else if (L.cat === "matrix") alg = "matrix";
+  else if (L.cat === "cycle" || (L.cat === "relationship" && (ring || radii.some((r, i) => i > 0 && r < 1)))) alg = "cycle";
+  else if (rows > 1 && cols > 1) alg = "snake";
+  else alg = "lin";
+  return { alg, vertical: spanY > spanX, node: PRST_OF(firstNode?.kind ?? "rect", "rect"), conn: conn ? PRST_OF(conn.kind, "rightArrow") : null, bullets: L.depth > 1, picture: shapes.some((q) => q.pic) };
+}
+const SH = (type: string, adj = "") => `<dgm:shape${type ? ` type="${type}"` : ""} r:blip=""><dgm:adjLst>${adj}</dgm:adjLst></dgm:shape>`;
+const MARG = '<dgm:constr type="tMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="bMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="lMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="rMarg" refType="primFontSz" fact="0.3"/>';
+const FONTRULE = '<dgm:rule type="primFontSz" val="5" fact="NaN" max="NaN"/>';
+const textNode = (name: string, geo: Geo, h = "0.6", lbl = "node1") => `<dgm:layoutNode name="${name}" styleLbl="${lbl}"><dgm:varLst><dgm:bulletEnabled val="1"/></dgm:varLst><dgm:alg type="tx"/>${SH(geo.node, geo.node === "roundRect" ? '<dgm:adj idx="1" val="0.1"/>' : "")}<dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst><dgm:constr type="h" refType="w" fact="${h}"/>${MARG}</dgm:constrLst><dgm:ruleLst>${FONTRULE}</dgm:ruleLst></dgm:layoutNode>`;
+const connNode = (geo: Geo, lbl = "sibTrans2D1") => `<dgm:forEach name="Name5" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans" styleLbl="${lbl}"><dgm:alg type="conn"/>${SH(geo.conn ?? "rightArrow")}<dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="h" refType="w" fact="0.62"/><dgm:constr type="connDist"/><dgm:constr type="begPad" refType="connDist" fact="0.25"/><dgm:constr type="endPad" refType="connDist" fact="0.22"/></dgm:constrLst><dgm:ruleLst/><dgm:layoutNode name="connectorText"><dgm:alg type="tx"><dgm:param type="autoTxRot" val="grav"/></dgm:alg>${SH(geo.conn ?? "rightArrow").replace("<dgm:shape ", '<dgm:shape hideGeom="1" ')}<dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="lMarg"/><dgm:constr type="rMarg"/><dgm:constr type="tMarg"/><dgm:constr type="bMarg"/></dgm:constrLst><dgm:ruleLst/></dgm:layoutNode></dgm:layoutNode></dgm:forEach>`;
+const dirChoose = (a: (rtl: boolean) => string) => `<dgm:choose name="Name1"><dgm:if name="Name2" func="var" arg="dir" op="equ" val="norm">${a(false)}</dgm:if><dgm:else name="Name3">${a(true)}</dgm:else></dgm:choose>`;
+const ROOT_VARS = '<dgm:varLst><dgm:dir/><dgm:resizeHandles val="exact"/></dgm:varLst>';
+function hierLevel(geo: Geo, depth: number, max: number): string {
+  const kidsXml = depth + 1 < max ? `<dgm:forEach name="Lvl${depth + 1}" axis="ch" ptType="node">${hierLevel(geo, depth + 1, max)}</dgm:forEach>` : "";
+  return `<dgm:layoutNode name="hierRoot${depth}" styleLbl="node${Math.min(depth, 4)}"><dgm:varLst><dgm:chPref val="1"/></dgm:varLst><dgm:alg type="hierRoot"/>${SH("")}<dgm:presOf/><dgm:constrLst><dgm:constr type="w" refType="w"/><dgm:constr type="h" refType="w" fact="0.3"/></dgm:constrLst><dgm:ruleLst/>`
+    + `<dgm:layoutNode name="rootComposite${depth}"><dgm:alg type="composite"/>${SH("")}<dgm:presOf/><dgm:constrLst><dgm:constr type="l" for="ch" forName="rootText${depth}"/><dgm:constr type="t" for="ch" forName="rootText${depth}"/><dgm:constr type="w" for="ch" forName="rootText${depth}" refType="w"/><dgm:constr type="h" for="ch" forName="rootText${depth}" refType="h"/></dgm:constrLst><dgm:ruleLst/>`
+    + `<dgm:layoutNode name="rootText${depth}" styleLbl="node${Math.min(depth, 4)}"><dgm:varLst><dgm:chPref val="3"/></dgm:varLst><dgm:alg type="tx"/>${SH(geo.node)}<dgm:presOf axis="self"/><dgm:constrLst>${MARG}</dgm:constrLst><dgm:ruleLst>${FONTRULE}</dgm:ruleLst></dgm:layoutNode></dgm:layoutNode>`
+    + (kidsXml ? `<dgm:layoutNode name="hierChild${depth}"><dgm:alg type="hierChild"/>${SH("")}<dgm:presOf/><dgm:constrLst><dgm:constr type="sibSp" refType="w" fact="0.1"/><dgm:constr type="w" for="ch" forName="hierRoot${depth + 1}" refType="w"/></dgm:constrLst><dgm:ruleLst/>${kidsXml}</dgm:layoutNode>` : "")
+    + `</dgm:layoutNode>`;
+}
+function layoutTree(L: LayoutDef, geo: Geo): string {
+  const root = (alg: string, constr: string, body: string) => `<dgm:layoutNode name="diagram">${ROOT_VARS}${alg}${SH("")}<dgm:presOf/><dgm:constrLst>${constr}<dgm:constr type="primFontSz" for="des" forName="node" op="equ" val="65"/></dgm:constrLst><dgm:ruleLst/>${body}</dgm:layoutNode>`;
+  switch (geo.alg) {
+    case "lin": {
+      const d = geo.vertical;
+      const alg = dirChoose((rtl) => `<dgm:alg type="lin"><dgm:param type="linDir" val="${d ? "fromT" : rtl ? "fromR" : "fromL"}"/></dgm:alg>`);
+      const constr = d
+        ? '<dgm:constr type="h" for="ch" forName="node" refType="h"/><dgm:constr type="w" for="ch" forName="node" refType="h" fact="1.6"/><dgm:constr type="h" for="ch" forName="sibTrans" refType="h" refFor="ch" refForName="node" fact="0.4"/>'
+        : '<dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.4"/>';
+      return root(alg, constr, `<dgm:forEach name="Name4" axis="ch" ptType="node">${textNode("node", geo, d ? "0.5" : "0.6", geo.picture ? "fgImgPlace1" : "node1")}${geo.conn ? connNode(geo) : '<dgm:forEach name="Name5" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans"><dgm:alg type="sp"/>' + SH("") + '<dgm:presOf/><dgm:constrLst><dgm:constr type="w" refType="w" fact="0.1"/></dgm:constrLst><dgm:ruleLst/></dgm:layoutNode></dgm:forEach>'}</dgm:forEach>`);
+    }
+    case "snake": {
+      const alg = dirChoose((rtl) => `<dgm:alg type="snake"><dgm:param type="grDir" val="${rtl ? "tR" : "tL"}"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg>`);
+      return root(alg, '<dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/>',
+        `<dgm:forEach name="Name4" axis="ch" ptType="node">${textNode("node", geo, "0.6", geo.picture ? "fgImgPlace1" : "node1")}${geo.conn ? connNode(geo) : '<dgm:forEach name="Name5" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans"><dgm:alg type="sp"/>' + SH("") + '<dgm:presOf/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode></dgm:forEach>'}</dgm:forEach>`);
+    }
+    case "cycle": {
+      const alg = dirChoose((rtl) => `<dgm:alg type="cycle"><dgm:param type="stAng" val="0"/><dgm:param type="spanAng" val="${rtl ? "-360" : "360"}"/><dgm:param type="rotPath" val="none"/></dgm:alg>`);
+      return root(alg, '<dgm:constr type="w" for="ch" forName="node" refType="w" fact="0.3"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="diam" for="ch" forName="sibTrans" refType="w"/>',
+        `<dgm:forEach name="Name4" axis="ch" ptType="node">${textNode("node", geo, geo.node === "ellipse" ? "1" : "0.6")}${geo.conn ? connNode(geo, "sibTrans2D1") : ""}</dgm:forEach>`);
+    }
+    case "hier": {
+      const max = Math.max(1, L.depth);
+      return `<dgm:layoutNode name="diagram">${ROOT_VARS}${dirChoose(() => '<dgm:alg type="hierChild"><dgm:param type="chAlign" val="ctr"/></dgm:alg>')}${SH("")}<dgm:presOf/><dgm:constrLst><dgm:constr type="w" for="ch" forName="hierRoot0" refType="w"/><dgm:constr type="primFontSz" for="des" forName="rootText0" op="equ" val="65"/></dgm:constrLst><dgm:ruleLst/><dgm:forEach name="Lvl0" axis="ch" ptType="node">${hierLevel(geo, 0, max)}</dgm:forEach></dgm:layoutNode>`;
+    }
+    case "pyra": {
+      const alg = '<dgm:alg type="pyra"><dgm:param type="linDir" val="fromT"/><dgm:param type="txDir" val="fromT"/></dgm:alg>';
+      return root(alg, '<dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="h"/>', `<dgm:forEach name="Name4" axis="ch" ptType="node">${textNode("node", { ...geo, node: "trapezoid" }, "0.3")}</dgm:forEach>`);
+    }
+    default: { // matrix: composite with four quadrants addressed by st/cnt
+      const q = [0, 1, 2, 3].map((i) => `<dgm:constr type="l" for="ch" forName="quad${i + 1}" refType="w" fact="${i % 2 ? 0.51 : 0}"/><dgm:constr type="t" for="ch" forName="quad${i + 1}" refType="h" fact="${i > 1 ? 0.51 : 0}"/><dgm:constr type="w" for="ch" forName="quad${i + 1}" refType="w" fact="0.49"/><dgm:constr type="h" for="ch" forName="quad${i + 1}" refType="h" fact="0.49"/>`).join("");
+      return root('<dgm:alg type="composite"/>', q, [0, 1, 2, 3].map((i) => `<dgm:forEach name="Q${i + 1}" axis="ch" ptType="node" st="${i + 1}" cnt="1">${textNode("quad" + (i + 1), geo, "0.6")}</dgm:forEach>`).join(""));
+    }
+  }
+}
 export function layoutXml(m: SAModel): string {
-  const L = layoutById(m.layout);
-  const body = DEFAULT_LAYOUT_BODY.replace('type="list"', `type="${L.cat}"`);
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:layoutDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" uniqueId="${layoutUrn(m.layout)}">${body}</dgm:layoutDef>`;
+  const L = layoutById(m.layout), geo = layoutGeometry(L);
+  const head = DEFAULT_LAYOUT_BODY.slice(0, DEFAULT_LAYOUT_BODY.indexOf("<dgm:layoutNode")).replace('<dgm:title val=""/><dgm:desc val=""/>', `<dgm:title val="${X(L.name)}"/><dgm:desc val="${X(L.desc)}"/>`).replace('type="list"', `type="${L.cat}"`);
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:layoutDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" xmlns:r="${NS.r}" uniqueId="${layoutUrn(m.layout)}">${head}${layoutTree(L, geo)}</dgm:layoutDef>`;
 }
 const LBLS = ["node0", "lnNode1", "vennNode1", "alignNode1", "node1", "node2", "node3", "node4", "fgImgPlace1", "alignImgPlace1", "bgImgPlace1", "sibTrans2D1", "fgSibTrans2D1", "bgSibTrans2D1", "sibTrans1D1", "callout", "asst0", "asst1", "asst2", "asst3", "asst4", "parChTrans2D1", "parChTrans2D2", "parChTrans2D3", "parChTrans2D4", "parChTrans1D1", "parChTrans1D2", "parChTrans1D3", "parChTrans1D4", "fgAcc1", "conFgAcc1", "alignAcc1", "trAlignAcc1", "bgAcc1", "solidFgAcc1", "solidAlignAcc1", "solidBgAcc1", "fgAccFollowNode1", "alignAccFollowNode1", "bgAccFollowNode1", "fgAcc0", "fgAcc2", "bgShp", "dkBgShp", "trBgShp", "fgShp", "revTx"];
 export function colorsXml(m: SAModel): string {
@@ -156,7 +234,7 @@ export function flatten(d: string): { pts: Pt[]; closed: boolean }[] {
 }
 const PRST: Record<string, string> = { rect: "rect", round: "roundRect", ellipse: "ellipse", chevron: "chevron", homePlate: "homePlate", rightArrow: "rightArrow", leftArrow: "leftArrow", upArrow: "upArrow", downArrow: "downArrow", triangle: "triangle", diamond: "diamond", hexagon: "hexagon", trapezoid: "trapezoid", plus: "mathPlus", minus: "mathMinus", equals: "mathEqual", roundTop: "round2SameRect" };
 
-function spXml(it: RItem, m: SAModel, k: number): string {
+function spXml(it: RItem, m: SAModel, k: number, imgRel?: (src: string) => string | null): string {
   const s = it.s;
   let geom: string, ox = s.x, oy = s.y, w = s.w, h = s.h, rot = s.rot ?? 0;
   const prst = PRST[s.kind];
@@ -172,7 +250,8 @@ function spXml(it: RItem, m: SAModel, k: number): string {
     geom = `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${e(w)}" h="${e(h)}"${open ? ' fill="none"' : ""}>${paths}</a:path></a:pathLst></a:custGeom>`;
   } else geom = `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>`;
   const fa = it.opacity * it.fillAlpha;
-  const fill = it.fill === null ? "<a:noFill/>" : it.stops && it.gradAngle !== undefined ? `<a:gradFill rotWithShape="1"><a:gsLst>${it.stops.map(([o, c]) => `<a:gs pos="${Math.round(o * 100000)}">${fillXml(c, fa).replace(/^<a:solidFill>|<\/a:solidFill>$/g, "")}</a:gs>`).join("")}</a:gsLst><a:lin ang="${Math.round(it.gradAngle * 60000)}" scaled="0"/></a:gradFill>` : fillXml(it.fill, fa);
+  const blip = it.img && imgRel ? imgRel(it.img) : null; // picture fill: a:blipFill + relationship to word/media (never a flattened bitmap of the whole diagram)
+  const fill = blip ? `<a:blipFill dpi="0" rotWithShape="1"><a:blip r:embed="${blip}"/><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>` : it.fill === null ? "<a:noFill/>" : it.stops && it.gradAngle !== undefined ? `<a:gradFill rotWithShape="1"><a:gsLst>${it.stops.map(([o, c]) => `<a:gs pos="${Math.round(o * 100000)}">${fillXml(c, fa).replace(/^<a:solidFill>|<\/a:solidFill>$/g, "")}</a:gs>`).join("")}</a:gsLst><a:lin ang="${Math.round(it.gradAngle * 60000)}" scaled="0"/></a:gradFill>` : fillXml(it.fill, fa);
   const ln = it.line ? `<a:ln w="${Math.round(it.lw * EMU)}">${solid(it.line)}${it.dash ? `<a:prstDash val="${prstDash(it.dash)}"/>` : ""}</a:ln>` : "<a:ln><a:noFill/></a:ln>";
   const t = it.text;
   const tb = t?.box ?? [s.x, s.y, s.w, s.h];
@@ -180,10 +259,10 @@ function spXml(it: RItem, m: SAModel, k: number): string {
   const e = (v: number) => Math.round(v * EMU);
   return `<dsp:sp modelId="${guid("sp" + k + m.uid)}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ""}><a:off x="${e(ox)}" y="${e(oy)}"/><a:ext cx="${e(w)}" cy="${e(h)}"/></a:xfrm>${geom}${fill}${ln}</dsp:spPr><dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="1"><a:scrgbClr r="0" g="0" b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style><dsp:txBody><a:bodyPr spcFirstLastPara="0" vert="horz" wrap="square" lIns="45720" tIns="45720" rIns="45720" bIns="45720" numCol="1" spcCol="1270" anchor="${t?.va === "t" ? "t" : t?.va === "b" ? "b" : "ctr"}" anchorCtr="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${body}</dsp:txBody><dsp:txXfrm><a:off x="${e(tb[0])}" y="${e(tb[1])}"/><a:ext cx="${e(tb[2])}" cy="${e(tb[3])}"/></dsp:txXfrm></dsp:sp>`;
 }
-export function drawingXml(m: SAModel): string {
+export function drawingXml(m: SAModel, imgRel?: (src: string) => string | null): string {
   const r = resolve(m);
-  const sps = r.items.map((it, i) => (it.s.noText && !it.fill && !it.line ? "" : spXml(it, m, i))).join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dsp:drawing xmlns:dgm="${NS.dgm}" xmlns:dsp="${NS.dsp}" xmlns:a="${NS.a}"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${sps}</dsp:spTree></dsp:drawing>`;
+  const sps = r.items.map((it, i) => (it.s.noText && !it.fill && !it.line ? "" : spXml(it, m, i, imgRel))).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dsp:drawing xmlns:dgm="${NS.dgm}" xmlns:dsp="${NS.dsp}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${sps}</dsp:spTree></dsp:drawing>`;
 }
 /** run-level drawing (w:r) that references the five diagram parts */
 export function inlineDrawingRun(m: SAModel, ids: { dm: string; lo: string; qs: string; cs: string }, docPrId: number): string {
@@ -229,10 +308,12 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
   const childrenOf = (id: string) => cxns.filter((c) => c.getAttribute("srcId") === id).sort((a, b) => +(a.getAttribute("srcOrd") ?? 0) - +(b.getAttribute("srcOrd") ?? 0)).map((c) => c.getAttribute("destId")!);
   const build = (id: string): SANode | null => {
     const pt = byId.get(id);
-    if (!pt || (pt.getAttribute("type") && pt.getAttribute("type") !== "node")) return null;
+    const ptType = pt?.getAttribute("type");
+    if (!pt || (ptType && ptType !== "node" && ptType !== "asst")) return null;
     const t = kids(pt, "t")[0];
     const text = t ? all(t, "p").map((q) => all(q, "t").map((x) => x.textContent ?? "").join("")).join("\n").replace(/\n+$/, "") : "";
     const n = mkNode(text, childrenOf(id).map(build).filter(Boolean) as SANode[]);
+    if (ptType === "asst") n.asst = true;
     const sp = kids(pt, "spPr")[0];
     if (sp) {
       const f = kids(sp, "solidFill")[0]; if (f) n.fill = clrOf(f);

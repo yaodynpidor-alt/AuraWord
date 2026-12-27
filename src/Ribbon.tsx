@@ -462,23 +462,62 @@ function sortParagraphs(c: AppCtx) {
 }
 
 export function openParagraphDialog(c: AppCtx) {
+  const el = c.ed.selectedBlocks()[0];
+  const cm = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.round((n / 37.7953) * 100) / 100 : 0; };
+  const cs = el ? getComputedStyle(el) : null, st = el?.style;
+  const ti = cs ? cm(cs.textIndent) : 0;
+  const lh = st?.lineHeight || "", rule = el?.getAttribute("data-lh-rule");
+  let lineMode = "single", lineVal = "1";
+  if (/^[\d.]+$/.test(lh)) { lineVal = lh; lineMode = lh === "1" ? "single" : lh === "1.5" ? "1.5" : lh === "2" ? "double" : "multiple"; }
+  else if (lh.endsWith("pt") || lh.endsWith("px")) { lineMode = rule === "atLeast" ? "atLeast" : "exact"; lineVal = String(Math.round(lh.endsWith("px") ? (parseFloat(lh) * 3) / 4 : parseFloat(lh))); }
+  const border = st?.border && !/none|^0/.test(st.border) ? "box" : st?.borderBottom && !/none|^0/.test(st.borderBottom) ? "bottom" : "none";
   const b = c.ed.block;
   c.ask("Абзац", [
+    { key: "g1", label: "Общие", type: "group" },
     { key: "align", label: "Выравнивание", type: "select", value: c.ed.fmt.align || "left", options: [{ v: "left", l: "По левому краю" }, { v: "center", l: "По центру" }, { v: "right", l: "По правому краю" }, { v: "justify", l: "По ширине" }] },
-    { key: "left", label: "Отступ слева (см)", value: String(b.left), type: "number" },
-    { key: "right", label: "Отступ справа (см)", value: String(b.right), type: "number" },
-    { key: "before", label: "Интервал перед (пт)", value: String(b.before), type: "number" },
-    { key: "after", label: "Интервал после (пт)", value: String(b.after), type: "number" },
-    { key: "first", label: "Отступ первой строки (см)", value: "0", type: "number" },
+    { key: "dir", label: "Направление текста", type: "select", value: st?.direction === "rtl" || el?.getAttribute("dir") === "rtl" ? "rtl" : "ltr", options: [{ v: "ltr", l: "Слева направо" }, { v: "rtl", l: "Справа налево" }] },
+    { key: "g2", label: "Отступ", type: "group" },
+    { key: "left", label: "Слева (см)", value: String(b.left), type: "number" },
+    { key: "right", label: "Справа (см)", value: String(b.right), type: "number" },
+    { key: "special", label: "Первая строка", type: "select", value: ti > 0 ? "first" : ti < 0 ? "hanging" : "none", options: [{ v: "none", l: "(нет)" }, { v: "first", l: "Отступ" }, { v: "hanging", l: "Выступ" }] },
+    { key: "by", label: "на (см)", value: String(Math.abs(ti) || 1.25), type: "number" },
+    { key: "g3", label: "Интервал", type: "group" },
+    { key: "before", label: "Перед (пт)", value: String(b.before), type: "number" },
+    { key: "after", label: "После (пт)", value: String(b.after), type: "number" },
+    { key: "lmode", label: "Междустрочный", type: "select", value: lineMode, options: [{ v: "single", l: "Одинарный" }, { v: "1.5", l: "1,5 строки" }, { v: "double", l: "Двойной" }, { v: "atLeast", l: "Минимум" }, { v: "exact", l: "Точно" }, { v: "multiple", l: "Множитель" }] },
+    { key: "lval", label: "Значение (множитель или пт для «Минимум/Точно»)", value: lineVal, type: "number" },
+    { key: "g4", label: "Положение на странице", type: "group" },
+    { key: "widow", label: "Запрет висячих строк", type: "check", value: el?.getAttribute("data-widow") === "0" ? "" : "1" },
+    { key: "kn", label: "Не отрывать от следующего", type: "check", value: st?.breakAfter === "avoid" || st?.pageBreakAfter === "avoid" ? "1" : "" },
+    { key: "kl", label: "Не разрывать абзац", type: "check", value: st?.breakInside === "avoid" || st?.pageBreakInside === "avoid" ? "1" : "" },
+    { key: "pb", label: "С новой страницы", type: "check", value: st?.breakBefore === "page" || st?.pageBreakBefore === "always" ? "1" : "" },
+    { key: "g5", label: "Границы и заливка", type: "group" },
+    { key: "bd", label: "Граница", type: "select", value: border, options: [{ v: "none", l: "Нет" }, { v: "box", l: "Рамка" }, { v: "bottom", l: "Снизу" }] },
+    { key: "bdc", label: "Цвет границы", type: "color", value: "#000000" },
+    { key: "shd", label: "Заливка (пусто — нет)", type: "color", value: st?.backgroundColor ? "#" + (st.backgroundColor.match(/\d+/g) ?? []).slice(0, 3).map((n) => (+n).toString(16).padStart(2, "0")).join("") : "" },
   ]).then((r) => {
     if (!r) return;
-    c.ed.applyBlock((el) => {
-      el.style.textAlign = r.align;
-      el.style.marginLeft = r.left + "cm";
-      el.style.marginRight = r.right + "cm";
-      el.style.marginTop = r.before + "pt";
-      el.style.marginBottom = r.after + "pt";
-      el.style.textIndent = r.first + "cm";
+    c.ed.applyBlock((e) => {
+      e.style.textAlign = r.align;
+      if (r.dir === "rtl") { e.style.direction = "rtl"; e.setAttribute("dir", "rtl"); } else { e.style.direction = ""; e.removeAttribute("dir"); }
+      e.style.marginLeft = (+r.left || 0) + "cm";
+      e.style.marginRight = (+r.right || 0) + "cm";
+      const by = Math.abs(+r.by || 0);
+      e.style.textIndent = r.special === "first" ? by + "cm" : r.special === "hanging" ? -by + "cm" : "0cm";
+      e.style.marginTop = (+r.before || 0) + "pt";
+      e.style.marginBottom = (+r.after || 0) + "pt";
+      const v = +r.lval || 1;
+      e.removeAttribute("data-lh-rule");
+      if (r.lmode === "single") e.style.lineHeight = "1";
+      else if (r.lmode === "1.5") e.style.lineHeight = "1.5";
+      else if (r.lmode === "double") e.style.lineHeight = "2";
+      else if (r.lmode === "multiple") e.style.lineHeight = String(v);
+      else { e.style.lineHeight = v + "pt"; if (r.lmode === "atLeast") e.setAttribute("data-lh-rule", "atLeast"); }
+      if (r.widow) e.removeAttribute("data-widow"); else e.setAttribute("data-widow", "0");
+      e.style.breakAfter = r.kn ? "avoid" : ""; e.style.breakInside = r.kl ? "avoid" : ""; e.style.breakBefore = r.pb ? "page" : "";
+      e.style.border = ""; e.style.borderBottom = "";
+      if (r.bd === "box") { e.style.border = `1px solid ${r.bdc}`; e.style.padding = "4px"; } else if (r.bd === "bottom") e.style.borderBottom = `1px solid ${r.bdc}`;
+      e.style.backgroundColor = r.shd || "";
     });
   });
 }

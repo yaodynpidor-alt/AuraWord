@@ -3,7 +3,7 @@ import JSZip from "jszip";
 import mammoth from "mammoth";
 import { asBlob } from "html-docx-js-typescript";
 import { CT, REL, colorsXml, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, styleXml, EMU_PX } from "./smartart/ooxml";
-import { writeDocxNative, type PkgApi } from "./docxWrite";
+import { writeDocxNative, dataUrl, type PkgApi } from "./docxWrite";
 import { readDocxNative } from "./docxRead";
 import { readSA, saHTML } from "./smartart/dom";
 import { sigOf, type SAModel } from "./smartart/model";
@@ -20,7 +20,17 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
   pkg.addFile(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
   pkg.addFile(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
   pkg.addFile(`word/diagrams/colors${n}.xml`, keep ? m.imp!.colors! : colorsXml(m));
-  pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m));
+  // picture-filled shapes → word/media + drawing-part relationships (word/diagrams/_rels/drawing{n}.xml.rels)
+  const imgRels: string[] = [];
+  const imgRel = (src: string) => {
+    const d = dataUrl(src); if (!d) return null;
+    const name = `saimg${n}_${imgRels.length + 1}.${d.ext}`, id = `rIdImg${imgRels.length + 1}`;
+    pkg.addFile(`word/media/${name}`, d.bytes); pkg.addContentType(`/word/media/${name}`, d.ct);
+    imgRels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${name}"/>`);
+    return id;
+  };
+  pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m, imgRel));
+  if (imgRels.length) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${imgRels.join("")}</Relationships>`);
   pkg.addContentType(`/word/diagrams/data${n}.xml`, CT.data); pkg.addContentType(`/word/diagrams/layout${n}.xml`, CT.layout);
   pkg.addContentType(`/word/diagrams/quickStyle${n}.xml`, CT.style); pkg.addContentType(`/word/diagrams/colors${n}.xml`, CT.colors); pkg.addContentType(`/word/diagrams/drawing${n}.xml`, CT.drawing);
   const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };

@@ -222,12 +222,20 @@ export function useEditor(toast: (m: string) => void) {
     });
   }, []);
 
+  /** focus the editor WITHOUT losing the selection saved before a dialog/menu took focus (focus() alone would reset the caret to the start) */
+  const focusKeepSel = useCallback(() => {
+    const root = ref.current;
+    if (!root) return;
+    const keep = saved.current && inEd(saved.current.startContainer) && !(window.getSelection()?.rangeCount && inEd(window.getSelection()!.anchorNode)) ? saved.current.cloneRange() : null;
+    root.focus({ preventScroll: true });
+    if (keep) { const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(keep); } else restore();
+  }, [restore]);
+
   const exec = useCallback(
     (cmd: string, val?: string) => {
       const root = ref.current;
       if (!root || root.getAttribute("contenteditable") === "false") return;
-      root.focus({ preventScroll: true });
-      restore();
+      focusKeepSel();
       document.execCommand("styleWithCSS", false, "true");
       document.execCommand(cmd, false, val);
       refresh();
@@ -265,6 +273,8 @@ export function useEditor(toast: (m: string) => void) {
     return all.filter((el) => !el.querySelector(BLOCK_SEL));
   }, [restore]);
 
+  /** Paragraph-level edits are applied to the block elements in place. KNOWN LIMITATION (docs/AURAWORD_FORMATTING_AUDIT.md): such DOM-attribute changes are not
+   *  recorded by the browser's native undo stack (execCommand("insertHTML") over a whole <p> merges neighbouring paragraphs — tried and rejected). */
   const applyBlock = useCallback(
     (fn: (el: HTMLElement) => void) => {
       const bl = selectedBlocks();
@@ -278,6 +288,58 @@ export function useEditor(toast: (m: string) => void) {
     },
     [selectedBlocks, refresh, toast]
   );
+
+  /** Character-level formatting that execCommand cannot express (underline styles/colour, caps, spacing, baseline shift, hidden text, text effects…).
+   *  `fn` styles one <span> that is wrapped around every text run inside the selection; the result is inserted with insertHTML so Undo/Redo keep working
+   *  and all other formatting inside the selection is preserved. Returns false when nothing is selected. */
+  const applyInline = (fn: (span: HTMLElement) => void): boolean => {
+    const root = ref.current;
+    if (!root || root.getAttribute("contenteditable") === "false") return false;
+    focusKeepSel();
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) { toast("Выделите текст, к которому нужно применить форматирование"); return false; }
+    const full = sel.getRangeAt(0).cloneRange();
+    const blocks = selectedBlocks();
+    const pieces: Range[] = (blocks.length ? blocks : [root]).map((b) => {
+      const r = document.createRange(); r.selectNodeContents(b);
+      if (b.contains(full.startContainer)) r.setStart(full.startContainer, full.startOffset);
+      if (b.contains(full.endContainer)) r.setEnd(full.endContainer, full.endOffset);
+      return r;
+    }).filter((r) => !r.collapsed);
+    document.execCommand("styleWithCSS", false, "true");
+    pieces.forEach((r) => {
+      sel.removeAllRanges(); sel.addRange(r);
+      const tmp = document.createElement("div");
+      tmp.appendChild(r.cloneContents());
+      const tw = document.createTreeWalker(tmp, NodeFilter.SHOW_TEXT);
+      const texts: Text[] = [];
+      while (tw.nextNode()) texts.push(tw.currentNode as Text);
+      texts.forEach((t) => {
+        if (!t.data || t.parentElement?.closest(".smartart, svg, [contenteditable='false']")) return;
+        const sp = document.createElement("span");
+        sp.setAttribute("data-aw-new", "1");
+        fn(sp);
+        t.replaceWith(sp);
+        sp.appendChild(t);
+      });
+      document.execCommand("insertHTML", false, tmp.innerHTML);
+    });
+    const fresh = root.querySelectorAll("[data-aw-new]");
+    if (fresh.length) {
+      const rg = document.createRange();
+      rg.setStartBefore(fresh[0]); rg.setEndAfter(fresh[fresh.length - 1]);
+      sel.removeAllRanges(); sel.addRange(rg);
+      // Chrome turns boundary spaces of inserted HTML into &nbsp; — put ordinary spaces back so the text is not polluted with non-breaking spaces
+      fresh.forEach((n) => {
+        const pv = n.previousSibling, nx = n.nextSibling;
+        if (pv?.nodeType === 3 && /\u00a0$/.test((pv as Text).data)) (pv as Text).data = (pv as Text).data.replace(/\u00a0$/, " ");
+        if (nx?.nodeType === 3 && /^\u00a0/.test((nx as Text).data)) (nx as Text).data = (nx as Text).data.replace(/^\u00a0/, " ");
+        n.removeAttribute("data-aw-new");
+      });
+    }
+    refresh(); computeStats(); setVersion((v) => v + 1);
+    return true;
+  };
 
   /** Paragraph styles are applied by editing the DOM directly (retag / enter or leave a list) — execCommand('formatBlock') produces nested <p><ul> garbage and merges paragraphs. */
   const applyStyle = (id: string) => {
@@ -630,6 +692,8 @@ export function useEditor(toast: (m: string) => void) {
     setSize,
     bumpSize,
     applyBlock,
+    applyInline,
+    selectedBlocks,
     applyStyle,
     cut,
     copy,

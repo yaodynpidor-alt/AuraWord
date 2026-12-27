@@ -51,7 +51,7 @@ export function cssPx(v: string | null | undefined): number | null {
 const tw = (px: number) => Math.round(px * 15);
 
 /* ---------------- run properties ---------------- */
-interface RPr { b?: boolean; i?: boolean; u?: boolean; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; shd?: string; font?: string; sz?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean; hl?: string; link?: boolean }
+interface RPr { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; shd?: string; font?: string; sz?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean; hl?: string; link?: boolean }
 function rprXml(r: RPr): string {
   let x = "";
   if (r.link) x += '<w:rStyle w:val="Hyperlink"/>';
@@ -60,13 +60,15 @@ function rprXml(r: RPr): string {
   if (r.i) x += "<w:i/><w:iCs/>";
   if (r.caps) x += "<w:caps/>";
   if (r.smallCaps) x += "<w:smallCaps/>";
-  if (r.strike) x += "<w:strike/>";
+  if (r.dstrike) x += "<w:dstrike/>"; else if (r.strike) x += "<w:strike/>";
+  for (const f of ["outline", "shadow", "emboss", "imprint"]) if (r.fx?.includes(f)) x += `<w:${f}/>`;
   if (r.vanish) x += "<w:vanish/>";
   if (r.color) x += `<w:color w:val="${r.color}"/>`;
   if (r.spc) x += `<w:spacing w:val="${r.spc}"/>`;
+  if (r.pos) x += `<w:position w:val="${r.pos}"/>`;
   if (r.sz) x += `<w:sz w:val="${r.sz}"/><w:szCs w:val="${r.sz}"/>`;
   if (r.hl) x += `<w:highlight w:val="${r.hl}"/>`;
-  if (r.u) x += '<w:u w:val="single"/>';
+  if (r.u) x += `<w:u w:val="${r.ul || "single"}"${r.ulc ? ` w:color="${r.ulc}"` : ""}/>`;
   if (r.shd) x += `<w:shd w:val="clear" w:color="auto" w:fill="${r.shd}"/>`;
   if (r.sup) x += '<w:vertAlign w:val="superscript"/>'; else if (r.sub) x += '<w:vertAlign w:val="subscript"/>';
   return x ? `<w:rPr>${x}</w:rPr>` : "";
@@ -89,6 +91,11 @@ function rprFromEl(el: HTMLElement, base: RPr): RPr {
     const f = el.getAttribute("face"); if (f) r.font = f.split(",")[0].replace(/['"]/g, "").trim();
     const sz = el.getAttribute("size"); if (sz) { const pts = [0, 8, 10, 12, 14, 18, 24, 36][Math.max(1, Math.min(7, +sz))]; r.sz = pts * 2; }
   }
+  const dUl = el.getAttribute?.("data-ul"); if (dUl) { r.u = true; r.ul = dUl; }
+  const dUlc = cssColor(el.getAttribute?.("data-ulc")); if (dUlc) r.ulc = dUlc;
+  if (el.getAttribute?.("data-dstrike") === "1") { r.dstrike = true; r.strike = true; }
+  if (el.getAttribute?.("data-vanish") === "1") r.vanish = true;
+  const dFx = el.getAttribute?.("data-fx"); if (dFx) r.fx = dFx.split(/\s+/).filter(Boolean);
   const st = el.style;
   if (!st) return r;
   const fw = st.fontWeight; if (fw) r.b = fw === "bold" || fw === "bolder" || +fw >= 600;
@@ -104,11 +111,13 @@ function rprFromEl(el: HTMLElement, base: RPr): RPr {
   if (st.fontVariant === "small-caps" || st.fontVariantCaps === "small-caps") r.smallCaps = true;
   if (st.verticalAlign === "super") { r.sup = true; r.sub = false; } else if (st.verticalAlign === "sub") { r.sub = true; r.sup = false; }
   if (st.display === "none") r.vanish = true;
+  // baseline shift: vertical-align:<length> → w:position (half-points, positive = raised)
+  const va = st.verticalAlign; if (va && /^-?[\d.]+(pt|px)$/.test(va)) { const pxv = cssPx(va); if (pxv) r.pos = Math.round(pxv * 1.5); }
   return r;
 }
 
 /* ---------------- paragraph properties ---------------- */
-interface PInfo { style?: string; jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; shd?: string; box?: string; bottom?: string; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; num?: { id: number; lvl: number }; rpr: RPr; tabs?: string }
+interface PInfo { style?: string; jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; num?: { id: number; lvl: number }; rpr: RPr; tabs?: string }
 const BLOCK = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "blockquote", "pre", "hr", "section", "article", "header", "footer", "figure", "figcaption", "address", "dl", "dd", "dt", "tbody", "thead", "tfoot", "tr", "td", "th", "main", "nav", "aside"]);
 const isBlock = (t: string) => BLOCK.has(t);
 function pXml(p: PInfo): string {
@@ -117,6 +126,7 @@ function pXml(p: PInfo): string {
   if (p.keepNext) x += "<w:keepNext/>";
   if (p.keepLines) x += "<w:keepLines/>";
   if (p.pageBreakBefore) x += "<w:pageBreakBefore/>";
+  if (p.noWidow) x += '<w:widowControl w:val="0"/>';
   if (p.num) x += `<w:numPr><w:ilvl w:val="${p.num.lvl}"/><w:numId w:val="${p.num.id}"/></w:numPr>`;
   if (p.box) x += `<w:pBdr>${["top", "left", "bottom", "right"].map((s) => `<w:${s} w:val="single" w:sz="4" w:space="4" w:color="${p.box}"/>`).join("")}</w:pBdr>`;
   else if (p.bottom) x += `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="${p.bottom}"/></w:pBdr>`;
@@ -144,7 +154,8 @@ function pFromEl(el: HTMLElement, parent: PInfo): PInfo {
   const mt = cssPx(st.marginTop); if (mt !== null) p.before = tw(mt);
   const mb = cssPx(st.marginBottom); if (mb !== null) p.after = tw(mb);
   const lh = st.lineHeight;
-  if (lh && lh !== "normal") { if (/^[\d.]+$/.test(lh)) { p.line = Math.round(parseFloat(lh) * 240); p.lineRule = "auto"; } else if (lh.endsWith("%")) { p.line = Math.round((parseFloat(lh) / 100) * 240); p.lineRule = "auto"; } else { const px = cssPx(lh); if (px) { p.line = tw(px); p.lineRule = "exact"; } } }
+  if (lh && lh !== "normal") { if (/^[\d.]+$/.test(lh)) { p.line = Math.round(parseFloat(lh) * 240); p.lineRule = "auto"; } else if (lh.endsWith("%")) { p.line = Math.round((parseFloat(lh) / 100) * 240); p.lineRule = "auto"; } else { const px = cssPx(lh); if (px) { p.line = tw(px); p.lineRule = el.getAttribute("data-lh-rule") === "atLeast" ? "atLeast" : "exact"; } } }
+  if (el.getAttribute("data-widow") === "0") p.noWidow = true;
   if (st.direction === "rtl" || el.getAttribute("dir") === "rtl") p.bidi = true;
   if (isBlock(tag)) { const bg = cssColor(st.backgroundColor); if (bg) p.shd = bg; }
   const bd = st.border; if (bd && !/none|^0/.test(bd) && tag !== "table" && tag !== "td" && tag !== "th") { p.box = cssColor(st.borderColor) ?? cssColor(bd.split(" ").pop()) ?? "000000"; }
@@ -196,7 +207,7 @@ function imgSize(b: Uint8Array): [number, number] | null {
   if (b[0] === 0xff && b[1] === 0xd8) { let i = 2; while (i < b.length - 9) { if (b[i] !== 0xff) { i++; continue; } const m = b[i + 1]; if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [(b[i + 7] << 8) | b[i + 8], (b[i + 5] << 8) | b[i + 6]]; i += 2 + ((b[i + 2] << 8) | b[i + 3]); } }
   return null;
 }
-function dataUrl(src: string): { bytes: Uint8Array; ext: string; ct: string } | null {
+export function dataUrl(src: string): { bytes: Uint8Array; ext: string; ct: string } | null {
   const m = /^data:image\/(png|jpe?g|gif|bmp);base64,(.*)$/i.exec(src.trim());
   if (!m) return null;
   const bin = typeof atob === "function" ? atob(m[2]) : Buffer.from(m[2], "base64").toString("binary");

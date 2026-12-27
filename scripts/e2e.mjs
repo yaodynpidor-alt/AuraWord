@@ -94,7 +94,7 @@ await T("SmartArt: layout switch keeps content; max-limit layouts keep hidden te
   await page.click(".sa-more"); await page.waitForSelector(".sa-pop"); await page.locator('.sa-pop .sa-thumb[title="Простая матрица"]').click();
   let m = await saModel(); ok(m.layout === "matrix3", "layout changed"); ok(JSON.stringify(m.nodes.map((n) => n.text)) === before, "content intact (nothing silently dropped)");
   ok((await page.$$(".smartart .sa-shp[data-nid]")).length <= 4, "layout draws at most 4 shapes"); ok(await page.$(".sa-textpane .x-red"), "✕ marker for hidden items in text pane");
-  await page.click('.rb-big:has-text("фигуру")'); await page.click('.menu-pop .menu-item:has-text("Добавить фигуру после")'); ok((await saModel()).nodes.length === cnt, "Add shape refused at layout maximum");
+  await page.click('.rb-big:has-text("фигуру")'); const addAfter = page.locator('.menu-pop .menu-item:has-text("Добавить фигуру после")'); ok(await addAfter.isDisabled(), "Add shape is DISABLED (not clickable) at the layout maximum"); await page.keyboard.press("Escape"); ok((await saModel()).nodes.length === cnt, "no shape added at layout maximum");
   await page.screenshot({ path: `${OUT}/05-smartart-limit.png` });
   await page.click(".sa-more"); await page.locator('.sa-pop .sa-thumb[title="Простой процесс"]').click();
 });
