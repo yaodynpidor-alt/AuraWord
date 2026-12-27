@@ -9,9 +9,11 @@ import { findNode } from "./smartart/model";
 import { LAYOUTS } from "./smartart/layouts";
 import { SHAPE_KINDS, pickImage } from "./smartart/ui";
 import { esc } from "./useEditor";
+import { htmlToMarkdown, markdownToHtml } from "./markdown";
 
 /* =============================== menu component =============================== */
-function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side }: { items: MenuEntry[]; x: number; y: number; onClose: () => void; closeAll?: () => void; depth?: number; parentRef?: React.RefObject<HTMLDivElement | null>; side?: { left: number; right: number } }) {
+function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPlace, minTop = 4 }: { items: MenuEntry[]; x: number; y: number; onClose: () => void; closeAll?: () => void; depth?: number; parentRef?: React.RefObject<HTMLDivElement | null>; side?: { left: number; right: number }; onPlace?: (left: number, top: number) => void; minTop?: number }) {
+  const isRef = items.some((it) => !("sep" in it) && it.ref);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: -9999, top: -9999 });
   const [active, setActive] = useState(-1);
@@ -21,8 +23,8 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side }: { 
     const r = ref.current!.getBoundingClientRect();
     let left = x, top = y;
     if (left + r.width > window.innerWidth - 4) left = side ? side.left - r.width + 2 : Math.max(4, window.innerWidth - r.width - 4);
-    if (top + r.height > window.innerHeight - 4) top = Math.max(4, window.innerHeight - r.height - 4);
-    setPos({ left, top });
+    if (top + r.height > window.innerHeight - 4) top = Math.max(minTop, window.innerHeight - r.height - 4);
+    setPos({ left, top }); onPlace?.(left, top);
     ref.current!.focus({ preventScroll: true });
   }, [x, y]);
   const act = (i: number) => {
@@ -46,7 +48,7 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side }: { 
   };
   return (
     <>
-      <div ref={ref} className="ctx-menu" tabIndex={-1} role="menu" style={{ left: pos.left, top: pos.top }} onKeyDown={key} onMouseDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
+      <div ref={ref} className={"ctx-menu" + (isRef ? " ref" : "")} tabIndex={-1} role="menu" style={{ left: pos.left, top: pos.top, maxHeight: `calc(100vh - ${Math.max(minTop, 4) + 4}px)` }} onKeyDown={key} onMouseDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
         {items.map((it, i) => {
           if ("sep" in it) return <div key={i} className="ctx-sep" role="separator" />;
           if (it.header) return <div key={i} className="ctx-head">{it.label}</div>;
@@ -57,7 +59,7 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side }: { 
               <span className="ci">{it.icon ? <Icon name={it.icon} size={16} color={it.danger ? "#c4314b" : "#424242"} /> : it.checked ? <Icon name="check" size={14} /> : null}</span>
               <span className="cl">{it.label}</span>
               {it.hint && <span className="ch">{it.hint}</span>}
-              {it.sub && <Icon name="chevR" size={12} color="#616161" className="cc" />}
+              {it.sub && isRef && <span className="cdiv" />}{it.sub && <Icon name="chevR" size={12} color="#616161" className="cc" />}
             </div>
           );
         })}
@@ -67,6 +69,7 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side }: { 
   );
 }
 export function CtxMenuHost({ c, menu, close }: { c: AppCtx; menu: { x: number; y: number; items: MenuEntry[]; mini: boolean } | null; close: () => void }) {
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   useEffect(() => {
     if (!menu) return;
     const d = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(".ctx-menu,.mini-tb")) close(); };
@@ -75,55 +78,64 @@ export function CtxMenuHost({ c, menu, close }: { c: AppCtx; menu: { x: number; 
     return () => { document.removeEventListener("mousedown", d, true); window.removeEventListener("blur", s); window.removeEventListener("resize", s); };
   }, [menu, close]);
   if (!menu) return null;
+  // Mini Toolbar sits 44px above the menu (Reference 08: toolbar 38px + 6px gap); the menu is pushed down if there is no room above.
+  const my = menu.mini ? Math.max(menu.y, 4 + MINI_H + 6) : menu.y;
   return (
     <div className="ctx-layer no-print">
-      {menu.mini && <MiniToolbar c={c} x={menu.x} y={Math.max(4, menu.y - 82)} />}
-      <List key={menu.x + "," + menu.y} items={menu.items} x={menu.x} y={menu.y} onClose={close} />
+      {menu.mini && place && <MiniToolbar c={c} x={place.left} y={place.top - MINI_H - 6} />}
+      <List key={menu.x + "," + menu.y} items={menu.items} x={menu.x} y={my} minTop={menu.mini ? 4 + MINI_H + 6 : 4} onClose={close} onPlace={(left, top) => setPlace((p) => (p && p.left === left && p.top === top ? p : { left, top }))} />
     </div>
   );
 }
+const MINI_H = 38;
 
 /* =============================== mini toolbar =============================== */
+/** Mini Toolbar — geometry measured from Reference 08 (toolbar 573x38, combo 144x28, split buttons 28+18, separators at 402/467/527). */
 export function MiniToolbar({ c, x, y }: { c: AppCtx; x: number; y: number }) {
   const { ed } = c, f = ed.fmt;
   const ref = useRef<HTMLDivElement>(null);
   const [p, setP] = useState({ left: x, top: y });
-  useLayoutEffect(() => { const w = ref.current?.offsetWidth ?? 300; setP({ left: Math.max(4, Math.min(x, window.innerWidth - w - 4)), top: Math.max(4, y) }); }, [x, y]);
-  const B = (t: string, on: boolean, fn: () => void, icon?: string, txt?: React.ReactNode) => <button key={t} className={"mt-b" + (on ? " on" : "")} title={t} aria-label={t} aria-pressed={on} onClick={fn}>{icon ? <Icon name={icon} size={16} color="#242424" /> : txt}</button>;
-  const colorPop = (title: string, icon: string, cmd: string, bar: string) => <ColorBtn key={title} title={title} icon={icon} bar={bar} onPick={(col) => ed.exec(cmd, col)} />;
+  const [open, setOpen] = useState<string | null>(null);
+  const [lastFont, setLastFont] = useState("#ff0000"), [lastHl, setLastHl] = useState("#ffff00");
+  useLayoutEffect(() => { const w = ref.current?.offsetWidth ?? 573; setP({ left: Math.max(4, Math.min(x, window.innerWidth - w - 4)), top: Math.max(4, y) }); }, [x, y]);
+  const fontShown = f.font.includes("(") ? f.font.replace(/\(.*$/, "(...") : f.font;
+  const btn = (key: string, left: number, w: number, title: string, body: React.ReactNode, fn: () => void, on = false, cls = "") => (
+    <button key={key} className={"mt-b " + cls + (on ? " on" : "")} style={{ left, width: w }} title={title} aria-label={title} aria-pressed={on || undefined} onClick={fn}>{body}</button>
+  );
+  const chev = (key: string, left: number, title: string) => btn(key + "-c", left, 18, title, <Icon name="chevD" size={12} color="#424242" sw={1} />, () => setOpen(open === key ? null : key), false, "mt-chev");
+  const sep = (left: number) => <span className="mt-sep" style={{ left }} />;
+  const PALETTE_MENU = (key: string, left: number, onPick: (col: string) => void) => open === key && (
+    <div className="mt-menu" style={{ left, top: 34 }}><div className="grid grid-cols-12 gap-[3px] p-2" style={{ width: 188 }}>{PALETTE.flat().map((col) => <button key={col} className="color-cell" style={{ background: col }} title={col} onClick={() => { onPick(col); setOpen(null); }} />)}</div></div>
+  );
   return (
     <div ref={ref} className="mini-tb" style={{ left: p.left, top: p.top }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("select,input")) e.preventDefault(); }} role="toolbar" aria-label="Мини-панель инструментов">
-      <div className="mt-row">
-        <select className="mt-sel mt-font" title="Шрифт" value={FONTS.find((x) => x.label === f.font)?.label ?? ""} onChange={(e) => { const fo = FONTS.find((x) => x.label === e.target.value); if (fo) ed.setFont(fo.stack); }}>{!FONTS.some((x) => x.label === f.font) && <option value="">{f.font}</option>}{FONTS.map((x) => <option key={x.label}>{x.label}</option>)}</select>
-        <select className="mt-sel mt-size" title="Размер шрифта" value={String(f.size)} onChange={(e) => ed.setSize(+e.target.value)}>{!SIZES.includes(f.size) && <option>{f.size}</option>}{SIZES.map((s) => <option key={s}>{s}</option>)}</select>
-        {B("Полужирный", f.bold, () => ed.exec("bold"), undefined, <b>Ж</b>)}{B("Курсив", f.italic, () => ed.exec("italic"), undefined, <i>К</i>)}{B("Подчёркнутый", f.underline, () => ed.exec("underline"), undefined, <u>Ч</u>)}
-        {colorPop("Цвет шрифта", "fontColor", "foreColor", "#ff0000")}{colorPop("Цвет выделения текста", "highlight", "hiliteColor", "#ffff00")}
-        {B("Форматирование по образцу", false, () => ed.startPainter(), "painter")}
-        <span className="mt-sep" />
-        {B("Маркеры", f.ul, () => ed.exec("insertUnorderedList"), "bullets")}{B("Нумерация", f.ol, () => ed.exec("insertOrderedList"), "numbering")}
-        <StyleBtn c={c} />
-        <span className="mt-sep" />
-        {B("Создать примечание", false, () => c.addComment(), "commentPlus")}
+      <div className="mt-combo" style={{ left: 7 }}>
+        <label className="mt-cell mt-font" title="Шрифт"><span className="mt-txt">{fontShown}</span><Icon name="chevD" size={12} color="#424242" sw={1} />
+          <select aria-label="Шрифт" value={FONTS.find((q) => q.label === f.font)?.label ?? ""} onChange={(e) => { const fo = FONTS.find((q) => q.label === e.target.value); if (fo) ed.setFont(fo.stack); }}>{!FONTS.some((q) => q.label === f.font) && <option value="">{f.font}</option>}{FONTS.map((q) => <option key={q.label}>{q.label}</option>)}</select></label>
+        <label className="mt-cell mt-size" title="Размер шрифта"><span className="mt-txt">{f.size}</span><Icon name="chevD" size={12} color="#424242" sw={1} />
+          <select aria-label="Размер шрифта" value={String(f.size)} onChange={(e) => ed.setSize(+e.target.value)}>{!SIZES.includes(f.size) && <option>{f.size}</option>}{SIZES.map((q) => <option key={q}>{q}</option>)}</select></label>
       </div>
+      {btn("b", 158, 30, "Полужирный", <b>Ж</b>, () => ed.exec("bold"), f.bold, "mt-ch")}
+      {btn("i", 193, 30, "Курсив", <i>К</i>, () => ed.exec("italic"), f.italic, "mt-ch")}
+      {btn("u", 224, 30, "Подчёркнутый", <u>Ч</u>, () => ed.exec("underline"), f.underline, "mt-ch")}
+      {btn("fc", 258, 28, "Цвет шрифта", <><Icon name="fontColor" size={16} color="#242424" /><span className="mt-bar" style={{ background: lastFont }} /></>, () => ed.exec("foreColor", lastFont))}
+      {chev("fc", 286, "Цвета шрифта")}
+      {PALETTE_MENU("fc", 258, (col) => { setLastFont(col); ed.exec("foreColor", col); })}
+      {btn("hl", 311, 28, "Цвет выделения текста", <Icon name="mtHighlight" size={16} />, () => ed.exec("hiliteColor", lastHl))}
+      {chev("hl", 339, "Цвета выделения")}
+      {PALETTE_MENU("hl", 311, (col) => { setLastHl(col); ed.exec("hiliteColor", col); })}
+      {btn("fp", 364, 28, "Формат по образцу", <Icon name="mtBrush" size={16} />, () => ed.startPainter())}
+      {sep(402)}
+      {btn("ul", 411, 28, "Маркеры", <Icon name="mtBullets" size={16} color="#242424" />, () => ed.exec("insertUnorderedList"), f.ul)}
+      {chev("ul", 439, "Библиотека маркеров")}
+      {open === "ul" && <div className="mt-menu" style={{ left: 411, top: 34, width: 190 }}><button className="menu-item" onClick={() => { ed.exec("insertUnorderedList"); setOpen(null); }}><span className="mi-label">Маркированный список</span></button><button className="menu-item" onClick={() => { ed.exec("insertOrderedList"); setOpen(null); }}><span className="mi-label">Нумерованный список</span></button></div>}
+      {sep(467)}
+      {btn("st", 476, 28, "Стили", <Icon name="mtStyles" size={16} />, () => setOpen(open === "st" ? null : "st"))}
+      {chev("st", 501, "Стили")}
+      {open === "st" && <div className="mt-menu" style={{ left: 476, top: 34, width: 190, maxHeight: 320, overflowY: "auto" }}>{STYLES.map((q) => <button key={q.id} className="menu-item" onClick={() => { c.ed.applyStyle(q.id); setOpen(null); }}><span className="mi-label">{q.label}</span></button>)}</div>}
+      {sep(527)}
+      {btn("cm", 536, 28, "Создать примечание", <Icon name="ctxComment" size={16} color="#242424" />, () => c.addComment())}
     </div>
-  );
-}
-function ColorBtn({ title, icon, bar, onPick }: { title: string; icon: string; bar: string; onPick: (c: string) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="mt-pop">
-      <button className="mt-b" title={title} aria-label={title} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={icon} size={16} color="#242424" /><span className="mt-bar" style={{ background: bar }} /></button>
-      {open && <div className="mt-menu"><div className="grid grid-cols-12 gap-[3px] p-2" style={{ width: 188 }}>{PALETTE.flat().map((col) => <button key={col} className="color-cell" style={{ background: col }} title={col} onClick={() => { onPick(col); setOpen(false); }} />)}</div></div>}
-    </span>
-  );
-}
-function StyleBtn({ c }: { c: AppCtx }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="mt-pop">
-      <button className="mt-b mt-styles" title="Стили" aria-label="Стили" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="paintDrop" size={16} color="#242424" /><Icon name="chevD" size={10} sw={1} /></button>
-      {open && <div className="mt-menu" style={{ width: 190, maxHeight: 320, overflowY: "auto" }}>{STYLES.map((s) => <button key={s.id} className="menu-item" onClick={() => { c.ed.applyStyle(s.id); setOpen(false); }}><span className="mi-label">{s.label}</span></button>)}</div>}
-    </span>
   );
 }
 export { Sq };
@@ -192,7 +204,7 @@ function listMenu(c: AppCtx, li: HTMLElement | null): MenuEntry[] {
 }
 
 /* ---- dialogs ---- */
-function fontDialog(c: AppCtx) {
+export function fontDialog(c: AppCtx) {
   const f = c.ed.fmt;
   c.ask("Шрифт", [
     { key: "font", label: "Шрифт", type: "select", value: f.font, options: FONTS.map((x) => ({ v: x.label, l: x.label })) },
@@ -260,33 +272,90 @@ const clip = (c: AppCtx, hasObj?: HTMLElement): MenuEntry[] => [
   { label: "Вставить", icon: "paste", hint: "Ctrl+V", onClick: () => c.ed.paste(false) },
   { label: "Вставить только текст", icon: "paste", onClick: () => c.ed.paste(true) },
 ];
-function paragraphItems(c: AppCtx): MenuEntry[] {
-  const f = c.ed.fmt, ex = (cmd: string) => () => c.ed.exec(cmd);
-  const spacing = (v: number): MenuEntry => ({ label: String(v).replace(".", ","), onClick: () => c.ed.applyBlock((el) => (el.style.lineHeight = String(v))) });
-  return [
-    { label: "Шрифт…", icon: "fontColor", hint: "Ctrl+D", onClick: () => fontDialog(c) },
-    { label: "Абзац…", icon: "paraSpacing", onClick: () => openParagraphDialog(c) },
-    { label: "Выравнивание", icon: "alignLeft", sub: [{ label: "По левому краю", icon: "alignLeft", checked: f.align === "left", onClick: ex("justifyLeft") }, { label: "По центру", icon: "alignCenter", checked: f.align === "center", onClick: ex("justifyCenter") }, { label: "По правому краю", icon: "alignRight", checked: f.align === "right", onClick: ex("justifyRight") }, { label: "По ширине", icon: "justify", checked: f.align === "justify", onClick: ex("justifyFull") }] },
-    { label: "Отступы", icon: "indent", sub: [{ label: "Увеличить отступ", icon: "indent", onClick: ex("indent") }, { label: "Уменьшить отступ", icon: "outdent", onClick: ex("outdent") }] },
-    { label: "Междустрочный интервал", icon: "lineSpacing", sub: [1, 1.15, 1.5, 2, 2.5, 3].map(spacing) },
-    { label: "Интервалы до и после абзаца", icon: "paraSpacing", sub: [{ label: "Добавить интервал перед абзацем (12 пт)", onClick: () => c.ed.applyBlock((el) => (el.style.marginTop = "12pt")) }, { label: "Удалить интервал перед абзацем", onClick: () => c.ed.applyBlock((el) => (el.style.marginTop = "0")) }, { label: "Добавить интервал после абзаца (12 пт)", onClick: () => c.ed.applyBlock((el) => (el.style.marginBottom = "12pt")) }, { label: "Удалить интервал после абзаца", onClick: () => c.ed.applyBlock((el) => (el.style.marginBottom = "0")) }] },
-    sep,
-    { label: "Маркеры", icon: "bullets", sub: [{ label: "● Круг", onClick: () => applyListType(c, "ul", "disc") }, { label: "○ Окружность", onClick: () => applyListType(c, "ul", "circle") }, { label: "■ Квадрат", onClick: () => applyListType(c, "ul", "square") }] },
-    { label: "Нумерация", icon: "numbering", sub: [{ label: "1, 2, 3", onClick: () => applyListType(c, "ol", "decimal") }, { label: "a, b, c", onClick: () => applyListType(c, "ol", "lower-alpha") }, { label: "I, II, III", onClick: () => applyListType(c, "ol", "upper-roman") }] },
-    { label: "Стили", icon: "paintDrop", sub: STYLES.map((s) => ({ label: s.label, checked: f.style === s.id, onClick: () => c.ed.applyStyle(s.id) })) },
-  ];
+/* ---- Text context menu: structure/order/disabled states exactly as in Reference 08 ---- */
+const withRef = (items: MenuEntry[]): MenuEntry[] => items.map((i) => ("sep" in i ? i : { ...i, ref: true, sub: i.sub ? withRef(i.sub) : undefined }));
+const selFragment = () => { const s = window.getSelection(); return s && s.rangeCount && !s.isCollapsed ? s.getRangeAt(0).cloneContents() : null; };
+const cleanHtml = (html: string, merge: boolean) => {
+  const d = document.createElement("div"); d.innerHTML = html.replace(/<!--[\s\S]*?-->/g, "");
+  d.querySelectorAll("script,style,meta,link,title,iframe,object,xml").forEach((n) => n.remove());
+  d.querySelectorAll<HTMLElement>("*").forEach((n) => {
+    Array.from(n.attributes).forEach((at) => { if (/^on/i.test(at.name) || (at.name === "href" && /^\s*javascript:/i.test(at.value))) n.removeAttribute(at.name); });
+    n.removeAttribute("class"); n.removeAttribute("id");
+    if (merge) { // keep structure and emphasis, adopt the formatting of the destination
+      n.removeAttribute("style"); n.removeAttribute("face"); n.removeAttribute("color"); n.removeAttribute("size");
+      if (n.tagName === "FONT" || n.tagName === "SPAN") n.replaceWith(...Array.from(n.childNodes));
+    }
+  });
+  return d.innerHTML;
+};
+async function pasteFormatted(c: AppCtx, merge: boolean) {
+  c.ed.restore();
+  try {
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      if (it.types.includes("text/html")) { const html = await (await it.getType("text/html")).text(); const body = /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html; c.ed.insertHTML(cleanHtml(body, merge)); return; }
+    }
+  } catch { /* fall through to plain text */ }
+  c.ed.paste(true);
+}
+async function copyMarkdown(c: AppCtx) {
+  const f = selFragment();
+  if (!f) return;
+  const md = htmlToMarkdown(f);
+  try { await navigator.clipboard.writeText(md); c.toast("Скопировано как Markdown"); } catch { c.toast("Нет доступа к буферу обмена"); }
+}
+async function pasteMarkdown(c: AppCtx) {
+  c.ed.restore();
+  try {
+    const t = await navigator.clipboard.readText();
+    if (!t.trim()) { c.toast("Буфер обмена пуст"); return; }
+    c.ed.insertHTML(markdownToHtml(t));
+  } catch { c.toast("Нет доступа к буферу обмена. Используйте Ctrl+V"); }
+}
+const LANGS: [string, string][] = [["ru", "Русский"], ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"], ["uk", "Українська"], ["pl", "Polski"]];
+function proofLangDialog(c: AppCtx) {
+  c.ed.restore();
+  const cur = (elOf(window.getSelection()?.anchorNode ?? null)?.closest("[lang]") as HTMLElement | null)?.lang || "ru";
+  c.ask("Язык проверки правописания", [{ key: "l", label: "Пометить выделенный текст как:", type: "select", value: LANGS.some(([v]) => v === cur) ? cur : "ru", options: LANGS.map(([v, l]) => ({ v, l })) }]).then((r) => {
+    if (!r) return;
+    c.ed.restore();
+    const s = window.getSelection();
+    if (s && s.rangeCount && !s.isCollapsed) c.ed.insertHTML(`<span lang="${r.l}">${esc(s.toString())}</span>`);
+    else c.ed.applyBlock((el) => el.setAttribute("lang", r.l));
+    c.toast("Язык проверки: " + (LANGS.find(([v]) => v === r.l)?.[1] ?? r.l));
+  });
 }
 function textMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
   const s = window.getSelection(), sel = s && !s.isCollapsed ? s.toString().trim() : "";
   const a = t.closest("a[href]") as HTMLAnchorElement | null;
+  const linkSub: MenuEntry[] = [{ label: "Вставить ссылку…", icon: "ctxLink", hint: "Ctrl+K", onClick: () => hyperlinkDialog(c) }];
+  if (a) linkSub.unshift(
+    { label: "Открыть гиперссылку", icon: "hyperlinkOpen", onClick: () => window.open(a.href, "_blank", "noopener") },
+    { label: "Изменить гиперссылку…", icon: "link", onClick: () => hyperlinkDialog(c, a) },
+    { label: "Копировать гиперссылку", icon: "copy", onClick: () => navigator.clipboard?.writeText(a.href).then(() => c.toast("Адрес скопирован")) },
+    { label: "Удалить гиперссылку", icon: "trash", onClick: () => { selectNodeRange(a); c.ed.exec("unlink"); } }, sep);
   const li = t.closest("li") as HTMLElement | null;
-  const out: MenuEntry[] = [...clip(c), sep];
-  if (a) out.push({ label: "Открыть гиперссылку", icon: "hyperlinkOpen", onClick: () => window.open(a.href, "_blank", "noopener") }, { label: "Изменить гиперссылку…", icon: "link", onClick: () => hyperlinkDialog(c, a) }, { label: "Копировать гиперссылку", icon: "copy", onClick: () => navigator.clipboard?.writeText(a.href).then(() => c.toast("Адрес скопирован")) }, { label: "Удалить гиперссылку", icon: "trash", onClick: () => { selectNodeRange(a); c.ed.exec("unlink"); } }, sep);
-  if (sel) out.push({ label: `Найти в документе «${sel.slice(0, 24)}${sel.length > 24 ? "…" : ""}»`, icon: "find", onClick: () => c.openFind(false) }, { label: "Поиск в Интернете", icon: "search", onClick: () => window.open("https://www.bing.com/search?q=" + encodeURIComponent(sel), "_blank", "noopener") }, { label: "Перевести (внешняя служба)", icon: "translate", onClick: () => window.open("https://translate.google.com/?sl=auto&tl=ru&text=" + encodeURIComponent(sel), "_blank", "noopener") }, sep);
-  out.push(...paragraphItems(c), sep);
-  if (li) out.push(...listMenu(c, li).filter((i) => !("sep" in i) && typeof i.label === "string" && ["Настроить отступы в списке…", "Начать заново с 1", "Продолжить нумерацию", "Задать начальное значение…"].includes(i.label)), sep);
-  out.push({ label: "Ссылка…", icon: "link", hint: "Ctrl+K", onClick: () => hyperlinkDialog(c) }, { label: "Создать примечание", icon: "commentPlus", disabled: !sel, onClick: () => c.addComment() });
-  return out;
+  const listGroup: MenuEntry[] = li ? [...listMenu(c, li).filter((i) => !("sep" in i) && typeof i.label === "string" && ["Настроить отступы в списке…", "Начать заново с 1", "Продолжить нумерацию", "Задать начальное значение…", "Маркеры", "Нумерация"].includes(i.label)), sep] : [];
+  return withRef([
+    { label: "Вырезать", icon: "ctxCut", hint: "Ctrl+X", disabled: !sel, onClick: () => c.ed.cut() },
+    { label: "Копировать", icon: "ctxCopy", hint: "Ctrl+C", disabled: !sel, onClick: () => c.ed.copy() },
+    { label: "Copy as Markdown", icon: "ctxCopyMd", disabled: !sel, onClick: () => copyMarkdown(c) },
+    { label: "Вставить", icon: "ctxPaste", hint: "Ctrl+V", onClick: () => pasteFormatted(c, false) },
+    { label: "Вставить только текст", icon: "ctxPasteText", onClick: () => c.ed.paste(true) },
+    { label: "Вставить с объединением форматирования…", icon: "ctxPasteMerge", onClick: () => pasteFormatted(c, true) },
+    { label: "Вставить из Markdown", icon: "ctxPasteMd", onClick: () => pasteMarkdown(c) },
+    sep,
+    { label: "Перевод", icon: "ctxTranslate", sub: [
+      { label: "Перевести выделенный фрагмент (внешняя служба)", icon: "ctxTranslate", disabled: !sel, onClick: () => window.open("https://translate.google.com/?sl=auto&tl=ru&text=" + encodeURIComponent(sel), "_blank", "noopener") },
+    ] },
+    sep,
+    { label: "Задать язык проверки правописания", icon: "ctxSpell", onClick: () => proofLangDialog(c) },
+    { label: "Параметры абзаца", icon: "ctxParaOpts", onClick: () => openParagraphDialog(c) },
+    sep,
+    ...listGroup,
+    { label: "Ссылка", icon: "ctxLink", sub: linkSub },
+    { label: "Создать примечание", icon: "ctxComment", onClick: () => c.addComment() },
+  ]);
 }
 function markerMenu(c: AppCtx, li: HTMLElement): MenuEntry[] { return [...listMenu(c, li)]; }
 

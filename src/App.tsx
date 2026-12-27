@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 import { MenuItem, MenuSep, Pop, saveFeedbackLocally } from "./ui";
 import { useEditor, esc } from "./useEditor";
 import { Ribbon, TABS, addNote, insertToc, statsInfo, tableHTML } from "./Ribbon";
-import { CtxMenuHost, MiniToolbar, buildMenu, markerMenu, markerTarget } from "./ContextMenu";
+import { CtxMenuHost, MiniToolbar, buildMenu, fontDialog, markerMenu, markerTarget } from "./ContextMenu";
 import { buildDocx, readDocx } from "./docx";
 import { useSmartArt } from "./smartart/useSmartArt";
 import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
@@ -384,6 +384,10 @@ export default function App() {
   const addComment = () => {
     ed.restore();
     const s = window.getSelection();
+    // caret without a selection: anchor the comment to the word under the caret (as Word does)
+    if (s && s.rangeCount && s.isCollapsed && ed.ref.current?.contains(s.anchorNode)) {
+      try { (s as any).modify("move", "backward", "word"); (s as any).modify("extend", "forward", "word"); } catch { /* ignore */ }
+    }
     if (!s || !s.rangeCount || s.isCollapsed) {
       toast("Выделите фрагмент текста, чтобы добавить примечание");
       return;
@@ -554,6 +558,7 @@ export default function App() {
         else if (k === "p") { e.preventDefault(); printDoc(); }
         else if (k === "f") { e.preventDefault(); openFind(false); }
         else if (k === "h") { e.preventDefault(); openFind(true); }
+        else if (k === "d" && ed.ref.current?.contains(document.activeElement)) { e.preventDefault(); fontDialog(ctx); }
         else if (k === "k") { e.preventDefault(); ed.ref.current?.contains(document.activeElement) && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => r?.u && ed.insertHTML(`<a href="${esc(r.u)}">${esc(r.t || r.u)}</a>`)); }
         else if (k === "enter") { e.preventDefault(); ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); }
       }
@@ -609,8 +614,8 @@ export default function App() {
     const marker = ev && root?.contains(t) ? markerTarget(ev, t) : null;
     const items = marker ? [...markerMenu(ctx, marker)] : buildMenu(ctx, t);
     if (!items) return;
-    const s = window.getSelection();
-    const withMini = !!(s && !s.isCollapsed && root && root.contains(s.anchorNode) && !t.closest(".smartart,table") && t.tagName !== "IMG" && s.toString().trim());
+    // Reference 08: the Mini Toolbar accompanies the text context menu, also when the selection is collapsed
+    const withMini = !!(root && root.contains(t) && !marker && items.some((i) => !("sep" in i) && i.ref));
     openMenu(x, y, items, withMini);
   }
 

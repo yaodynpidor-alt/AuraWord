@@ -1,5 +1,5 @@
 {
- "date": "2026-12-27T15:28:15.309Z",
+ "date": "2026-12-27T16:59:35.091Z",
  "browser": "Chromium (headless, Linux)",
  "total": 30,
  "passed": 30,
@@ -73,7 +73,7 @@
    "ok": true
   },
   {
-   "name": "Context menu: paragraph commands (align, spacing, bullets, styles)",
+   "name": "Context menu: paragraph commands (Параметры абзаца → align, Mini Toolbar → styles)",
    "ok": true
   },
   {

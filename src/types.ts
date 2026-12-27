@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 export type MenuEntry =
   | { sep: true }
-  | { label: ReactNode; icon?: string; hint?: string; onClick?: () => void; disabled?: boolean; checked?: boolean; danger?: boolean; sub?: MenuEntry[]; header?: boolean; swatches?: { color: string; title: string; onPick: () => void }[] };
+  | { label: ReactNode; icon?: string; hint?: string; onClick?: () => void; disabled?: boolean; checked?: boolean; danger?: boolean; ref?: boolean; sub?: MenuEntry[]; header?: boolean; swatches?: { color: string; title: string; onPick: () => void }[] };
 
 export type PageSize = "A4" | "A3" | "A5" | "Letter" | "Legal";
 export interface PageSettings {

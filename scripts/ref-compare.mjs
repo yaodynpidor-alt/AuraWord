@@ -47,7 +47,7 @@ for (let n = 0; n < order.length; n++) {
   if (slug === "context") {
     await page.click('.tab:text-is("Главная")');
     await page.click(".editor"); await page.keyboard.type("Пример текста для меню");
-    await page.keyboard.press("Control+A");
+    await page.keyboard.press("End"); // Reference 08 shows Cut/Copy disabled => collapsed selection
     const box = await page.locator(".editor").boundingBox();
     await page.mouse.click(box.x + 60, box.y + 12, { button: "right" });
     await page.waitForSelector(".ctx-menu"); await page.waitForTimeout(250);

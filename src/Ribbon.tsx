@@ -464,6 +464,7 @@ function sortParagraphs(c: AppCtx) {
 export function openParagraphDialog(c: AppCtx) {
   const b = c.ed.block;
   c.ask("Абзац", [
+    { key: "align", label: "Выравнивание", type: "select", value: c.ed.fmt.align || "left", options: [{ v: "left", l: "По левому краю" }, { v: "center", l: "По центру" }, { v: "right", l: "По правому краю" }, { v: "justify", l: "По ширине" }] },
     { key: "left", label: "Отступ слева (см)", value: String(b.left), type: "number" },
     { key: "right", label: "Отступ справа (см)", value: String(b.right), type: "number" },
     { key: "before", label: "Интервал перед (пт)", value: String(b.before), type: "number" },
@@ -472,6 +473,7 @@ export function openParagraphDialog(c: AppCtx) {
   ]).then((r) => {
     if (!r) return;
     c.ed.applyBlock((el) => {
+      el.style.textAlign = r.align;
       el.style.marginLeft = r.left + "cm";
       el.style.marginRight = r.right + "cm";
       el.style.marginTop = r.before + "pt";

@@ -47,7 +47,7 @@
   {
     "name": "mini toolbar is a single row",
     "pass": true,
-    "extra": "{\"w\":465,\"h\":34}"
+    "extra": "{\"w\":573,\"h\":38}"
   },
   {
     "name": "no JS errors",
