@@ -27,6 +27,8 @@ const shot = (n, clip) => page.screenshot({ path: `${OUT}/${n}.png`, clip });
 const tab = (t) => page.click(`.tab:text-is("${t}")`);
 const menuLabels = () => page.$$eval(".ctx-menu .ctx-item .cl", (els) => els.map((e) => e.textContent));
 const saModel = () => page.evaluate(() => { const e = document.querySelector(".smartart"); return e ? JSON.parse(e.getAttribute("data-sa")) : null; });
+// SmartArt lives in the «Рисунки» drop-down since the reference layout (Illustrations = Рисунки + Объект)
+const openSmartArt = async () => { await page.locator('.ribbon button[title^="Рисунки"]').first().click(); await page.locator('.menu-item:has-text("SmartArt…")').first().click(); };
 const clickMenu = async (label) => { await page.locator(".ctx-menu .ctx-item", { hasText: label }).first().click(); };
 const editorHTML = (html) => page.evaluate((h) => { const e = document.querySelector(".editor"); e.innerHTML = h; e.dispatchEvent(new Event("input", { bubbles: true })); }, html);
 
@@ -43,7 +45,7 @@ await T("regression: ribbon tabs all render", async () => { for (const t of ["Г
 /* ---------- SmartArt ---------- */
 await T("SmartArt: Insert tab has SmartArt command, dialog opens with 8 categories + All", async () => {
   await tab("Вставка"); await shot("02-insert-tab", { x: 0, y: 40, width: 1600, height: 150 });
-  await page.click('button[title="SmartArt"]'); await page.waitForSelector(".sa-dlg");
+  await openSmartArt(); await page.waitForSelector(".sa-dlg");
   const cats = await page.$$eval(".sa-cats button", (b) => b.map((x) => x.firstChild.textContent));
   ok(cats.length === 9 && ["Список", "Процесс", "Цикл", "Иерархия", "Отношение", "Матрица", "Пирамида", "Рисунок"].every((c) => cats.includes(c)), "categories: " + cats);
   ok((await page.$$(".sa-grid .sa-thumb")).length >= 70, "layout count");
@@ -57,7 +59,7 @@ await T("SmartArt: category filter, selection shows name/description/preview", a
 });
 await T("SmartArt: Cancel inserts nothing; OK inserts editable SmartArt (not an image)", async () => {
   await page.click('.sa-dlg .btn:has-text("Отмена")'); ok(!(await page.$(".smartart")), "cancel");
-  await page.click('button[title="SmartArt"]'); await page.click('.sa-cats button:has-text("Процесс")'); await page.locator('.sa-thumb[title="Простой процесс"]').click(); await page.click(".sa-dlg .btn.primary");
+  await openSmartArt(); await page.click('.sa-cats button:has-text("Процесс")'); await page.locator('.sa-thumb[title="Простой процесс"]').click(); await page.click(".sa-dlg .btn.primary");
   await page.waitForSelector(".smartart"); const m = await saModel();
   ok(m.layout === "process1" && m.nodes.length === 3, "model"); ok(!(await page.$(".smartart img")), "no <img>"); ok((await page.$$(".smartart .sa-shp[data-nid]")).length === 3, "3 selectable shapes");
 });
@@ -152,15 +154,15 @@ await T("Context menu: text — selection, Mini Toolbar, Font dialog", async () 
   await page.screenshot({ path: `${OUT}/09-mini-toolbar.png` });
   await page.click('.mini-tb button[title="Полужирный"]'); ok(await page.$(".editor p b, .editor p span[style*='bold'], .editor p strong"), "mini toolbar bold works");
   await page.locator(".editor p").first().dblclick({ position: { x: 24, y: 8 } }); await page.locator(".editor p").first().click({ button: "right", position: { x: 24, y: 8 } }); await page.waitForSelector(".ctx-menu");
-  const L = await menuLabels(); for (const x of ["Вырезать", "Копировать", "Вставить", "Шрифт…", "Абзац…", "Маркеры", "Нумерация", "Стили", "Ссылка…"]) ok(L.includes(x), "missing " + x);
+  const L = await menuLabels(); for (const x of ["Вырезать", "Копировать", "Copy as Markdown", "Вставить", "Вставить только текст", "Вставить из Markdown", "Шрифт…", "Параметры абзаца", "Маркеры", "Нумерация", "Стили", "Перевод", "Задать язык проверки правописания", "Ссылка", "Создать примечание"]) ok(L.includes(x), "missing " + x);
   ok(await page.$(".mini-tb"), "mini toolbar accompanies menu"); await page.screenshot({ path: `${OUT}/10-ctx-text.png` });
   await clickMenu("Шрифт…"); await page.waitForSelector(".modal .field select"); await page.locator('.modal .field:has-text("Курсив") input').check(); await page.click(".modal .btn.primary");
   ok(await page.$(".editor p i, .editor p em, .editor p span[style*='italic']"), "Font dialog applied italic");
 });
 await T("Context menu: paragraph commands (align, spacing, bullets, styles)", async () => {
-  await page.locator(".editor p").nth(1).click({ button: "right" }); await page.locator(".ctx-menu .ctx-item", { hasText: "Выравнивание" }).hover(); await page.locator(".ctx-menu").nth(1).locator(".ctx-item", { hasText: "По центру" }).click();
+  await page.locator(".editor p").nth(1).click({ clickCount: 3 }); await page.locator(".editor p").nth(1).click({ button: "right" }); await page.locator(".ctx-menu .ctx-item", { hasText: "Выравнивание" }).hover(); await page.locator(".ctx-menu").nth(1).locator(".ctx-item", { hasText: "По центру" }).click();
   ok((await page.$eval(".editor p:nth-child(2)", (p) => getComputedStyle(p).textAlign)) === "center", "align center");
-  await page.locator(".editor p").nth(1).click({ button: "right" }); await page.locator(".ctx-menu .ctx-item", { hasText: "Стили" }).hover(); await page.locator(".ctx-menu").nth(1).locator(".ctx-item", { hasText: "Заголовок 1" }).click();
+  await page.locator(".editor p").nth(1).click({ clickCount: 3 }); await page.locator(".editor p").nth(1).click({ button: "right" }); await page.locator(".ctx-menu .ctx-item", { hasText: "Стили" }).hover(); await page.locator(".ctx-menu").nth(1).locator(".ctx-item", { hasText: "Заголовок 1" }).click();
   ok(await page.$(".editor h1"), "style H1 applied");
 });
 await T("Context menu: hyperlink (open/edit/copy/remove)", async () => {
@@ -223,7 +225,7 @@ await T("Browser native menu is suppressed outside inputs; inputs keep native", 
 
 /* ---------- DOCX round-trip ---------- */
 await T("DOCX: save keeps SmartArt as DrawingML diagram parts (not pictures)", async () => {
-  await editorHTML("<p>Абзац до</p>"); await tab("Вставка"); await page.click('button[title="SmartArt"]'); await page.click('.sa-cats button:has-text("Иерархия")'); await page.locator('.sa-thumb[title="Организационная диаграмма"]').click(); await page.click(".sa-dlg .btn.primary");
+  await editorHTML("<p>Абзац до</p>"); await tab("Вставка"); await openSmartArt(); await page.click('.sa-cats button:has-text("Иерархия")'); await page.locator('.sa-thumb[title="Организационная диаграмма"]').click(); await page.click(".sa-dlg .btn.primary");
   await page.waitForSelector(".smartart"); await page.locator(".smartart .sa-shp[data-nid]").first().dblclick(); await page.fill(".sa-inline", "Директор"); await page.keyboard.press("Enter");
   await page.evaluate(() => { const e = document.querySelector(".editor"); e.insertAdjacentHTML("beforeend", "<p>Абзац после</p>"); e.dispatchEvent(new Event("input", { bubbles: true })); });
   const [dl] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Control+S")]);

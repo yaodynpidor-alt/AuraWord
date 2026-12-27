@@ -1,0 +1,26 @@
+/* Prototype CSS for screenshot 8 (context formatting). Class names are identical to the production ones so that the verified block is moved 1:1. */
+.ctx-menu { position: fixed; width: 300px; box-sizing: border-box; padding: 6px 4px; background: #fff; border-radius: 8px; box-shadow: 0 0 2px rgba(0,0,0,.14), 0 8px 16px rgba(0,0,0,.14); font-size: 14px; line-height: 20px; color: #242424; outline: 0; z-index: 1501; }
+.ctx-item { display: flex; align-items: center; height: 32px; padding: 0 8px 0 0; border-radius: 4px; position: relative; white-space: nowrap; }
+.ctx-item .ci { width: 28px; height: 20px; flex: none; display: grid; place-items: center; }
+.ctx-item .cl { flex: 1; padding: 0 12px 0 6px; overflow: hidden; text-overflow: ellipsis; }
+.ctx-item .ch { color: #616161; font-size: 12px; padding-left: 16px; }
+.ctx-item .cc { position: absolute; right: 11px; top: 10px; }
+.ctx-item.split::before { content: ""; position: absolute; right: 32px; top: 6px; width: 1px; height: 20px; background: #d1d1d1; }
+.ctx-item.active { background: #f0f0f0; }
+.ctx-item:active { background: #e0e0e0; }
+.ctx-item.disabled { color: #a6a6a6; } .ctx-item.disabled svg { opacity: .45; }
+.ctx-item.danger .cl { color: #c4314b; }
+.ctx-sep { height: 1px; background: #e0e0e0; margin: 5px 8px; }
+.ctx-menu .ctx-head { padding: 4px 10px; font-size: 12px; color: #616161; }
+/* mini toolbar: one row */
+.mini-tb { position: fixed; z-index: 1502; box-sizing: border-box; height: 34px; padding: 0 7px; background: #fff; border-radius: 8px; box-shadow: 0 0 2px rgba(0,0,0,.14), 0 8px 16px rgba(0,0,0,.14); display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 14px; color: #242424; }
+.mini-tb .mt-combo { height: 24px; box-sizing: border-box; border: 1px solid #d1d1d1; background: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 5px 0 6px; font-size: 13px; line-height: 22px; position: relative; flex: none; }
+.mini-tb .mt-font { width: 86px; border-radius: 4px 0 0 4px; margin-right: -4px; border-right-color: #d1d1d1; }
+.mini-tb .mt-size { width: 57px; border-radius: 0 4px 4px 0; margin-right: 4px; }
+.mini-tb .mt-combo span { overflow: hidden; text-overflow: ellipsis; }
+.mini-tb .mt-b { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 4px; border: 0; background: transparent; padding: 0; font: inherit; position: relative; flex: none; cursor: default; }
+.mini-tb .mt-b.chev { width: 18px; margin-left: -4px; margin-right: 4px; }
+.mini-tb .mt-b:hover { background: #f0f0f0; } .mini-tb .mt-b.on { background: #e0e0e0; }
+.mini-tb .mt-bar { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 3px; }
+.mini-tb .mt-sep { width: 1px; height: 20px; background: #d1d1d1; margin: 0 4px; flex: none; }
+.mini-tb .mt-bold { font-weight: 700; font-size: 15px; } .mini-tb .mt-it { font-style: italic; font-size: 15px; } .mini-tb .mt-ul { text-decoration: underline; font-size: 15px; }

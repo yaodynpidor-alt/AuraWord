@@ -1,0 +1,22 @@
+// Right-click on text (no selection, like the reference) -> screenshot of mini toolbar + menu. usage: node scripts/capture-context.mjs <outPng>
+import { chromium } from "playwright";
+import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
+const FD = path.join(path.dirname(fileURLToPath(import.meta.url)), "fonts");
+const fontCss = ["Segoe UI", "Segoe UI Variable Text"].map((n) => `@font-face{font-family:"${n}";font-weight:300 800;font-stretch:75% 100%;src:url(data:font/ttf;base64,${fs.readFileSync(path.join(FD, "OpenSans-var.ttf")).toString("base64")})} `).join("") + "body,button,input,select{font-stretch:96%}";
+const out = process.argv[2] || "docs/verification/current/8-context.png";
+fs.mkdirSync(path.dirname(out), { recursive: true });
+const b = await chromium.launch();
+const p = await (await b.newContext({ viewport: { width: 1919, height: 1079 }, deviceScaleFactor: 1, locale: "ru-RU" })).newPage();
+await p.goto(process.env.URL || "http://localhost:4173/");
+await p.addStyleTag({ content: fontCss }); await p.evaluate(() => document.fonts.ready);
+await p.waitForSelector(".ribbon");
+await p.click(".page-inner"); await p.keyboard.type("Пример текста для меню");
+const box = await p.locator(".page-inner").boundingBox();
+const pb = await p.locator(".editor p").first().boundingBox(); const X = Math.round(pb.x + 60), Y = Math.round(pb.y + pb.height / 2);
+await p.mouse.click(X, Y, { button: "right" });
+await p.waitForSelector(".ctx-menu");
+await p.waitForTimeout(300);
+const m = await p.locator(".ctx-menu").boundingBox(); const t = await p.locator(".mini-tb").boundingBox().catch(() => null);
+console.log("click", X, Y, "menu", JSON.stringify(m), "mini", JSON.stringify(t));
+await p.screenshot({ path: out, clip: { x: Math.max(0, (t?.x ?? m.x) - 3), y: Math.max(0, (t?.y ?? m.y) - 10), width: 579, height: 480 } });
+await b.close();

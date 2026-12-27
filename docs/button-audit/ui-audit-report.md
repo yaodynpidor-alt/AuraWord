@@ -48,7 +48,7 @@ Viewport 1919x1079 @1x, ru-RU. Checks: 51, failed: 0.
 | function | Change case upper | PASS |  |
 | dropdown | Styles gallery opens | PASS |  |
 | function | Найти opens find pane | PASS |  |
-| dropdown | all 37 ribbon dropdown triggers open a menu | PASS |  |
+| dropdown | all 36 ribbon dropdown triggers open a menu | PASS |  |
 | dialog | Dialog opens with Отмена / primary buttons | PASS |  |
 | dialog | dialog buttons are 28px high, unclipped | PASS |  |
 | dialog | dialog Отмена closes it | PASS |  |
@@ -60,9 +60,9 @@ Viewport 1919x1079 @1x, ru-RU. Checks: 51, failed: 0.
 - **home**: groups 9, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
 - **insert**: groups 11, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
 - **layout**: groups 3, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
-- **references**: groups 3, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
-- **review**: groups 7, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
-- **view**: groups 3, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
+- **references**: groups 3, big icon centre Y [23,22], big label line-1 Y [50], group label Y [86]
+- **review**: groups 7, big icon centre Y [23,24], big label line-1 Y [50], group label Y [86]
+- **view**: groups 3, big icon centre Y [23,22], big label line-1 Y [50], group label Y [86]
 - **help**: groups 1, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
 - **table**: groups 3, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
 - **image**: groups 3, big icon centre Y [23], big label line-1 Y [50], group label Y [86]
