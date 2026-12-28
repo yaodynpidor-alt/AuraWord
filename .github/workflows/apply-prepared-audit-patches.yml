@@ -1,0 +1,57 @@
+name: Apply prepared AuraWord audit patches
+
+on:
+  push:
+    branches:
+      - work/auraword-audit-patch-apply-20261228
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Reassemble patch archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aw-patches"
+          cat .audit-patches/part-*.b64 | tr -d '\n' | base64 --decode > "$RUNNER_TEMP/aw-patches.tar.xz"
+          xz --test "$RUNNER_TEMP/aw-patches.tar.xz"
+          tar -tJf "$RUNNER_TEMP/aw-patches.tar.xz"
+          tar -xJf "$RUNNER_TEMP/aw-patches.tar.xz" -C "$RUNNER_TEMP/aw-patches"
+          count="$(find "$RUNNER_TEMP/aw-patches/AuraWord-audit-patches" -maxdepth 1 -name '*.patch' -type f | wc -l)"
+          test "$count" -eq 8 || { echo "Expected 8 ordered patches, got $count"; exit 1; }
+
+      - name: Apply patch stack to the exact current main and push review branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          expected="9eae5b595284bf1f65a78ca2bf1be1c0fa8b945f"
+          actual="$(git rev-parse origin/main)"
+          if [ "$actual" != "$expected" ]; then
+            echo "main moved: expected $expected, found $actual"
+            exit 1
+          fi
+          git checkout --force -B fix/auraword-audit-patches-20261228 origin/main
+          for patch in "$RUNNER_TEMP"/aw-patches/AuraWord-audit-patches/*.patch; do
+            echo "Checking and applying $patch"
+            git apply --check "$patch"
+            git apply "$patch"
+          done
+          git diff --check
+          git status --short
+          git diff --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Fix CI and Windows validation; strengthen SmartArt and link security"
+          git push origin HEAD:refs/heads/fix/auraword-audit-patches-20261228
