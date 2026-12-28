@@ -8,6 +8,7 @@ import { CtxMenuHost, MiniToolbar, buildMenu, fontDialog, markerMenu, markerTarg
 import { buildDocx, readDocx } from "./docx";
 import { useSmartArt } from "./smartart/useSmartArt";
 import { Ruler } from "./Ruler";
+import { WindowControls } from "./WindowControls";
 import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopExists, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
 import { sanitizeExternal, sanitizeInternal } from "./sanitize";
 import { describeLost, type KeptPackage } from "./opcKeep";
@@ -864,7 +865,7 @@ export default function App() {
   return (
     <div className="app" onContextMenu={(e) => { const t = e.target as HTMLElement; if (t.closest("input,textarea,select")) return; e.preventDefault(); if (t.closest(".ctx-menu,.mini-tb")) return; showCtx(e.clientX, e.clientY, t, e.nativeEvent); }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,[contenteditable='true']")) e.preventDefault(); }}>
       {/* ===== title bar ===== */}
-      <header className="topbar no-print">
+      <header className={"topbar no-print" + (isDesktop() ? " desktop" : "")} data-tauri-drag-region>
         <Pop trigger={({ toggle }) => (
           <button className="waffle" onClick={toggle} title="Приложения Microsoft 365"><Icon name="waffle" size={20} color="#424242" /></button>
         )}>
@@ -905,7 +906,7 @@ export default function App() {
             </div>
           )}
         </div>
-        <div className="flex-1" />
+        <div className="flex-1 self-stretch" data-tauri-drag-region />
         <button className="top-link" onClick={() => toast("Подписка Microsoft 365 не требуется для AuraWord")}><Icon name="diamond" size={16} />Покупка Microsoft 365</button>
         <Pop align="right" trigger={({ toggle }) => <button className="top-icon" onClick={toggle} title="Параметры"><Icon name="settings" size={20} color="#424242" /></button>}>
           {(close) => (
@@ -920,6 +921,7 @@ export default function App() {
           )}
         </Pop>
         <button className="avatar" onClick={() => toast("Локальный пользователь")} title="Учётная запись">1M</button>
+        {isDesktop() && <WindowControls />}
       </header>
 
       {/* ===== tabs ===== */}

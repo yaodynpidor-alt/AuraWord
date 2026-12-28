@@ -1,0 +1,9 @@
+node_modules
+dist
+target
+tmp
+out
+smoke
+portable
+*.aw-tmp
+/AuraWord-Complete*.zip

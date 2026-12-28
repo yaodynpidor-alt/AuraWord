@@ -27,6 +27,15 @@ input, select, textarea { font: inherit; }
 .topbar { position: relative; height: 48px; flex: none; display: flex; align-items: center; padding-right: 8px; }
 .waffle { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 0; }
 .waffle:hover { background: #ebebeb; }
+/* frameless desktop window: the whole top bar is a drag region (data-tauri-drag-region), caption buttons are on the far right */
+.topbar.desktop { padding-right: 0; }
+.win-controls { display: flex; align-self: stretch; margin-left: 8px; -webkit-app-region: no-drag; }
+.win-btn { width: 46px; height: 100%; display: grid; place-items: center; color: #1b1b1b; border-radius: 0; }
+.win-btn:hover { background: rgba(0, 0, 0, .06); }
+.win-btn:active { background: rgba(0, 0, 0, .1); }
+.win-btn.win-close:hover { background: #c42b1c; color: #fff; }
+.win-btn.win-close:active { background: #b22a1b; color: #fff; }
+.win-btn svg { pointer-events: none; }
 .word-logo { margin-left: 12px; display: grid; place-items: center; width: 20px; }
 .doc-title { margin-left: 18px; font-size: 13px; height: 32px; padding: 0 6px; border-radius: 4px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-title:hover { background: #ebebeb; }

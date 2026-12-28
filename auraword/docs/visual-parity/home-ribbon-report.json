@@ -1,0 +1,35 @@
+{
+  "reference": {
+    "file": "Снимок экрана 2026-12-27 123641.png",
+    "width": 1909,
+    "height": 109
+  },
+  "auraword": {
+    "viewport": "1920x1080 DPR1 ru-RU",
+    "topbar": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 48
+    },
+    "tabs": {
+      "x": 0,
+      "y": 48,
+      "width": 1920,
+      "height": 37
+    },
+    "ribbon": {
+      "x": 8,
+      "y": 85,
+      "width": 1904,
+      "height": 99
+    },
+    "groupsOver60px": 18
+  },
+  "delta": {
+    "ribbonHeightPx": -10,
+    "widthPx": 11
+  },
+  "differingPixelsPct_overlap": 14.86,
+  "note": "Overlap-only comparison, threshold 48 on summed RGB difference; fonts differ (no Segoe UI/Aptos on this machine). Not a pixel-identity claim."
+}

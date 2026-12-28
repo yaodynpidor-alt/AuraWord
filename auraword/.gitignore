@@ -3,3 +3,10 @@ dist
 target
 *.aw-tmp
 tmp/
+docs/qa-2026/
+src-tauri/icons/
+src-tauri/app-icon.png
+src-tauri/gen/
+out/
+smoke/
+portable/

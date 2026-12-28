@@ -51,6 +51,21 @@ export async function desktopOnClose(handler: () => Promise<boolean>): Promise<(
   });
 }
 
+/* ---- Native window control (frameless shell: decorations=false in tauri.conf.json, own title bar). Every call goes to the real Tauri window API. ---- */
+async function win() { return (await import("@tauri-apps/api/window")).getCurrentWindow(); }
+export const windowMinimize = async () => (await win()).minimize();
+export const windowToggleMaximize = async () => (await win()).toggleMaximize();
+/** goes through onCloseRequested, so the "save changes?" guard (desktopOnClose) runs exactly like Alt+F4 */
+export const windowClose = async () => (await win()).close();
+export const windowIsMaximized = async () => (await win()).isMaximized();
+/** subscribe to maximize/restore changes (fires on every resize); returns the unsubscribe function */
+export async function windowOnState(cb: (maximized: boolean) => void): Promise<() => void> {
+  const w = await win();
+  const push = async () => cb(await w.isMaximized());
+  void push();
+  return w.onResized(() => { void push(); });
+}
+
 /* ---- AutoRecover storage (desktop = %APPDATA%\app.auraword.desktop\recovery via Rust; browser = localStorage) ---- */
 export interface RecoveryMeta { id: string; title: string; path: string | null; saved_at: number }
 export async function recoveryWrite(id: string, title: string, path: string | null, payload: string): Promise<void> {
