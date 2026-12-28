@@ -48,6 +48,11 @@ const counts: Record<string, number> = {}; for (const f of feats) counts[f.st] =
 const tabs = [...new Set(feats.map((f) => f.tab))];
 const taskCounts: Record<string, number> = {}; for (const t of tasks) taskCounts[t.st] = (taskCounts[t.st] ?? 0) + 1;
 const countTable = () => `| Статус | Кол-во |\n|---|---|\n${Object.keys(ST).map((k) => `| ${ST[k]} | ${counts[k] ?? 0} |`).join("\n")}\n| **Всего функций в матрице** | **${feats.length}** |`;
+// Binary acceptance (AURAWORD prompt §1.2): a row is РАБОТАЕТ only with reproducible evidence at the REQUIRED level (real Windows EXE and/or target editor).
+// No such evidence exists for any row at the current commit (EXE smoke has never been green on this revision; Word Desktop was never available),
+// so every row is НЕ РАБОТАЕТ. Automated-test coverage is shown separately so it is not lost, but it is not acceptance.
+const EVIDENCE_AT_REQUIRED_LEVEL = new Set<string>(); // add a W-id here ONLY together with a link to EXE/Word evidence in docs/AURAWORD_EXE_RUNTIME_QA.md
+const binary = (f: Feat) => EVIDENCE_AT_REQUIRED_LEVEL.has(f.id) ? "РАБОТАЕТ" : `НЕ РАБОТАЕТ — нет доказательства в реальном EXE/Word${f.st === "IT" ? " (есть автотест уровня unit/Chromium)" : f.st === "EX" ? " (внешняя служба)" : `; статус ${ST[f.st]}`}`;
 const HEAD = (title: string, extra = "") => `# ${title}\n\n> Сгенерировано \`scripts/gen-audit-docs.ts\` из \`scripts/audit-data/*.txt\` — дата генерации и проверки источников: **${DATE}**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.\n> Связанные документы: [FULL_WORD_AUDIT](AURAWORD_FULL_WORD_AUDIT.md) · [FEATURE_MATRIX](AURAWORD_WORD_FEATURE_MATRIX.md) · [ARCHITECTURE_AUDIT](AURAWORD_ARCHITECTURE_AUDIT.md) · [IMPLEMENTATION_PLAN](AURAWORD_IMPLEMENTATION_PLAN.md) · [TEST_MATRIX](AURAWORD_TEST_MATRIX.md) · [SMARTART_FULL_AUDIT](AURAWORD_SMARTART_FULL_AUDIT.md) · [DOCX_COMPATIBILITY_AUDIT](AURAWORD_DOCX_COMPATIBILITY_AUDIT.md)\n${extra}\n`;
 const taskLink = (id: string) => (id === "—" || !id ? "—" : `[${id}](AURAWORD_IMPLEMENTATION_PLAN.md#${id.toLowerCase()})`);
 const testNames = (f: Feat) => (f.tests.length ? f.tests.map((t) => TESTS[t].name).join("; ") : "нет");
@@ -77,6 +82,8 @@ ${tabs.map((t) => `\n### ${t}\n\n| ID | Группа | Команда | Назн
 
 /* ---------- 2. FEATURE MATRIX ---------- */
 out["AURAWORD_WORD_FEATURE_MATRIX.md"] = HEAD("AuraWord — матрица сравнения с Word Desktop", `
+**Бинарная приёмка: РАБОТАЕТ — ${EVIDENCE_AT_REQUIRED_LEVEL.size}, НЕ РАБОТАЕТ — ${feats.length - EVIDENCE_AT_REQUIRED_LEVEL.size} из ${feats.length}.** Положительный статус даётся только при воспроизводимом доказательстве в запущенном Windows EXE и/или целевом редакторе; внутренние категории ниже сохранены как рабочая детализация и приёмку не заменяют.
+
 Статусы: **IMPLEMENTED AND TESTED** — реализовано и покрыто автоматическим тестом в репозитории (это **не** проверка в Microsoft Word: столбец «Word Desktop» в [TEST_MATRIX](AURAWORD_TEST_MATRIX.md) для всех строк = UNVERIFIED); PARTIAL; MISSING; UI ONLY; BROKEN; UNVERIFIED (код есть, проверка не завершена); EXTERNAL SERVICE.
 
 ## Сводка (получена из этой же таблицы)
@@ -87,7 +94,7 @@ ${countTable()}
 ## Матрица
 | ID | Word Feature | Tab / Location | Word Behavior | AuraWord Status | AuraWord Implementation | Missing / Defects | Required Work | Test |
 |---|---|---|---|---|---|---|---|---|
-${feats.map((f) => `| ${f.id} | ${pipe(f.cmd)} | ${pipe(f.tab)} ▸ ${pipe(f.group)} | ${pipe(f.word)} | ${ST[f.st]} | ${pipe(f.impl)} | ${pipe(f.defects)} | ${taskLink(f.task)} | ${pipe(testNames(f))} |`).join("\n")}
+${feats.map((f) => `| ${f.id} | ${pipe(f.cmd)} | ${pipe(f.tab)} ▸ ${pipe(f.group)} | ${pipe(f.word)} | ${ST[f.st]} | ${binary(f)} | ${pipe(f.impl)} | ${pipe(f.defects)} | ${taskLink(f.task)} | ${pipe(testNames(f))} |`).join("\n")}
 `);
 
 /* ---------- 3. TEST MATRIX ---------- */

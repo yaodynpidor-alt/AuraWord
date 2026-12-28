@@ -10,7 +10,7 @@ import { useSmartArt } from "./smartart/useSmartArt";
 import { Ruler } from "./Ruler";
 import { WindowControls } from "./WindowControls";
 import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopExists, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
-import { sanitizeExternal, sanitizeInternal } from "./sanitize";
+import { sanitizeExternal, sanitizeInternal, linkHref } from "./sanitize";
 import { describeLost, type KeptPackage } from "./opcKeep";
 import { embedExternalImages } from "./images";
 import { fillFields, fieldSpan, type FieldKind, type FieldValues } from "./fields";
@@ -769,7 +769,7 @@ export default function App() {
         else if (k === "f") { e.preventDefault(); openFind(false); }
         else if (k === "h") { e.preventDefault(); openFind(true); }
         else if (k === "d" && ed.ref.current?.contains(document.activeElement)) { e.preventDefault(); fontDialog(ctx); }
-        else if (k === "k") { e.preventDefault(); ed.ref.current?.contains(document.activeElement) && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => r?.u && ed.insertHTML(`<a href="${esc(r.u)}">${esc(r.t || r.u)}</a>`)); }
+        else if (k === "k") { e.preventDefault(); ed.ref.current?.contains(document.activeElement) && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); }); }
         else if (k === "enter") { e.preventDefault(); ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); }
       }
       if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyS") { e.preventDefault(); void saveAs(); }

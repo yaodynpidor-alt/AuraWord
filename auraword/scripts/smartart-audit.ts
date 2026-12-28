@@ -1,5 +1,12 @@
 // SmartArt layout audit: EVERY layout x scenarios (min/mid/max shapes, long text, empty text, nested children).
-// Writes docs/smartart/audit.json and docs/AURAWORD_SMARTART_AUDIT.generated.md.   usage: npx tsx scripts/smartart-audit.ts [--strict]
+// Writes docs/smartart/audit.json and docs/AURAWORD_SMARTART_AUDIT.generated.md.
+// usage: npx tsx scripts/smartart-audit.ts [--strict | --strict-all | --update-baseline]
+//   (none)             report only, exit 0
+//   --strict           RATCHET: exit 1 on any hard failure, on any defect kind not listed in scripts/audit-data/smartart-known-defects.json,
+//                      and on STALE baseline entries (defect fixed but still listed => baseline must shrink). Known defects stay visible in the report.
+//   --strict-all       exit 1 on every defect, baseline ignored (the real acceptance criterion).
+//   --update-baseline  rewrite the baseline from the current result (review the diff: it must only ever shrink).
+// Scope/limits: this audits the geometry produced by resolve() (the SVG model). It is NOT a check of the layout inside the real AuraWord UI or Word.
 import fs from "node:fs";
 import { LAYOUTS } from "../src/smartart/layouts";
 import { defaultModel, mkNode, type SANode } from "../src/smartart/model";
@@ -7,14 +14,22 @@ import { resolve, toSVG } from "../src/smartart/render";
 
 const LONG = "Длинный текст элемента для проверки переноса слов и размера шрифта";
 const mk = (n: number, text: (i: number) => string, kids = 0): SANode[] => Array.from({ length: n }, (_, i) => mkNode(text(i), Array.from({ length: kids }, (_, j) => mkNode("Подпункт " + (j + 1)))));
-// layouts that overlap shapes BY DESIGN (Venn, stacked, nested, gear meshes, pyramids' labels, target rings …)
-const OVERLAP_OK = /venn|target|stacked|nested|gear|funnel|balance|radial|converg|diverg|cycle|ring|cluster|pyramid|tower|hub|spoke|arrow|counter|equation|gauge|loop/i;
-interface Row { id: string; name: string; cat: string; min: number; max: number; issues: string[]; minFont: number; minFontLong: number; shapes: number; sig: string }
+// Overlap that is the GEOMETRIC ESSENCE of one specific layout. Per-layout ids only (no name regex): every other layout is held to "no shape overlap".
+// Even for these, text boxes of different nodes must not overlap (checked separately).
+const INTENTIONAL_OVERLAP: Record<string, string> = {
+  venn1: "Venn circles intersect by definition", vennLinear: "linear Venn circles intersect by definition", vennStacked: "stacked Venn circles intersect by definition",
+  radialVenn: "Venn circles around a centre intersect by definition", target1: "concentric target rings are nested by definition",
+};
+const BASELINE_FILE = "scripts/audit-data/smartart-known-defects.json";
+type Kind = "exception" | "nan" | "out-of-canvas" | "tiny-shape" | "text-overflow" | "small-text" | "text-unmeasured" | "shape-overlap" | "text-overlap";
+interface Row { id: string; name: string; cat: string; min: number; max: number; issues: string[]; kinds: Kind[]; minFont: number; minFontLong: number; shapes: number; sig: string }
 const rows: Row[] = []; let hard = 0, soft = 0;
+const HARD_KINDS: Kind[] = ["exception", "nan", "out-of-canvas"];
 const area = (a: any) => a.w * a.h;
 const inter = (a: any, b: any) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 for (const l of LAYOUTS) {
-  const issues: string[] = []; let minFont = 99, minFontLong = 99, shapes = 0;
+  const issues: string[] = []; const kinds = new Set<Kind>(); let minFont = 99, minFontLong = 99, shapes = 0, textItems = 0;
+  const add = (k: Kind, msg: string) => { issues.push(msg); kinds.add(k); if (HARD_KINDS.includes(k)) hard++; else soft++; };
   const MAXN = Math.min(l.max, 12); // "unlimited" layouts (max 99) are tested up to a realistic 12 shapes
   const mid = Math.max(l.min, Math.min(MAXN, Math.round((l.min + MAXN) / 2)));
   const scen: [string, SANode[]][] = [
@@ -24,44 +39,67 @@ for (const l of LAYOUTS) {
   ];
   for (const [label, nodes] of scen) {
     const m = defaultModel(l.id, nodes);
-    let r; try { r = resolve(m); } catch (e) { issues.push(`${label}: exception ${e}`); hard++; continue; }
+    let r; try { r = resolve(m); } catch (e) { add("exception", `${label}: exception ${e}`); continue; }
     const svg = toSVG(r, "a");
-    if (/NaN|undefined|Infinity/.test(svg)) { issues.push(`${label}: NaN/undefined in SVG`); hard++; }
+    if (/NaN|undefined|Infinity/.test(svg)) add("nan", `${label}: NaN/undefined in SVG`);
     shapes = Math.max(shapes, r.items.length);
     const body = r.items.filter((it) => ["node", "child", "accent"].includes(it.s.role));
     for (const it of r.items) {
       const s = it.s;
       if (s.kind === "line" || s.kind === "path" || s.kind === "poly" || s.role === "line" || s.rot) continue;
-      if (s.x < -2 || s.y < -2 || s.x + s.w > r.W + 2 || s.y + s.h > r.H + 2) { issues.push(`${label}: shape "${s.kind}" leaves canvas (${s.x.toFixed(0)},${s.y.toFixed(0)} ${s.w.toFixed(0)}x${s.h.toFixed(0)} in ${r.W}x${r.H})`); hard++; break; }
+      if (s.x < -2 || s.y < -2 || s.x + s.w > r.W + 2 || s.y + s.h > r.H + 2) { add("out-of-canvas", `${label}: shape "${s.kind}" leaves canvas (${s.x.toFixed(0)},${s.y.toFixed(0)} ${s.w.toFixed(0)}x${s.h.toFixed(0)} in ${r.W}x${r.H})`); break; }
     }
-    for (const it of body) {
-      if (it.s.w < 10 || it.s.h < 10) { issues.push(`${label}: tiny shape ${it.s.w.toFixed(0)}x${it.s.h.toFixed(0)}`); soft++; break; }
-      if (it.text && !it.text.placeholder) {
-        if (label === "max long") minFontLong = Math.min(minFontLong, it.text.size); else if (label !== "mid empty") minFont = Math.min(minFont, it.text.size);
-        const tb = it.text.box; const need = it.text.lines.length * it.text.lh;
-        if (need > tb[3] + 1 && it.text.size <= 5.5) { issues.push(`${label}: text overflows its box (size ${it.text.size})`); soft++; break; }
-      }
+    for (const it of body) if (it.s.w < 10 || it.s.h < 10) { add("tiny-shape", `${label}: tiny shape ${it.s.w.toFixed(0)}x${it.s.h.toFixed(0)}`); break; }
+    // text of EVERY role (node/child/accent/label/...) is audited; the old audit skipped "label" shapes, so e.g. LinedList/timeline/target1/picCaption were never measured
+    for (const it of r.items) {
+      if (!it.text || it.text.placeholder) continue;
+      if (label === "max long") minFontLong = Math.min(minFontLong, it.text.size); else if (label !== "mid empty") minFont = Math.min(minFont, it.text.size);
+      textItems++;
+      const tb = it.text.box; const need = it.text.lines.length * it.text.lh;
+      // overflow at ANY font size is a defect (the old check only fired for <=5.5px and hid clipping at larger sizes)
+      if (need > tb[3] + 1) { add("text-overflow", `${label}: text overflows its box (needs ${need.toFixed(1)}px of ${tb[3].toFixed(1)}px, font ${it.text.size.toFixed(1)})`); break; }
     }
-    if (!OVERLAP_OK.test(l.id) && !OVERLAP_OK.test(l.name)) {
+    if (!INTENTIONAL_OVERLAP[l.id]) {
       outer: for (let i = 0; i < body.length; i++) for (let j = i + 1; j < body.length; j++) {
         const a = body[i].s, b = body[j].s; if (a.rot || b.rot) continue;
-        if (inter(a, b) > 0.04 * Math.min(area(a), area(b))) { issues.push(`${label}: shapes overlap (${a.kind}/${b.kind})`); soft++; break outer; }
+        if (inter(a, b) > 0.04 * Math.min(area(a), area(b))) { add("shape-overlap", `${label}: shapes overlap (${a.kind}/${b.kind})`); break outer; }
       }
     }
+    const withText = r.items.filter((it) => it.text && !it.text.placeholder && it.text.lines.some((x: string) => x.trim()));
+    outer2: for (let i = 0; i < withText.length; i++) for (let j = i + 1; j < withText.length; j++) {
+      const [ax, ay, aw, ah] = withText[i].text!.box, [bx, by, bw, bh] = withText[j].text!.box;
+      if (inter({ x: ax, y: ay, w: aw, h: ah }, { x: bx, y: by, w: bw, h: bh }) > 0.2 * Math.min(aw * ah, bw * bh)) { add("text-overlap", `${label}: text boxes of different shapes overlap`); break outer2; }
+    }
   }
-  if (minFont < 9) { issues.push(`short text shrinks to ${minFont}px (<9px legibility floor)`); soft++; }
+  if (minFont < 9) add("small-text", `short text shrinks to ${minFont.toFixed(1)}px (<9px legibility floor)`);
+  if (textItems === 0) add("text-unmeasured", "no text box was measurable in any scenario: legibility/clipping of this layout is NOT verified");
   // geometry signature at 3 nodes (or min) for duplicate detection
   const sn = Math.max(l.min, Math.min(l.max, 3)); const rs = resolve(defaultModel(l.id, mk(sn, (i) => "T" + i)));
   const sig = rs.items.map((it) => [it.s.kind, it.s.role, Math.round(it.s.x / rs.W * 50), Math.round(it.s.y / rs.H * 50), Math.round(it.s.w / rs.W * 50), Math.round(it.s.h / rs.H * 50)].join(",")).join("|");
-  rows.push({ id: l.id, name: l.name, cat: l.cat, min: l.min, max: l.max, issues, minFont: minFont === 99 ? 0 : minFont, minFontLong: minFontLong === 99 ? 0 : minFontLong, shapes, sig });
+  rows.push({ id: l.id, name: l.name, cat: l.cat, min: l.min, max: l.max, issues, kinds: [...kinds], minFont: minFont === 99 ? 0 : minFont, minFontLong: minFontLong === 99 ? 0 : minFontLong, shapes, sig });
 }
 const dup = new Map<string, string[]>(); rows.forEach((r) => dup.set(r.sig, [...(dup.get(r.sig) ?? []), r.id]));
 const dups = [...dup.values()].filter((v) => v.length > 1);
+const baseline: Record<string, Kind[]> = fs.existsSync(BASELINE_FILE) ? JSON.parse(fs.readFileSync(BASELINE_FILE, "utf8")) : {};
+const current: Record<string, Kind[]> = {}; for (const r of rows) if (r.kinds.length) current[r.id] = [...r.kinds].sort();
+if (process.argv.includes("--update-baseline")) { fs.writeFileSync(BASELINE_FILE, JSON.stringify(current, null, 1) + "\n"); console.log(`baseline rewritten: ${Object.keys(current).length} layouts with known defects`); }
+const fresh: string[] = [], stale: string[] = [];
+for (const [id, ks] of Object.entries(current)) for (const k of ks) if (!(baseline[id] ?? []).includes(k)) fresh.push(`${id}:${k}`);
+for (const [id, ks] of Object.entries(baseline)) for (const k of ks) if (!(current[id] ?? []).includes(k)) stale.push(`${id}:${k}`);
+const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
 fs.mkdirSync("docs/smartart", { recursive: true });
-fs.writeFileSync("docs/smartart/audit.json", JSON.stringify({ rows: rows.map(({ sig, ...r }) => r), duplicates: dups }, null, 1));
-const md = ["| Категория | Макет (id) | Фигур (мин–макс) | Мин. шрифт, коротк./длинный | Результат |", "|---|---|---|---|---|",
-  ...rows.map((r) => `| ${r.cat} | ${r.name} (\`${r.id}\`) | ${r.min}–${r.max} | ${r.minFont}/${r.minFontLong} px | ${r.issues.length ? "⚠ " + r.issues.slice(0, 3).join("; ") + (r.issues.length > 3 ? ` (+${r.issues.length - 3})` : "") : "ок"} |`)];
-fs.writeFileSync("docs/AURAWORD_SMARTART_AUDIT.generated.md", md.join("\n") + `\n\nГеометрически совпадающие макеты (при 3 узлах): ${dups.length ? dups.map((d) => d.join(" = ")).join("; ") : "нет"}\n`);
-for (const r of rows) if (r.issues.length) console.log(`${r.id.padEnd(16)} ${r.issues.slice(0, 2).join(" || ")}${r.issues.length > 2 ? ` (+${r.issues.length - 2})` : ""}`);
-console.log(`\n${rows.length} layouts; hard failures: ${hard}; soft findings: ${soft}; duplicate-geometry groups: ${dups.length} ${dups.map((d) => "[" + d.join(",") + "]").join(" ")}`);
-process.exit(process.argv.includes("--strict") && hard ? 1 : 0);
+fs.writeFileSync("docs/smartart/audit.json", JSON.stringify({ rows: rows.map(({ sig, ...r }) => r), duplicates: dups, intentionalOverlap: INTENTIONAL_OVERLAP }, null, 1));
+const md = ["| Категория | Макет (id) | Фигур (мин–макс) | Мин. шрифт, коротк./длинный | Дефекты (виды) | Результат |", "|---|---|---|---|---|---|",
+  ...rows.map((r) => `| ${r.cat} | ${r.name} (\`${r.id}\`) | ${r.min}–${r.max} | ${fmt(r.minFont)}/${fmt(r.minFontLong)} px | ${r.kinds.join(", ") || "—"} | ${r.issues.length ? "НЕ ОК: " + r.issues.slice(0, 3).join("; ") + (r.issues.length > 3 ? ` (+${r.issues.length - 3})` : "") : "нет дефектов в модельной геометрии"} |`)];
+const bad = rows.filter((r) => r.kinds.length).length;
+fs.writeFileSync("docs/AURAWORD_SMARTART_AUDIT.generated.md", [
+  "# SmartArt: автоматический геометрический аудит (сгенерировано scripts/smartart-audit.ts)", "",
+  "Проверяется геометрия, которую возвращает `resolve()` (SVG-модель): выход за холст, пересечение фигур, переполнение текстовых блоков при ЛЮБОМ размере шрифта, текст < 9 px, пересечение текстовых блоков, неизмеренный текст. Холст — размер по умолчанию `defaultModel` (576×360 px; порог 9 px ≈ 6.75 pt при 96 dpi), нестандартные размеры, RTL, стили/цвета и Picture-сценарии здесь не проверяются. Это НЕ проверка в реальном UI AuraWord и НЕ проверка в Word.", "",
+  `Макетов: ${rows.length}; с дефектами: ${bad}; без дефектов в модели: ${rows.length - bad}. Допустимое пересечение фигур задано поимённо для: ${Object.keys(INTENTIONAL_OVERLAP).join(", ")} (общий regex по категориям удалён).`, "",
+  ...md].join("\n") + `\n\nГеометрически совпадающие макеты (при 3 узлах): ${dups.length ? dups.map((d) => d.join(" = ")).join("; ") : "нет"}\n`);
+for (const r of rows) if (r.issues.length) console.log(`${r.id.padEnd(16)} [${r.kinds.join(",")}] ${r.issues.slice(0, 2).join(" || ")}${r.issues.length > 2 ? ` (+${r.issues.length - 2})` : ""}`);
+console.log(`\n${rows.length} layouts; layouts with defects: ${bad}; hard failures: ${hard}; soft findings: ${soft}; new vs baseline: ${fresh.length}; stale baseline: ${stale.length}; duplicate-geometry groups: ${dups.length}`);
+if (fresh.length) console.log("NEW defects (not in baseline): " + fresh.join(" "));
+if (stale.length) console.log("STALE baseline entries (fixed - remove with --update-baseline): " + stale.join(" "));
+const strictAll = process.argv.includes("--strict-all"), strict = process.argv.includes("--strict");
+process.exit(strictAll ? (bad || hard ? 1 : 0) : strict && (hard || fresh.length || stale.length) ? 1 : 0);
