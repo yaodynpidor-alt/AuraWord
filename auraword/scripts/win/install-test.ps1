@@ -38,7 +38,7 @@ function Find-Exe($entry) {
   if (-not [string]::IsNullOrWhiteSpace($location)) { $dirs += $location.Trim('"') }
   $displayIcon = [string]$entry.DisplayIcon
   if (-not [string]::IsNullOrWhiteSpace($displayIcon)) {
-    $iconPath = $displayIcon -replace '"', '' -replace ',[0-9]+
+    $iconPath = $displayIcon -replace '"', '' -replace ',[0-9]+$', ''
 function Find-AssociationProgIds([string]$installDir) {
   $hits = @()
   if ([string]::IsNullOrWhiteSpace($installDir)) { return $hits }
