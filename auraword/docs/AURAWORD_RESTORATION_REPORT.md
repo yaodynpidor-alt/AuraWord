@@ -1,3 +1,5 @@
+> **SUPERSEDED (2026-12-28).** Документ описывает другую ревизию и/или проверки в headless Chromium, а не реальный Windows EXE; не используйте его как доказательство. Актуально: [AURAWORD_PROJECT_AUDIT.md](AURAWORD_PROJECT_AUDIT.md), [AURAWORD_WINDOWS_BUILD_FIXES.md](AURAWORD_WINDOWS_BUILD_FIXES.md), [AURAWORD_EXE_RUNTIME_QA.md](AURAWORD_EXE_RUNTIME_QA.md), [AURAWORD_WORD_FEATURE_MATRIX.md](AURAWORD_WORD_FEATURE_MATRIX.md).
+
 # AuraWord — отчёт о восстановлении и работе над Desktop-оболочкой
 
 Ветка: `fix/auraword-restoration-and-desktop-parity` (от `main` = `3c830c42307db2d5b8520e07985ecfdae2a65065`, проверен через `git ls-remote`).

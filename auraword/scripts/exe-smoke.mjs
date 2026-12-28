@@ -8,13 +8,24 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import net from "node:net";
+import { hasStarterMarker } from "./lib/starter-markers.mjs";
 
+// usage: node exe-smoke.mjs <exe> [outDir] [label]   (label = portable | installed-nsis | installed-msi | build-output ...)
 const exe = path.resolve(process.argv[2] || "");
 const out = path.resolve(process.argv[3] || "smoke-out");
+const label = process.argv[4] || "exe";
+const results = [];
 if (!fs.existsSync(exe)) { console.error("EXE not found: " + exe); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
 let fail = 0;
-const ok = (c, m, info = "") => { console.log((c ? "PASS " : "FAIL ") + m + (c || !info ? "" : "  " + info)); if (!c) fail++; };
+const ok = (c, m, info = "") => { console.log((c ? "PASS " : "FAIL ") + m + (c || !info ? "" : "  " + info)); results.push({ name: m, status: c ? "PASS" : "FAIL", info: c ? "" : String(info) }); if (!c) fail++; };
+const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); s.on("error", rej); });
+const killTree = (c) => { try { process.platform === "win32" ? spawn("taskkill", ["/PID", String(c.pid), "/T", "/F"], { stdio: "ignore" }) : c.kill(); } catch { /* ignore */ } };
+const finish = (code) => {
+  try { fs.writeFileSync(path.join(out, `smoke-report-${label}.json`), JSON.stringify({ label, exe, platform: process.platform, date: new Date().toISOString(), failed: fail, results }, null, 2)); } catch { /* ignore */ }
+  process.exit(code);
+};
 
 // --- test document
 const MARK = "AURAWORD_SMOKE_TEXT";
@@ -22,13 +33,17 @@ const z = new JSZip();
 z.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
 z.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
 z.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${MARK}</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aw-smoke-"));
+// SMOKE_DOC_DIR lets CI put the test document into a directory with spaces and non-ASCII characters
+const dir = process.env.SMOKE_DOC_DIR ? fs.mkdirSync(path.resolve(process.env.SMOKE_DOC_DIR), { recursive: true }) ?? path.resolve(process.env.SMOKE_DOC_DIR) : fs.mkdtempSync(path.join(os.tmpdir(), "aw-smoke-"));
 const doc = path.join(dir, "smoke.docx");
 fs.writeFileSync(doc, await z.generateAsync({ type: "nodebuffer" }));
 
 // --- start the EXE
-const PORT = 9222;
+// remote debugging is enabled ONLY for this test process (env of the child), on a free loopback port; it is not part of the product
+const PORT = await freePort();
+const PORT2 = await freePort();
 const child = spawn(exe, [doc], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: "ignore" });
+child.on("error", (e) => { exited = "spawn error: " + e.message; });
 let exited = null;
 child.on("exit", (c) => { exited = c; });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +55,7 @@ for (let i = 0; i < 90 && exited === null; i++) {
 }
 ok(exited === null, "process did not exit right after start", `exit code ${exited}`);
 ok(up, "WebView2 started and exposes its debugging endpoint");
-if (!up || exited !== null) { try { child.kill(); } catch { /* ignore */ } process.exit(1); }
+if (!up || exited !== null) { killTree(child); finish(1); }
 
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
 let page;
@@ -51,7 +66,8 @@ page.on("pageerror", (e) => errors.push(String(e)));
 await page.waitForSelector(".ribbon", { timeout: 60000 });
 ok(true, "AuraWord UI loaded (.ribbon present)");
 const html = await page.content();
-ok(!/Ready to build|Arena Web Dev App/.test(html), "no starter-template markers in the loaded UI");
+ok(hasStarterMarker(html) === null, "no starter-template markers in the loaded UI (real page.content())");
+ok(html.includes("ribbon") && (await page.locator(".editor").count()) > 0, "real editor surface and Ribbon are in the live DOM");
 ok((await page.title()).length > 0, "page title: " + (await page.title()));
 ok((await page.locator(".win-controls .win-btn").count()) === 3, "frameless shell: own Minimize / Maximize / Close buttons");
 ok((await page.locator("header.topbar[data-tauri-drag-region]").count()) === 1, "title bar is a drag region");
@@ -103,20 +119,21 @@ ok(errors.length === 0, "no JS errors in the window", errors.join(" | "));
 
 // close & relaunch (the second start must also come up)
 await browser.close().catch(() => {});
-try { process.platform === "win32" ? spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"]) : child.kill(); } catch { /* ignore */ }
+killTree(child);
 await sleep(2500);
-const child2 = spawn(exe, [doc], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT + 1}` }, stdio: "ignore" });
+const child2 = spawn(exe, [doc], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT2}` }, stdio: "ignore" });
 let up2 = false;
-for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT + 1}/json/version`)).ok) { up2 = true; break; } } catch { /* wait */ } await sleep(1000); }
+for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT2}/json/version`)).ok) { up2 = true; break; } } catch { /* wait */ } await sleep(1000); }
 ok(up2, "program can be started again after closing");
 if (up2) {
-  const b2 = await chromium.connectOverCDP(`http://127.0.0.1:${PORT + 1}`);
+  const b2 = await chromium.connectOverCDP(`http://127.0.0.1:${PORT2}`);
   const p2 = b2.contexts().flatMap((c) => c.pages())[0];
   await p2.waitForSelector(".ribbon", { timeout: 60000 }).catch(() => {});
   await p2.waitForFunction(() => document.querySelector(".editor")?.innerText.includes("Ввод_с_клавиатуры"), null, { timeout: 30000 }).catch(() => {});
   ok(((await p2.locator(".editor").innerText().catch(() => "")) || "").includes("Ввод_с_клавиатуры"), "re-opened document contains the saved text");
   await b2.close().catch(() => {});
 }
-try { process.platform === "win32" ? spawn("taskkill", ["/PID", String(child2.pid), "/T", "/F"]) : child2.kill(); } catch { /* ignore */ }
+killTree(child2);
+await sleep(1500);
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
-process.exit(fail ? 1 : 0);
+finish(fail ? 1 : 0);

@@ -1,0 +1,195 @@
+{
+ "vList2": [
+  "small-text"
+ ],
+ "vList5": [
+  "small-text"
+ ],
+ "list1": [
+  "shape-overlap",
+  "small-text"
+ ],
+ "lProcess2": [
+  "small-text"
+ ],
+ "LinedList": [
+  "small-text"
+ ],
+ "chevron2": [
+  "small-text",
+  "text-overflow"
+ ],
+ "sqAccent": [
+  "small-text",
+  "tiny-shape"
+ ],
+ "vCurved": [
+  "small-text"
+ ],
+ "process1": [
+  "small-text",
+  "text-overflow"
+ ],
+ "process2": [
+  "small-text",
+  "text-overflow"
+ ],
+ "chevron1": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "closedChevron": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "hProcess9": [
+  "small-text"
+ ],
+ "incArrows": [
+  "shape-overlap"
+ ],
+ "procArrows": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "stepUp": [
+  "text-overflow"
+ ],
+ "stepDown": [
+  "text-overflow"
+ ],
+ "equation1": [
+  "small-text",
+  "text-overflow"
+ ],
+ "equationV": [
+  "small-text",
+  "text-overflow"
+ ],
+ "cycle2": [
+  "shape-overlap"
+ ],
+ "cycle1": [
+  "shape-overlap"
+ ],
+ "cycleBlock": [
+  "shape-overlap"
+ ],
+ "cycleNon": [
+  "shape-overlap"
+ ],
+ "cycleCont": [
+  "shape-overlap"
+ ],
+ "cycleMulti": [
+  "shape-overlap"
+ ],
+ "cycleSeg": [
+  "shape-overlap",
+  "small-text"
+ ],
+ "pie": [
+  "shape-overlap",
+  "small-text",
+  "text-overlap"
+ ],
+ "radial1": [
+  "shape-overlap"
+ ],
+ "radialDiv": [
+  "shape-overlap"
+ ],
+ "orgChart1": [
+  "small-text"
+ ],
+ "hierarchy1": [
+  "small-text"
+ ],
+ "orgNameTitle": [
+  "small-text",
+  "text-overflow"
+ ],
+ "orgHalf": [
+  "shape-overlap",
+  "small-text"
+ ],
+ "hierPic": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "hierLabeled": [
+  "small-text"
+ ],
+ "hierH": [
+  "small-text"
+ ],
+ "hierHOrg": [
+  "small-text"
+ ],
+ "hierHLab": [
+  "small-text"
+ ],
+ "hierMulti": [
+  "small-text"
+ ],
+ "balance1": [
+  "shape-overlap"
+ ],
+ "funnel1": [
+  "shape-overlap"
+ ],
+ "gear1": [
+  "shape-overlap"
+ ],
+ "arrConv": [
+  "small-text"
+ ],
+ "arrDiv": [
+  "small-text"
+ ],
+ "vennStacked": [
+  "small-text",
+  "text-overlap"
+ ],
+ "circleRel": [
+  "shape-overlap"
+ ],
+ "radialConv": [
+  "shape-overlap"
+ ],
+ "matrix1": [
+  "shape-overlap"
+ ],
+ "matrixCycle": [
+  "shape-overlap"
+ ],
+ "pyramid1": [
+  "small-text",
+  "text-overflow"
+ ],
+ "pyramidInv": [
+  "small-text",
+  "text-overflow"
+ ],
+ "pyramidSeg": [
+  "shape-overlap"
+ ],
+ "picAccent": [
+  "shape-overlap",
+  "small-text"
+ ],
+ "picCaption": [
+  "text-overflow"
+ ],
+ "picCaptionCircle": [
+  "text-overflow"
+ ],
+ "picCallout": [
+  "shape-overlap",
+  "small-text"
+ ]
+}

@@ -35,6 +35,17 @@ export function safeUrl(raw: string, kind: "href" | "img", internal: boolean): b
   return false;
 }
 
+/** Normalises an address typed into a hyperlink dialog: returns the URL to store, or null when its scheme is not allowed
+ *  (javascript:, data:, vbscript:, file: … are refused) or it has no host. Bare "www.x.y" / "x.y/z" get https://. */
+export function linkHref(raw: string): string | null {
+  let u = raw.trim();
+  if (!u) return null;
+  if (!u.startsWith("#") && !/^[a-z][a-z0-9+.-]*:/i.test(u) && /^[^\s/@]+\.[^\s/@]{2,}(\/|$)/.test(u)) u = "https://" + u;
+  if (!safeUrl(u, "href", false)) return null;
+  if (/^https?:\/*$/i.test(u)) return null;
+  return u;
+}
+
 function cleanStyle(css: string, internal: boolean): string {
   const allowed = internal ? STYLE_PROPS_INTERNAL : STYLE_PROPS;
   const out: string[] = [];

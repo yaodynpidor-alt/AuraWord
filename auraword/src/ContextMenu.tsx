@@ -1,4 +1,4 @@
-import { sanitizeClipboardHtml, sanitizeExternal } from "./sanitize";
+import { sanitizeClipboardHtml, sanitizeExternal, linkHref } from "./sanitize";
 import { topShape, readShape } from "./shapes/model";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
@@ -214,7 +214,9 @@ function hyperlinkDialog(c: AppCtx, a?: HTMLAnchorElement | null) {
   const t = a ? a.textContent ?? "" : window.getSelection()?.toString() ?? "";
   c.ask(a ? "Изменение гиперссылки" : "Вставка гиперссылки", [{ key: "t", label: "Текст", value: t }, { key: "u", label: "Адрес", value: a?.getAttribute("href") ?? "https://" }]).then((r) => {
     if (!r || !r.u) return;
-    if (a) { a.setAttribute("href", r.u); if (r.t) a.textContent = r.t; bump(c); } else c.ed.insertHTML(`<a href="${esc(r.u)}">${esc(r.t || r.u)}</a>`);
+    const h = linkHref(r.u);
+    if (!h) { c.toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; }
+    if (a) { a.setAttribute("href", h); if (r.t) a.textContent = r.t; bump(c); } else c.ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`);
   });
 }
 const pxToCm = (v: number) => Math.round((v / CM) * 100) / 100;
