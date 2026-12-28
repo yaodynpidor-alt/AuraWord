@@ -1,0 +1,42 @@
+name: CI (checks, tests, E2E)
+on: { push: { branches: [main] }, pull_request: {}, workflow_dispatch: {} }
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: TypeScript
+        run: npx tsc --noEmit
+      - name: Rust core (fmt, clippy, tests)
+        run: |
+          cargo fmt -p auraword-core -- --check
+          cargo clippy -p auraword-core --all-targets -- -D warnings
+          cargo test -p auraword-core
+      - name: Unit / round-trip tests
+        run: |
+          npx tsx scripts/sanitize-test.ts
+          npx tsx scripts/opc-keep-test.ts
+          npx tsx scripts/comments-test.ts
+          npx tsx scripts/pagesetup-test.ts
+          npx tsx scripts/fields-test.ts
+          npx tsx scripts/notes-test.ts
+          npx tsx scripts/docx-roundtrip-test.ts
+          npx tsx scripts/docx-format-test.ts
+          npx tsx scripts/math-test.ts
+          npx tsx scripts/shapes-docx-test.ts
+          npx tsx scripts/smartart-test.ts
+          npx tsx scripts/smartart-compat-test.ts
+          npx tsx scripts/smartart-format-test.ts
+      - name: Production build
+        run: npm run build
+      - name: Functional E2E (Chromium): files, dirty state, AutoRecover, paste/open sanitization, fields in saved DOCX
+        run: |
+          npx playwright install --with-deps chromium
+          mkdir -p tmp
+          node scripts/files-e2e.mjs
