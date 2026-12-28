@@ -7,6 +7,12 @@ import { Ribbon, TABS, addNote, insertToc, statsInfo, tableHTML } from "./Ribbon
 import { CtxMenuHost, MiniToolbar, buildMenu, fontDialog, markerMenu, markerTarget } from "./ContextMenu";
 import { buildDocx, readDocx } from "./docx";
 import { useSmartArt } from "./smartart/useSmartArt";
+import { Ruler } from "./Ruler";
+import { isDesktop, desktopOpen, desktopSave } from "./desktop";
+import { useShapes } from "./shapes/useShapes";
+import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
+import { eqSpan, updateEq } from "./math/equation";
+import type { MathFormat } from "./math/math";
 import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
 import { CM, PAGE_CM, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 
@@ -214,6 +220,14 @@ export default function App() {
     return page.landscape ? { w: Math.round(h * CM), h: Math.round(w * CM) } : { w: Math.round(w * CM), h: Math.round(h * CM) };
   }, [page.size, page.landscape]);
 
+  /* ---- floating objects (shapes, text boxes, groups) + equation editor ---- */
+  const sh = useShapes(ed, zoom, () => ({ w: pageDims.w - (page.margins.l + page.margins.r) * CM, h: pageDims.h - (page.margins.t + page.margins.b) * CM }), (n) => setTabRaw((t) => (n ? "Формат фигуры" : t === "Формат фигуры" ? "Главная" : t)));
+  const [eqState, setEqState] = useState<null | { el: HTMLElement | null; src: string; fmt: MathFormat | "auto"; display: boolean }>(null);
+  const openEquation = (el?: HTMLElement | null) => {
+    if (el) setEqState({ el, src: el.getAttribute("data-src") ?? el.textContent ?? "", fmt: (el.getAttribute("data-fmt") as MathFormat) || "auto", display: el.getAttribute("data-display") === "1" });
+    else setEqState({ el: null, src: window.getSelection()?.toString().trim() || "", fmt: "auto", display: false });
+  };
+
   /* ---- modals ---- */
   const [askState, setAskState] = useState<null | { title: string; fields: Field[]; ok: string; resolve: (v: Record<string, string> | null) => void; values: Record<string, string> }>(null);
   const ask = useCallback(
@@ -328,8 +342,8 @@ export default function App() {
     return () => document.removeEventListener("selectionchange", h);
   }, [ed.ref]);
   useEffect(() => {
-    if ((tab === "Таблица" && ctxKind !== "table") || (tab === "Рисунок" && !selImg) || ((tab === "Конструктор SmartArt" || tab === "Формат") && !sa.el)) setTabRaw("Главная");
-  }, [ctxKind, selImg, tab, sa.el]);
+    if ((tab === "Таблица" && ctxKind !== "table") || (tab === "Рисунок" && !selImg) || ((tab === "Конструктор SmartArt" || tab === "Формат") && !sa.el) || (tab === "Формат фигуры" && !sh.sel.length)) setTabRaw("Главная");
+  }, [ctxKind, selImg, tab, sa.el, sh.sel.length]);
 
   /** mousedown on the white sheet outside the contenteditable (margins, free space below the text) → nearest valid caret position */
   const onSheetMouseDown = (e: React.MouseEvent) => {
@@ -495,10 +509,15 @@ export default function App() {
       const plain = (h: string) => { const d = document.createElement("div"); d.innerHTML = h; return (d.textContent ?? "").trim(); };
       const [pw, ph] = PAGE_CM[page.size];
       const { blob, smartarts, native, stats } = await buildDocx(clone, { wrapDoc, title, header: plain(hf.header), footer: plain(hf.footer), pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait", margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) } });
-      download(blob, title.replace(/\.docx$/i, "") + ".docx");
-      if (!native) toast("Нативный экспорт WordprocessingML не удался — использован резервный HTML-экспорт (форматирование ограничено)");
-      else if (stats?.unsupported) toast(`Сохранено в DOCX; элементов без точного аналога в Word: ${stats.unsupported} (текстовые поля, формулы и т. п. упрощены)`);
-      else if (smartarts) toast(`Сохранено SmartArt как редактируемые диаграммы DrawingML: ${smartarts}`);
+      const fname = title.replace(/\.docx$/i, "") + ".docx";
+      if (isDesktop()) { const where = await desktopSave(fname, new Uint8Array(await blob.arrayBuffer())); if (!where) return; } else download(blob, fname);
+      // ONE honest message: a success toast must never cover a loss warning
+      const loss = !native ? "Нативный экспорт WordprocessingML не удался — использован резервный HTML-экспорт (форматирование ограничено)" : stats?.unsupported ? `элементов без точного аналога в Word (упрощены): ${stats.unsupported}` : "";
+      setFileDirty(false);
+      snapshot();
+      const extra = [stats?.shapes ? `фигур: ${stats.shapes}` : "", stats?.equations ? `формул OMML: ${stats.equations}` : "", smartarts ? `SmartArt: ${smartarts}` : ""].filter(Boolean).join(", ");
+      toast(loss ? `Сохранено ${fname} С ПОТЕРЯМИ: ${loss}` : `Документ сохранён: ${fname}${extra ? " (" + extra + ")" : ""}`);
+      return;
       setFileDirty(false);
       snapshot();
       toast("Документ сохранён: " + title + ".docx");
@@ -513,9 +532,7 @@ export default function App() {
     const i = document.createElement("input");
     i.type = "file";
     i.accept = ".docx,.html,.htm,.txt,.md";
-    i.onchange = async () => {
-      const f = i.files?.[0];
-      if (!f) return;
+    const load = async (f: File) => {
       try {
         let html = "";
         if (/\.docx$/i.test(f.name)) {
@@ -541,6 +558,8 @@ export default function App() {
         toast("Не удалось открыть файл: " + String(e));
       }
     };
+    if (isDesktop()) { desktopOpen(toast).then((f) => f && load(f)).catch((e) => toast("Не удалось открыть файл: " + String(e))); return; }
+    i.onchange = () => { const f = i.files?.[0]; if (f) void load(f); };
     i.click();
   };
   const newDoc = () => {
@@ -592,6 +611,7 @@ export default function App() {
         if (e.ctrlKey && !e.altKey && (k === "z" || k === "я") && !e.shiftKey) { e.preventDefault(); ed.undo(); }
         if (e.ctrlKey && !e.altKey && (k === "y" || k === "н" || ((k === "z" || k === "я") && e.shiftKey))) { e.preventDefault(); ed.redo(); }
       }
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "=" || e.code === "Equal")) { e.preventDefault(); if (!askState) openEquation(null); }
       if (e.key === "Escape") { setMini(null); }
       if (e.altKey && (k === "q" || k === "й" || k === "ы")) { e.preventDefault(); document.getElementById("cmd-search")?.focus(); }
       if (e.key === "Escape" && view.immersive) toggleView("immersive");
@@ -614,7 +634,7 @@ export default function App() {
   const ctx: AppCtx = {
     ed, page, setPage, pageDims, view, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
-    spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct,
+    spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct, sh, openEquation,
   };
   function commentAct(id: string, act: "delete" | "resolve" | "reply" | "goto") {
     if (act === "delete") deleteComment(id);
@@ -659,7 +679,7 @@ export default function App() {
   const pageNum = Math.min(pages, Math.max(1, Math.floor((canvasRef.current?.scrollTop ?? 0) / (pageDims.h * zoomF)) + 1));
   const [, force] = useState(0);
 
-  const tabsToShow = [...TABS, ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : [])];
+  const tabsToShow = [...TABS, ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
   const dictLabel: Record<DictState, string> = { ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" };
   const langLabel = { "ru-RU": "Русский", "de-DE": "Deutsch", "en-US": "English" }[dict.lang];
 
@@ -742,7 +762,7 @@ export default function App() {
                 )}
               </Pop>
             ) : (
-              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
+              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" || t === "Формат фигуры" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
             )
           )}
         </div>
@@ -799,17 +819,7 @@ export default function App() {
         <button className="nav-toggle no-print" onClick={() => setLeftPane(leftPane === "nav" ? null : "nav")} title="Навигация по документу"><Icon name="sidebarLeft" size={18} color="#242424" /></button>
 
         <div className="canvas" ref={canvasRef} onScroll={() => { force((n) => n + 1); setMini(null); }}>
-          {view.ruler && (
-            <div className="ruler-wrap no-print" style={{ width: pageDims.w * zoomF }}>
-              <div className="ruler" style={{ width: pageDims.w * zoomF }}>
-                <div className="ruler-margin" style={{ width: m.l * CM * zoomF }} />
-                <div className="ruler-margin" style={{ right: 0, width: m.r * CM * zoomF }} />
-                {Array.from({ length: Math.floor(pageDims.w / CM) + 1 }, (_, i) => (
-                  <span key={i} className="ruler-tick" style={{ left: i * CM * zoomF }}>{i > 0 ? i : ""}</span>
-                ))}
-              </div>
-            </div>
-          )}
+          {view.ruler && <Ruler c={ctx} width={pageDims.w * zoomF} />}
           <div className="page-outer" style={{ width: pageDims.w * zoomF, height: pages * pageDims.h * zoomF }}>
             <div className="page-scale" style={{ width: pageDims.w, transform: `scale(${zoomF})` }}>
               <div className={"page" + (page.borders ? " bordered" : "")} style={{ width: pageDims.w, minHeight: pages * pageDims.h, background: page.color }} onMouseDown={onSheetMouseDown}>
@@ -822,7 +832,7 @@ export default function App() {
                     suppressContentEditableWarning
                     spellCheck={spell}
                     onClick={onEditorClick}
-                    onDoubleClick={(e) => { const g = (e.target as HTMLElement).closest("[data-nid]"); if (g && sa.el) window.dispatchEvent(new CustomEvent("sa-edit", { detail: g.getAttribute("data-nid") })); }}
+                    onDoubleClick={(e) => { const mt = (e.target as HTMLElement).closest<HTMLElement>(".aw-math"); if (mt) { e.preventDefault(); openEquation(mt); return; } const g = (e.target as HTMLElement).closest("[data-nid]"); if (g && sa.el) window.dispatchEvent(new CustomEvent("sa-edit", { detail: g.getAttribute("data-nid") })); }}
                     onMouseDown={() => { setMini(null); setMenu(null); }}
                     onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); setMini({ x: b.left, y: Math.max(64, b.top - 70) }); } }, 15); }}
                     onKeyUp={() => undefined}
@@ -919,6 +929,15 @@ export default function App() {
       <SADialog c={ctx} />
       <TextPane c={ctx} />
       <SAOverlays c={ctx} />
+      <ShapeOverlay sh={sh} />
+      {eqState && (
+        <EquationDialog init={{ src: eqState.src, fmt: eqState.fmt, display: eqState.display, editing: !!eqState.el }} onCancel={() => setEqState(null)}
+          onOk={(src, fmt, display) => {
+            const st = eqState; setEqState(null);
+            if (st.el && st.el.isConnected) { updateEq(st.el, src, fmt, display); ed.bump(); }
+            else { ed.restore(); ed.insertHTML(eqSpan(src, fmt, display) + "&nbsp;"); }
+          }} />
+      )}
       {selImg && selImg.isConnected && !sa.el && <Handles el={selImg} zoom={zoom} root={ed.ref.current} lock onResize={(w, h) => { selImg.style.width = Math.round(w) + "px"; selImg.style.height = Math.round(h) + "px"; selImg.style.maxWidth = "none"; ed.bump(); }} />}
       {selBox && selBox.isConnected && !sa.el && !selImg && <Handles el={selBox} zoom={zoom} root={ed.ref.current} onResize={(w, h) => { selBox.style.width = Math.round(w) + "px"; selBox.style.minHeight = Math.round(h) + "px"; ed.bump(); }} />}
       {toastMsg && <div className="toast no-print">{toastMsg}</div>}

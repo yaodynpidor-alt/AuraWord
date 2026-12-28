@@ -7,6 +7,8 @@ import { SADesign, SAFormat } from "./smartart/ui";
 import { WORDART } from "./smartart/model";
 import { CM, PAGE_CM, type AppCtx, type PageSize } from "./types";
 import { fontDialog, openParagraphDialog } from "./dialogs";
+import { ShapeGallery, ShapeFormat } from "./shapes/ShapeUI";
+import { PRESETS, eqSpan } from "./math/equation";
 export { openParagraphDialog };
 
 /* ============ helpers ============ */
@@ -165,15 +167,6 @@ function updateToc(c: AppCtx) {
 
 const SYMBOLS = "© ® ™ § ¶ † ‡ • … ‰ ° ± × ÷ ≠ ≈ ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ π Ω α β γ δ λ μ σ φ ← → ↑ ↓ ↔ ⇒ ⇔ € £ ¥ ¢ № ½ ¼ ¾ ² ³ « » „ “ ” — –".split(" ");
 const EMOJIS = "😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 😍 😘 😎 🤔 😐 😢 😭 😡 👍 👎 👏 🙏 💪 🎉 🔥 ⭐ ❤️ ✅ ❌ ⚠️ 💡 📌 📎 📅 📧 ☀️ 🌧️ 🚀".split(" ");
-const EQUATIONS: [string, string][] = [
-  ["Теорема Пифагора", "a² + b² = c²"],
-  ["Квадратное уравнение", "x = (−b ± √(b² − 4ac)) / 2a"],
-  ["Площадь круга", "A = πr²"],
-  ["Формула Эйлера", "e^(iπ) + 1 = 0"],
-  ["Бином Ньютона", "(x + a)ⁿ = Σ C(n,k) xᵏ aⁿ⁻ᵏ"],
-  ["Сумма ряда", "Σ(i=1..n) i = n(n+1)/2"],
-  ["Интеграл", "∫ f(x) dx = F(x) + C"],
-];
 
 /* ============ small combos ============ */
 function FontCombo({ c }: { c: AppCtx }) {
@@ -531,15 +524,7 @@ function Insert({ c }: { c: AppCtx }) {
           )}
         </Pop>
         <Big icon="smartart" label="SmartArt" onClick={() => c.sa.setGallery("insert")} />
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="shapes" label="Фигуры" chev onClick={toggle} />}>
-          {(close) => (
-            <div style={{ width: 230 }}>
-              {([["rect", "Прямоугольник"], ["round", "Скруглённый прямоугольник"], ["ellipse", "Овал"], ["diamond", "Ромб"], ["triangle", "Треугольник"], ["hexagon", "Шестиугольник"]] as const).map(([k, n]) => (
-                <MenuItem key={k} icon="shapes" label={n} onClick={() => { close(); ed.insertHTML(`<div class="textbox" data-shape="${k}"><p>Текст</p></div><p><br></p>`); }} />
-              ))}
-            </div>
-          )}
-        </Pop>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="shapes" label="Фигуры" chev onClick={toggle} />}>{(close) => <ShapeGallery sh={c.sh} close={close} />}</Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="wordart" label="WordArt" chev onClick={toggle} />}>
           {(close) => (
             <div className="wa-grid" style={{ width: 236 }}>
@@ -550,7 +535,7 @@ function Insert({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Big icon="object" label="Объект" onClick={() => ed.insertHTML('<div class="textbox" data-shape="rect"><p>Текстовое поле</p></div><p><br></p>')} />
+        <Big icon="textbox" label={"Текстовое\nполе"} onClick={() => c.sh.startDraw("rect", { tx: true })} />
       </Group>
       <Group label="Ссылки">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="link" label="Ссылка" chev onClick={toggle} />}>
@@ -596,11 +581,14 @@ function Insert({ c }: { c: AppCtx }) {
         </Pop>
       </Group>
       <Group label="Символы">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="equation" label="Уравнение" onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="equation" label="Уравнение" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 300 }}>
-              {EQUATIONS.map(([n, e]) => (
-                <MenuItem key={n} label={<span><b>{n}</b><br /><span style={{ fontFamily: "Cambria Math, serif" }}>{e}</span></span>} onClick={() => { ed.insertHTML(`<span class="eq">${esc(e)}</span>&nbsp;`); close(); }} />
+            <div style={{ width: 320 }}>
+              <MenuItem icon="equation" label="Вставить новое уравнение…" hint="Alt+=" onClick={() => { close(); c.openEquation(null); }} />
+              <MenuSep />
+              <div className="px-2 pb-1 text-[12px] text-[#616161]">Встроенные</div>
+              {PRESETS.map((p) => (
+                <MenuItem key={p.name} label={p.name} onClick={() => { ed.insertHTML(eqSpan(p.tex, "latex") + "&nbsp;"); close(); }} />
               ))}
             </div>
           )}
@@ -1011,6 +999,7 @@ export function Ribbon({ tab, c }: { tab: string; c: AppCtx }): ReactNode {
     case "Рисунок": return <ImageTab c={c} />;
     case "Конструктор SmartArt": return <SADesign c={c} />;
     case "Формат": return <SAFormat c={c} />;
+    case "Формат фигуры": return <ShapeFormat c={c} />;
     default: return <Home c={c} />;
   }
 }

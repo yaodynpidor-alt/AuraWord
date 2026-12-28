@@ -2,6 +2,9 @@
  * Replaces the old HTML "altChunk" export for everything except what is listed in AURAWORD_FORMATTING_AUDIT.md as unsupported.
  * Pure DOM + JSZip, so it also runs in Node (jsdom) for the automated round-trip tests. */
 import JSZip from "jszip";
+import { shapeDrawing, NS as NSX } from "./shapes/ooxml";
+import { writeShape, readShape, isShape } from "./shapes/model";
+import { toOMML, parseMath, guessFormat, NS_M, type MathFormat } from "./math/math";
 
 export interface PkgApi {
   addFile(path: string, data: string | Uint8Array): void;
@@ -261,9 +264,29 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     nextDocPrId: () => ++docPr,
   };
   const num = new Numbering();
-  const stats: Record<string, number> = { paragraphs: 0, tables: 0, images: 0, lists: 0, hyperlinks: 0, smartart: 0, unsupported: 0 };
+  const stats: Record<string, number> = { paragraphs: 0, tables: 0, images: 0, lists: 0, hyperlinks: 0, smartart: 0, shapes: 0, textboxes: 0, equations: 0, unsupported: 0 };
   let media = 0, revId = 1;
   const textW = (o.orientation === "landscape" ? (o.pageTwips?.[1] ?? 16838) : (o.pageTwips?.[0] ?? 11906)) - o.margins.left - o.margins.right;
+
+  const mathXml = (el: HTMLElement): string => {
+    stats.equations++;
+    const raw = el.getAttribute("data-omml"); if (raw) return el.getAttribute("data-display") === "1" ? `<m:oMathPara>${raw}</m:oMathPara>` : raw; // imported equation that was not edited: original OMML is kept byte for byte
+    const src = el.getAttribute("data-src") ?? el.textContent ?? "";
+    return toOMML(parseMath(src, (el.getAttribute("data-fmt") as MathFormat) || guessFormat(src)), el.getAttribute("data-display") === "1");
+  };
+  const textOfBox = (st: HTMLElement) => blocks(st, { rpr: {} }) || "<w:p/>";
+  const shapeRun = (el: HTMLElement) => { stats.shapes++; return `<w:r>${shapeDrawing(el, textOfBox, pkg.nextDocPrId)}</w:r>`; };
+  /** legacy HTML .textbox → real wps text box (inline) */
+  const legacyTextbox = (el: HTMLElement): string => {
+    stats.textboxes++;
+    const t = document.createElement("div"); const shp = el.getAttribute("data-shape") ?? "rect";
+    const prst = ({ round: "roundRect", ellipse: "ellipse", diamond: "diamond", triangle: "triangle", hexagon: "hexagon" } as Record<string, string>)[shp] ?? "rect";
+    const wordart = el.classList.contains("wordart");
+    const w = cssPx(el.style?.width) ?? textW / 15 / 2, h = cssPx(el.style?.minHeight) ?? 50;
+    writeShape(t, { prst, w: Math.round(Math.min(w, textW / 15)), h: Math.round(h), wrap: "inline", fill: wordart ? "none" : "#" + (cssColor(el.style?.backgroundColor) ?? "FFFFFF"), line: wordart ? "none" : "#" + (cssColor(el.style?.borderColor) ?? "333333"), lw: 0.75, tx: true, name: wordart ? "WordArt" : "Текстовое поле" });
+    const st = document.createElement("div"); st.className = "aw-st"; st.innerHTML = el.innerHTML; t.appendChild(st);
+    return shapeRun(t);
+  };
 
   /* ---- inline ---- */
   type Ctx = { track?: "ins" | "del" };
@@ -294,7 +317,10 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const el = node as HTMLElement, tag = el.tagName.toLowerCase();
     if (tag === "br") return "<w:r><w:br/></w:r>";
     if (tag === "img") return imageRun(el as HTMLImageElement);
-    if (tag === "script" || tag === "style" || tag === "svg") return "";
+    if (tag === "script" || tag === "style" || tag === "svg" || tag === "math") return "";
+    if (el.classList?.contains("aw-math") || el.classList?.contains("eq")) return mathXml(el);
+    if (isShape(el)) return shapeRun(el);
+    if (el.classList?.contains("textbox")) return legacyTextbox(el);
     if (el.classList?.contains("smartart") && hooks.smartArt) { const x = hooks.smartArt(el, pkg); if (x) { stats.smartart++; return x; } }
     const rr = rprFromEl(el, r);
     const kids = () => Array.from(el.childNodes).map((k) => inline(k, rr, c)).join("");
@@ -321,7 +347,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     stats.paragraphs++;
     return `<w:p>${pXml(p)}${nodes.map((n) => inline(n, p.rpr, c)).join("")}</w:p>`;
   };
-  const hasBlock = (el: HTMLElement) => Array.from(el.children).some((k) => isBlock(k.tagName.toLowerCase()) || k.classList.contains("pgbrk") || k.classList.contains("colbrk") || k.classList.contains("smartart") || k.classList.contains("textbox"));
+  const hasBlock = (el: HTMLElement) => Array.from(el.children).some((k) => isBlock(k.tagName.toLowerCase()) || k.classList.contains("pgbrk") || k.classList.contains("colbrk") || k.classList.contains("smartart") || k.classList.contains("textbox") || k.classList.contains("aw-shape"));
   const blocks = (parent: Node, p: PInfo): string => {
     let out = "", run: Node[] = [];
     const flush = () => { if (run.some((n) => n.nodeType === 1 || (n.textContent ?? "").trim())) out += para(run, p); run = []; };
@@ -329,7 +355,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       if (n.nodeType === 3) { run.push(n); return; }
       if (n.nodeType !== 1) return;
       const el = n as HTMLElement, tag = el.tagName.toLowerCase();
-      const special = el.classList.contains("pgbrk") || el.classList.contains("colbrk") || el.classList.contains("smartart") || el.classList.contains("textbox") || el.classList.contains("toc");
+      const special = el.classList.contains("pgbrk") || el.classList.contains("colbrk") || el.classList.contains("smartart") || el.classList.contains("textbox") || el.classList.contains("aw-shape") || el.classList.contains("toc");
       if (!isBlock(tag) && !special) { run.push(n); return; }
       flush();
       out += block(el, p);
@@ -342,11 +368,8 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     if (cl.contains("pgbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`; }
     if (cl.contains("colbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="column"/></w:r></w:p>`; }
     if (cl.contains("smartart")) { const x = hooks.smartArt?.(el, pkg); if (x) { stats.smartart++; const wr = el.getAttribute("data-wrap"); return `<w:p>${pXml({ rpr: {}, jc: wr === "center" ? "center" : wr === "right" ? "right" : undefined })}${x}</w:p>`; } stats.unsupported++; return ""; }
-    if (cl.contains("textbox")) { // limitation: exported as a bordered paragraph block, not as wps text box
-      stats.unsupported++;
-      const p = pFromEl(el, parent); p.box = cssColor(el.style?.borderColor) ?? "000000"; p.shd = cssColor(el.style?.backgroundColor) ?? undefined;
-      return blocks(el, p);
-    }
+    if (cl.contains("aw-shape")) { stats.paragraphs++; const wr = readShape(el).wrap; return wr === "inline" ? `<w:p>${shapeRun(el)}</w:p>` : `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${shapeRun(el)}</w:p>`; }
+    if (cl.contains("textbox")) { stats.paragraphs++; return `<w:p>${legacyTextbox(el)}</w:p>`; }
     if (tag === "hr") { stats.paragraphs++; return `<w:p>${pXml({ rpr: {}, bottom: "808080" })}</w:p>`; }
     if (tag === "table") return table(el, parent);
     if (tag === "ul" || tag === "ol") return list(el, parent, null);
@@ -460,7 +483,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   if (o.header?.trim()) mkHF("header", o.header);
   if (o.footer?.trim()) mkHF("footer", o.footer);
   const sect = `<w:sectPr>${hf}<w:pgSz w:w="${land ? ph : pw}" w:h="${land ? pw : ph}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${o.margins.top}" w:right="${o.margins.right}" w:bottom="${o.margins.bottom}" w:left="${o.margins.left}" w:header="708" w:footer="708" w:gutter="0"/><w:cols w:space="708"/></w:sectPr>`;
-  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}"><w:body>${body}${sect}</w:body></w:document>`;
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:m="${NS_M}"><w:body>${body}${sect}</w:body></w:document>`;
 
   const rid = (type: string, target: string) => pkg.addRel(type, target);
   rid("styles", "styles.xml"); rid("numbering", "numbering.xml"); rid("settings", "settings.xml");

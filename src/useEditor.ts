@@ -134,7 +134,7 @@ export function useEditor(toast: (m: string) => void) {
    * Typing is grouped by pauses (400 ms); every other command is flushed + recorded immediately. */
   interface Snap { html: string; sel: { s: number[]; so: number; e: number[]; eo: number } | null }
   const H = useRef({ stack: [] as Snap[], idx: -1, timer: 0 as number, size: 0, batch: 0 });
-  const norm = (html: string) => html.replace(/ class="([^"]*)"/g, (_m, c: string) => { const t = c.split(/\s+/).filter((x) => x && x !== "sel" && x !== "is-sel"); return t.length ? ` class="${t.join(" ")}"` : ""; });
+  const norm = (html: string) => html.replace(/ class="([^"]*)"/g, (_m, c: string) => { const t = c.split(/\s+/).filter((x) => x && x !== "sel" && x !== "is-sel" && x !== "ed"); return t.length ? ` class="${t.join(" ")}"` : ""; });
   const pathOf = (n: Node | null): number[] | null => {
     const root = ref.current; const p: number[] = [];
     while (n && n !== root) { const par: ParentNode | null = n.parentNode; if (!par) return null; p.unshift(Array.prototype.indexOf.call(par.childNodes, n)); n = par as Node; }
@@ -201,7 +201,7 @@ export function useEditor(toast: (m: string) => void) {
     const t = text.trim();
     const words = t ? t.split(/\s+/).length : 0;
     setStats({ words, chars: text.replace(/\n/g, "").length, charsNoSpace: text.replace(/\s/g, "").length, paras: root.querySelectorAll("p,h1,h2,h3,h4,h5,h6,li").length || 1 });
-    setEmpty(!t && !root.querySelector("img,table,iframe,.pgbrk,.textbox"));
+    setEmpty(!t && !root.querySelector("img,table,iframe,.pgbrk,.textbox,.aw-shape,.aw-math"));
   }, []);
 
   const refresh = useCallback(() => {
@@ -746,7 +746,7 @@ export function useEditor(toast: (m: string) => void) {
     refresh();
     record(); // the loaded document is the base state of the history
   };
-  const getHTML = () => ref.current?.innerHTML ?? "";
+  const getHTML = () => (ref.current?.innerHTML ?? "").replace(/class="([^"]*aw-shape[^"]*)"/g, (_m, c: string) => `class="${c.split(/\s+/).filter((x) => x !== "sel" && x !== "ed").join(" ")}"`);
   const getText = () => ref.current?.innerText ?? "";
 
   return {

@@ -1,0 +1,58 @@
+/* Round-trip test: shapes (wps), groups (wpg), text box, 3D, equations (OMML) → DOCX → read back. Run: npx tsx scripts/shapes-docx-test.ts */
+import { JSDOM } from "jsdom";
+import JSZip from "jszip";
+const dom = new JSDOM("<!doctype html><body></body>", { pretendToBeVisual: true });
+const g = globalThis as any;
+for (const k of ["window", "document", "DOMParser", "XMLSerializer", "HTMLElement", "Node", "Element"]) g[k] = (dom.window as any)[k];
+const { writeDocxNative } = await import("../src/docxWrite");
+const { readDocxNative } = await import("../src/docxRead");
+const { createShape, groupShapes, writeShape } = await import("../src/shapes/model");
+const { eqSpan } = await import("../src/math/equation");
+let fail = 0; const ok = (c: boolean, m: string) => { if (!c) { fail++; console.log("FAIL", m); } else console.log("ok  ", m); };
+
+const root = document.createElement("div"); document.body.appendChild(root);
+root.innerHTML = "<p>Первый абзац с формулой: </p><p>Второй</p>";
+root.firstElementChild!.insertAdjacentHTML("beforeend", eqSpan("\\frac{a+b}{2} \\le \\sqrt{ab}", "latex"));
+root.firstElementChild!.insertAdjacentHTML("beforeend", eqSpan("∑_(i=1)^n i", "linear", false));
+const star = createShape(root, { prst: "star5", x: 100, y: 50, w: 120, h: 110, fill: "#ff0000", rot: 30, text: "Звезда" });
+const rect = createShape(root, { prst: "roundRect", x: 260, y: 60, w: 150, h: 90, fill: "#00aa00", wrap: "behind" });
+const cube = createShape(root, { prst: "cube", x: 40, y: 300, w: 140, h: 120, fill: "#3366cc", d3: { rx: 25, ry: -30, rz: 0, depth: 40, bevel: 4, mat: "plastic", light: "balanced", persp: 30 } } as any);
+const arrow = createShape(root, { prst: "straightConnector1", x: 200, y: 300, w: 160, h: 40, line: "#000000", lw: 3 });
+const tb = createShape(root, { prst: "rect", x: 20, y: 500, w: 220, h: 60, fill: "none", line: "#000000", tx: true, text: "Текстовое поле" });
+root.append(star, rect, cube, arrow, tb);
+const behind = createShape(root, { prst: "ellipse", x: 300, y: 200, w: 80, h: 80, wrap: "behind" }); root.append(behind);
+const grp = groupShapes(root, [star, rect])!; ok(!!grp, "group created");
+const o = { orientation: "portrait" as const, margins: { top: 1134, right: 1134, bottom: 1134, left: 1134 } };
+const { data, stats } = await writeDocxNative(root, o);
+ok(stats.shapes === 5, `shapes counted: ${stats.shapes}`);
+ok(stats.equations === 2, `equations counted: ${stats.equations}`);
+const zip = await JSZip.loadAsync(data);
+const xml = await zip.file("word/document.xml")!.async("string");
+const parse = new DOMParser().parseFromString(xml, "application/xml");
+ok(!parse.querySelector("parsererror"), "document.xml is well-formed");
+ok(/<wps:wsp>/.test(xml) && /<wpg:wgp>/.test(xml), "wps:wsp and wpg:wgp present (real DrawingML, not pictures)");
+ok(/prst="star5"/.test(xml) && /prst="cube"/.test(xml) && /prst="straightConnector1"/.test(xml), "preset geometries preserved");
+ok(/<a:scene3d>/.test(xml) && /<a:sp3d extrusionH="508000" prstMaterial="plastic">/.test(xml), "3D: scene3d + sp3d (extrusion 40pt, plastic)");
+ok(/<wp:anchor [^>]*behindDoc="1"/.test(xml) || /behindDoc="1"/.test(xml), "behind-text anchor (behindDoc=1)");
+ok(/txBox="1"/.test(xml) && /<wps:txbx><w:txbxContent>/.test(xml), "text box = wps txBox with txbxContent");
+ok(/<m:f>/.test(xml) && /<m:nary>/.test(xml) && /<m:oMath>/.test(xml), "OMML structure (m:f, m:nary)");
+ok(!/<w:altChunk/.test(xml), "no altChunk");
+ok(!/<img/.test(xml), "no picture fallbacks");
+// read back
+const back = await readDocxNative(data);
+const h = new DOMParser().parseFromString("<body>" + back.html + "</body>", "text/html").body;
+const shapes = Array.from(h.querySelectorAll<HTMLElement>(".aw-shape"));
+ok(shapes.length >= 5, `shapes re-imported: ${shapes.length}`);
+ok(back.stats.shapes >= 3 && back.stats.equations === 2, `reader stats ${JSON.stringify(back.stats)}`);
+ok(h.querySelectorAll(".aw-math").length === 2, "equations re-imported as structured aw-math");
+ok(!!h.querySelector(".aw-group"), "group re-imported");
+const c3 = shapes.find((e) => e.dataset.prst === "cube"); ok(!!c3 && !!c3.dataset.d3 && c3.dataset.d3.split(",")[3] === "40", "3D depth preserved: " + c3?.dataset.d3);
+const stRe = shapes.find((e) => e.dataset.prst === "star5"); ok(!!stRe && stRe.dataset.rot === "30" && stRe.dataset.fill === "#ff0000", "rotation + fill preserved");
+const tbRe = shapes.find((e) => e.dataset.tx === "1"); ok(!!tbRe && /Текстовое поле/.test(tbRe.textContent ?? ""), "text box text preserved");
+// second generation is stable
+root.innerHTML = back.html;
+const again = await writeDocxNative(root, o);
+const xml2 = await (await JSZip.loadAsync(again.data)).file("word/document.xml")!.async("string");
+ok((xml2.match(/<wps:wsp>/g) || []).length === (xml.match(/<wps:wsp>/g) || []).length, "re-export keeps the number of shapes");
+ok((xml2.match(/<m:oMath>/g) || []).length === 2, "re-export keeps equations");
+console.log(fail ? `${fail} FAILED` : "ALL PASSED"); process.exit(fail ? 1 : 0);

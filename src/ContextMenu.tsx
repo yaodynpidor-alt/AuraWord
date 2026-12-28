@@ -1,3 +1,4 @@
+import { topShape, readShape } from "./shapes/model";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { FONTS, SIZES, STYLES } from "./useEditor";
@@ -525,6 +526,26 @@ export function buildMenu(c: AppCtx, t: HTMLElement): MenuEntry[] | null {
   const hf = t.closest(".hf-edit,.hf");
   if (hf) return [...clip(c), sep, { label: "Редактировать колонтитул", icon: "pencil", onClick: () => (hf.closest(".hf-edit") as HTMLElement | null)?.focus() }, { label: "Вставить номер страницы", icon: "pageNum", onClick: () => c.ed.insertHTML('<span data-field="page">1</span>') }, { label: "Удалить верхний колонтитул", icon: "trash", onClick: () => c.setHF({ header: "" }) }, { label: "Удалить нижний колонтитул", icon: "trash", onClick: () => c.setHF({ footer: "" }) }];
   if (!root.contains(t)) return null;
+  const eq = t.closest<HTMLElement>(".aw-math");
+  if (eq) return [{ label: "Изменить уравнение…", icon: "equation", hint: "Двойной щелчок", onClick: () => c.openEquation(eq) }, sep, ...clip(c), sep, { label: "Удалить уравнение", icon: "trash", onClick: () => { eq.remove(); bump(c); } }];
+  const aws = topShape(t, root);
+  if (aws) {
+    if (!c.sh.sel.includes(aws)) c.sh.select([aws]);
+    const grp = aws.classList.contains("aw-group");
+    return [
+      { label: "Формат фигуры", icon: "shapes", onClick: () => c.setTab("Формат фигуры") },
+      { label: "Добавить текст", icon: "textbox", disabled: grp, onClick: () => { const st = aws.querySelector<HTMLElement>(":scope > .aw-st"); if (st) { aws.classList.add("ed"); st.focus(); } } },
+      sep,
+      { label: "Порядок", icon: "bringFront", sub: [{ label: "На передний план", onClick: () => c.sh.order("front") }, { label: "Переместить вперёд", onClick: () => c.sh.order("forward") }, { label: "На задний план", onClick: () => c.sh.order("back") }, { label: "Переместить назад", onClick: () => c.sh.order("backward") }] },
+      { label: "Обтекание текстом", icon: "wrap", sub: [["inline", "В тексте"], ["left", "Квадрат, слева"], ["right", "Квадрат, справа"], ["front", "Перед текстом"], ["behind", "За текстом"]].map(([w, l]) => ({ label: l, checked: readShape(aws).wrap === w, onClick: () => c.sh.setWrap(w as never) })) },
+      { label: "Группировать", icon: "group", disabled: c.sh.sel.length < 2, onClick: () => c.sh.group() },
+      { label: "Разгруппировать", icon: "ungroup", disabled: !grp, onClick: () => c.sh.ungroup() },
+      { label: "Повернуть / отразить", icon: "rotate90", sub: [{ label: "Повернуть вправо на 90°", onClick: () => c.sh.rotate(90) }, { label: "Повернуть влево на 90°", onClick: () => c.sh.rotate(-90) }, { label: "Отразить слева направо", onClick: () => c.sh.flip("h") }, { label: "Отразить сверху вниз", onClick: () => c.sh.flip("v") }] },
+      sep,
+      { label: "Дублировать", icon: "copyDoc", hint: "Ctrl+D", onClick: () => c.sh.duplicate() },
+      { label: "Удалить", icon: "trash", hint: "Del", danger: true, onClick: () => c.sh.remove() },
+    ];
+  }
   const sa = t.closest<HTMLElement>(".smartart");
   if (sa) return smartartMenu(c, sa, (t.closest("[data-nid]") as HTMLElement | null)?.getAttribute("data-nid") ?? null);
   if (t.tagName === "IMG") return pictureMenu(c, t as HTMLImageElement);

@@ -298,7 +298,7 @@ input, select, textarea { font: inherit; }
 
 /* ---------- ruler ---------- */
 .ruler-wrap { flex: none; margin-bottom: 4px; }
-.ruler { position: relative; height: 18px; background: #fff; border: 1px solid #d1d1d1; border-radius: 2px; overflow: hidden; }
+.ruler { position: relative; height: 26px; background: #fff; border: 1px solid #d1d1d1; border-radius: 2px; overflow: hidden; }
 .ruler-margin { position: absolute; top: 0; bottom: 0; background: #e3e3e3; }
 .ruler-tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid #9a9a9a; font-size: 9px; padding-left: 3px; color: #555; line-height: 18px; }
 
@@ -600,3 +600,57 @@ kbd { background: #f3f3f3; border: 1px solid #ccc; border-radius: 3px; padding: 
 .inp-plain { display: block; }
 .field .inp-unit, .field .inp-plain { margin-bottom: 0; font-size: 13px; color: var(--ink); }
 .modal-f .btn { min-width: 84px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* ===================== floating objects (shapes / text boxes / groups) ===================== */
+.editor { position: relative; }
+.editor .aw-shape { position: absolute; box-sizing: border-box; user-select: none; -webkit-user-select: none; cursor: move; margin: 0; }
+.editor .aw-shape.w-inline { position: relative; display: inline-block; vertical-align: bottom; left: auto; top: auto; }
+.editor .aw-shape.w-left { position: relative; float: left; margin: 0 12px 6px 0; left: auto; top: auto; }
+.editor .aw-shape.w-right { position: relative; float: right; margin: 0 0 6px 12px; left: auto; top: auto; }
+.editor .aw-shape.aw-group > .aw-shape { position: absolute; }
+.editor .aw-shape.ln { padding: 6px; margin: -6px; box-sizing: content-box; }
+.editor .aw-shape.ln > .aw-sv { inset: 6px; }
+.editor .aw-shape > .aw-sv { position: absolute; inset: 0; pointer-events: none; }
+.editor .aw-shape > .aw-sv .aw-ex { position: absolute; inset: 0; pointer-events: none; }
+.editor .aw-shape > .aw-st { position: absolute; inset: 0; padding: 4px 7px; overflow: hidden; display: flex; flex-direction: column; justify-content: center; text-align: center; pointer-events: none; cursor: move; font-size: 12pt; line-height: 1.1; outline: 0; }
+.editor .aw-shape > .aw-st.tx { justify-content: flex-start; text-align: left; }
+.editor .aw-shape > .aw-st p, .editor .aw-shape > .aw-st div { margin: 0; }
+.editor .aw-shape.ed > .aw-st { pointer-events: auto; cursor: text; user-select: text; -webkit-user-select: text; overflow: visible; }
+.editor .aw-shape.ed { outline: 1px dashed #0f6cbd; }
+.editor .aw-shape.sel:not(.ed) { cursor: move; }
+body.aw-drawing .canvas, body.aw-drawing .canvas * { cursor: crosshair !important; }
+.sh-layer { position: fixed; inset: 0; pointer-events: none; z-index: 1500; }
+.sh-box { position: fixed; outline: 1px solid #0f6cbd; box-sizing: border-box; }
+.sh-h { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; border: 1px solid #0f6cbd; pointer-events: auto; box-sizing: border-box; }
+.sh-rot { position: absolute; left: 50%; top: -26px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%; background: #fff; border: 1px solid #0f6cbd; pointer-events: auto; cursor: grab; box-sizing: border-box; }
+.sh-rot-line { position: absolute; left: 50%; top: -16px; height: 16px; border-left: 1px solid #0f6cbd; }
+.sh-draft-box { position: fixed; border: 1px dashed #0f6cbd; background: rgba(15,108,189,.08); }
+.sh-draft { position: fixed; pointer-events: none; }
+.shape-cat { font-size: 12px; font-weight: 600; color: #424242; padding: 6px 8px 2px; }
+.shape-grid { display: grid; grid-template-columns: repeat(11, 30px); gap: 1px; padding: 2px 6px; }
+.shape-cell { width: 30px; height: 26px; display: grid; place-items: center; border: 1px solid transparent; border-radius: 3px; background: transparent; }
+.shape-cell:hover { background: #e8f1fb; border-color: #8fc0ee; }
+.shape-cell.wide { grid-column: span 11; width: auto; font-size: 12px; padding: 0 8px; justify-content: start; }
+.shape-cell svg { width: 22px; height: 18px; }
+/* equations */
+.editor .aw-math { display: inline-block; padding: 0 2px; border-radius: 3px; cursor: default; font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", serif; font-size: 1.05em; vertical-align: middle; }
+.editor .aw-math:hover { background: #eef4fb; }
+.editor .aw-math[data-display="1"] { display: block; text-align: center; margin: 6px 0; }
+.editor .aw-math math { font-size: inherit; }
+.modal.eq-dlg { width: 640px; max-width: calc(100vw - 32px); }
+.eq-tpl { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; margin-bottom: 8px; }
+.eq-btn { height: 30px; border: 1px solid #d1d1d1; border-radius: 4px; background: #fafafa; font-family: "Cambria Math", serif; font-size: 15px; }
+.eq-btn:hover { background: #e8f1fb; border-color: #8fc0ee; }
+.eq-row { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.eq-row select { height: 26px; border: 1px solid #c8c8c8; border-radius: 4px; padding: 0 4px; }
+.eq-src { width: 100%; border: 1px solid #c8c8c8; border-radius: 4px; padding: 6px 8px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; resize: vertical; }
+.eq-prev { margin-top: 8px; min-height: 64px; border: 1px solid #e1e1e1; border-radius: 4px; background: #fbfbfb; display: grid; place-items: center; font-size: 22px; padding: 6px; font-family: "Cambria Math", "STIX Two Math", serif; }
+/* interactive ruler */
+.ru-edge { position: absolute; top: 0; bottom: 0; width: 5px; cursor: ew-resize; z-index: 2; }
+.ru-edge:hover { background: rgba(15,108,189,.25); }
+.ru-m { position: absolute; width: 10px; height: 9px; z-index: 3; cursor: ew-resize; background: #fff; border: 1px solid #555; box-sizing: border-box; }
+.ru-first { top: 0; height: 10px; clip-path: polygon(0 0,100% 0,50% 100%); background: #444; border: 0; }
+.ru-hang { top: 10px; clip-path: polygon(50% 0,100% 100%,0 100%); background: #444; border: 0; }
+.ru-left { top: 19px; height: 5px; background: #444; border: 0; }
+.ru-right { top: 10px; clip-path: polygon(50% 0,100% 100%,0 100%); background: #444; border: 0; }
+.ruler-tick.half { bottom: auto; height: 5px; }

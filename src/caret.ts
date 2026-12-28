@@ -11,7 +11,7 @@
  */
 
 const TEXT_BLOCK = /^(P|H[1-6]|LI|BLOCKQUOTE|PRE|DIV)$/;
-const OPAQUE = ".smartart,.textbox,table,img,hr,.pgbrk,.colbrk,figure";
+const OPAQUE = ".smartart,.textbox,.aw-shape,.aw-math,table,img,hr,.pgbrk,.colbrk,figure";
 
 const isOpaque = (el: Element) => el.matches(OPAQUE) || el.getAttribute("contenteditable") === "false" || !!el.querySelector(":scope > .smartart,:scope > table");
 const isEmptyP = (el: Element) => el.tagName === "P" && !(el.textContent ?? "").replace(/\u200b/g, "").length && !el.querySelector("img,table,.smartart,hr");

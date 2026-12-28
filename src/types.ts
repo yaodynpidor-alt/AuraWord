@@ -1,5 +1,6 @@
 import type { Ed } from "./useEditor";
 import type { SA } from "./smartart/useSmartArt";
+import type { ShapesApi } from "./shapes/useShapes";
 import type { ReactNode } from "react";
 
 export type MenuEntry =
@@ -101,4 +102,7 @@ export interface AppCtx {
   sa: SA;
   commentAct: (id: string, act: "delete" | "resolve" | "reply" | "goto") => void;
   openMenu: (x: number, y: number, items: MenuEntry[], mini?: boolean) => void;
+  sh: ShapesApi;
+  /** open the equation editor (new equation at the caret, or edit an existing .aw-math element) */
+  openEquation: (el?: HTMLElement | null) => void;
 }

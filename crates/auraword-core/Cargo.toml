@@ -1,0 +1,9 @@
+[package]
+name = "auraword-core"
+version = "0.2.0"
+edition = "2021"
+description = "AuraWord core: safe OPC/DOCX package inspection, import/export report"
+
+[dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+serde = { version = "1", features = ["derive"] }

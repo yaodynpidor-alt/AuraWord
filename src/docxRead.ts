@@ -3,13 +3,16 @@
  * hyperlinks, tracked changes, page setup, header/footer text). Features that are not mapped are counted in `stats.unsupported`. */
 import JSZip from "jszip";
 import { NSW } from "./docxWrite";
+import { shapeFromDrawing } from "./shapes/ooxml";
+import { fromOMML, toLatex, ommlLossless } from "./math/math";
+import { eqSpanFromAst } from "./math/equation";
 
 export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>) => Promise<string | null> }
 export interface ReadResult {
   html: string;
   page?: { landscape: boolean; margins?: { t: number; r: number; b: number; l: number }; w?: number; h?: number };
   header?: string; footer?: string;
-  stats: { paragraphs: number; tables: number; images: number; lists: number; unsupported: number; smartart: number };
+  stats: { paragraphs: number; tables: number; images: number; lists: number; unsupported: number; smartart: number; shapes: number; equations: number };
 }
 const W = NSW.w;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -137,7 +140,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   if (relsF) Array.from(parse(await relsF.async("string")).getElementsByTagName("Relationship")).forEach((r) => { rels[r.getAttribute("Id")!] = { target: r.getAttribute("Target")!, ext: r.getAttribute("TargetMode") === "External" }; });
   const partPath = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
   const readRel = async (id: string) => { const r = rels[id]; const f = r && !r.ext ? zip.file(partPath(r.target)) : null; return f ? await f.async("string") : undefined; };
-  const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0 };
+  const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0, shapes: 0, equations: 0 };
 
   /* styles */
   type St = { name: string; basedOn?: string; ppr?: Element; rpr?: Element; type: string };
@@ -177,6 +180,31 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     }
   }
 
+  /* page geometry for anchored shapes (margin/page relative offsets → editor coordinates) */
+  const bodyEl0 = doc.getElementsByTagNameNS(W, "body")[0];
+  const sect0 = Array.from(bodyEl0.children).filter((e) => e.localName === "sectPr").pop();
+  const pgSz0 = kid(sect0, "pgSz"), pgMar0 = kid(sect0, "pgMar");
+  const tpx = (v: string | null, d: number) => (+(v ?? d) || d) / 15;
+  const pageW = tpx(wa(pgSz0, "w"), 11906), pageH = tpx(wa(pgSz0, "h"), 16838), mL = tpx(wa(pgMar0, "left"), 1134), mR = tpx(wa(pgMar0, "right"), 1134), mT = tpx(wa(pgMar0, "top"), 1134), mB = tpx(wa(pgMar0, "bottom"), 1134);
+  const place = { margins: { l: mL, t: mT }, contentW: pageW - mL - mR, contentH: pageH - mT - mB };
+  let zc = 0;
+  const mathSpan = (om: Element, display: boolean) => {
+    stats.equations++;
+    const ast = fromOMML(om);
+    return eqSpanFromAst(ast, { fmt: "latex", src: toLatex(ast), display, omml: ommlLossless(om) ? undefined : new XMLSerializer().serializeToString(om) });
+  };
+  const drawingsOf = (r: Element): Element[] => Array.from(r.children).flatMap((x) => (x.localName === "drawing" ? [x] : x.localName === "AlternateContent" ? Array.from(kid(x, "Choice")?.children ?? []).filter((d) => d.localName === "drawing") : []));
+  const isShapeDrawing = (d: Element) => Array.from(d.getElementsByTagName("*")).some((e) => e.localName === "wsp" || e.localName === "wgp");
+  const shapeOnly = (p: Element) => {
+    let has = false;
+    for (const k of Array.from(p.children)) {
+      if (k.localName === "pPr") continue;
+      if (k.localName !== "r") return false;
+      for (const x of Array.from(k.children)) { if (x.localName === "rPr") continue; const ds = drawingsOf(k); if ((x.localName === "drawing" || x.localName === "AlternateContent") && ds.length && ds.every(isShapeDrawing)) has = true; else return false; }
+    }
+    return has;
+  };
+
   /* ---- conversion ---- */
   const counters = new Map<string, number>();
   let olStack: { numId: string; lvl: number; tag: string }[] = [];
@@ -203,6 +231,8 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           flush();
           const sa = saHtml.get(c);
           if (sa) { parts.push({ html: "", blocks: [sa] }); stats.smartart++; break; }
+          const shp = shapeFromDrawing(c, txbxHtml, place, ++zc);
+          if (shp) { parts.push({ html: "", blocks: [shp] }); stats.shapes++; break; }
           const blip = c.getElementsByTagNameNS(NSW.a, "blip")[0];
           const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
           const src = id ? imgData.get(id) : undefined;
@@ -213,6 +243,12 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           stats.images++;
           parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${wpx ? ` style="width:${wpx}px;height:${hpx}px"` : ""}>`, blocks: [] });
           break;
+        }
+        case "AlternateContent": {
+          flush();
+          const dr = Array.from(kid(c, "Choice")?.children ?? []).filter((d) => d.localName === "drawing").map((d) => shapeFromDrawing(d, txbxHtml, place, ++zc)).filter((x): x is string => !!x);
+          if (dr.length) { dr.forEach((x) => { parts.push({ html: "", blocks: [x] }); stats.shapes++; }); break; }
+          stats.unsupported++; break;
         }
         case "pict": case "object": case "footnoteReference": case "endnoteReference": case "commentReference": stats.unsupported++; break;
         default: break;
@@ -255,7 +291,8 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           }
           case "sdt": { const sc = kid(c, "sdtContent"); if (sc) walk(sc, ctx); break; }
           case "smartTag": case "fldSimple": case "customXml": walk(c, ctx); break;
-          case "oMath": case "oMathPara": seg[seg.length - 1] += `<span class="eq">${esc(c.textContent ?? "")}</span>`; stats.unsupported++; break;
+          case "oMath": seg[seg.length - 1] += mathSpan(c, false); break;
+          case "oMathPara": for (const om of kids(c, "oMath")) seg[seg.length - 1] += mathSpan(om, true); break;
           default: break;
         }
       }
@@ -365,10 +402,17 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     out.push(h.replace("<thead><tr", "<thead><tr"));
     out.push("<p><br></p>");
   }
+  function txbxHtml(tb: Element): string {
+    const saved = olStack; olStack = [];
+    const mark = out.length; body(tb, true);
+    const html = out.splice(mark).join("");
+    olStack = saved; return html;
+  }
   function body(parent: Element, inCell = false) {
     for (const c of Array.from(parent.children)) {
       switch (c.localName) {
         case "p": {
+          if (shapeOnly(c)) { closeAll(); for (const r of Array.from(c.children).filter((k) => k.localName === "r")) for (const d of drawingsOf(r)) { const shp = shapeFromDrawing(d, txbxHtml, place, ++zc); if (shp) { stats.shapes++; out.push(shp); } } break; }
           const r = paragraph(c, inCell);
           if ("raw" in r) { closeAll(); out.push(r.raw); break; }
           if (r.list) { const li = r.css; emitListItem(r.list.numId, r.list.lvl, r.inner, li); }
