@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sanitizeExternal, sanitizeInternal } from "./sanitize";
+import { embedExternalImages } from "./images";
 
 export interface Fmt {
   bold: boolean;
@@ -105,6 +107,8 @@ export const stylePreview = (s: StyleDef, maxPx = 20): Record<string, string | n
   return o;
 };
 
+/** what AuraWord itself last copied (plain-text twin + internal HTML) */
+let internalClip: { text: string; html: string } | null = null;
 const BLOCK_SEL = "p,h1,h2,h3,h4,h5,h6,li,blockquote,td,th";
 const PX_CM = 37.7953;
 
@@ -483,12 +487,37 @@ export function useEditor(toast: (m: string) => void) {
     exec("copy");
     toast("Скопировано");
   };
-  const paste = async (plain = false) => {
+  /** One paste pipeline for Ctrl+V, the ribbon and the context menu.
+   *  keep  = keep source formatting   merge = keep structure, drop colours/fonts/sizes   text = plain text only
+   *  HTML that was copied inside AuraWord (SmartArt, shapes, equations …) is recognised by its plain-text twin and re-inserted with the internal allowlist;
+   *  everything else is sanitized with the strict external allowlist BEFORE it reaches the DOM. */
+  const pasteData = (d: { html?: string; text?: string; image?: string }, mode: "keep" | "merge" | "text") => {
+    if (d.image && !d.html && !(d.text ?? "").trim()) { exec("insertHTML", `<img src="${d.image}" alt="">`); return; }
+    const text = d.text ?? "";
+    if (mode === "text" || !d.html) { if (text) exec("insertText", text); return; }
+    const internal = internalClip && internalClip.text === text;
+    let html = internal ? sanitizeInternal(internalClip!.html) : sanitizeExternal(d.html);
+    if (mode === "merge" && !internal) html = html.replace(/\sstyle="[^"]*"/g, "");
+    if (!html.replace(/<[^>]*>|\s|&nbsp;/g, "") && !/<img|<table|<hr/.test(html)) { if (text) exec("insertText", text); return; }
+    exec("insertHTML", html);
+    if (/<img[^>]+src="(https?:|blob:)/i.test(html) && ref.current) void embedExternalImages(ref.current).then((r) => { if (r.embedded) touch(); if (r.failed.length) toast(`Не удалось загрузить изображений: ${r.failed.length}`); });
+  };
+  const paste = async (m: boolean | "keep" | "merge" | "text" = "keep") => {
+    const mode = m === true ? "text" : m === false ? "keep" : m;
     try {
-      const t = await navigator.clipboard.readText();
-      if (plain || !t.includes("<")) exec("insertText", t);
-      else exec("insertText", t);
+      let html = "", text = "", image = "";
+      if (navigator.clipboard.read) {
+        for (const it of await navigator.clipboard.read()) {
+          if (it.types.includes("text/html")) html = await (await it.getType("text/html")).text();
+          if (it.types.includes("text/plain")) text = await (await it.getType("text/plain")).text();
+          const im = it.types.find((t) => /^image\/(png|jpeg|gif|webp|bmp)$/.test(t));
+          if (im) image = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); (async () => fr.readAsDataURL(await it.getType(im)))(); });
+        }
+      } else text = await navigator.clipboard.readText();
+      if (!html && !text && !image) { toast("Буфер обмена пуст"); return; }
+      pasteData({ html, text, image }, mode);
     } catch {
+      try { const t = await navigator.clipboard.readText(); if (t) { pasteData({ text: t }, "text"); return; } } catch { /* fall through */ }
       toast("Нет доступа к буферу обмена. Используйте Ctrl+V");
     }
   };
@@ -721,6 +750,28 @@ export function useEditor(toast: (m: string) => void) {
       else if (code === "KeyY" || k === "y" || k === "н") { e.preventDefault(); e.stopPropagation(); redo(); }
     };
     root.addEventListener("keydown", onKey);
+    const onCopy = () => {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || sel.isCollapsed) return;
+      const d = document.createElement("div");
+      d.appendChild(sel.getRangeAt(0).cloneContents());
+      internalClip = { text: sel.toString(), html: d.innerHTML };
+    };
+    let plainNext = false; // Ctrl+Shift+V = paste as plain text
+    const onKeyV = (e: KeyboardEvent) => { plainNext = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyV"; };
+    root.addEventListener("keydown", onKeyV, true);
+    const onPasteEv = (e: ClipboardEvent) => {
+      if (root.getAttribute("contenteditable") === "false") return;
+      e.preventDefault();
+      const dt = e.clipboardData;
+      if (!dt) return;
+      const img = Array.from(dt.files).find((f) => /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type));
+      const go = (image = "") => pasteData({ html: dt.getData("text/html"), text: dt.getData("text/plain"), image }, plainNext ? "text" : "keep");
+      if (img && !dt.getData("text/html")) { const fr = new FileReader(); fr.onload = () => go(String(fr.result)); fr.readAsDataURL(img); } else go();
+    };
+    root.addEventListener("copy", onCopy);
+    root.addEventListener("cut", onCopy);
+    root.addEventListener("paste", onPasteEv);
     const onUp = () => {
       if (painter.current) applyPainter();
     };
@@ -731,6 +782,10 @@ export function useEditor(toast: (m: string) => void) {
       root.removeEventListener("beforeinput", onBefore);
       root.removeEventListener("input", onInput);
       root.removeEventListener("mouseup", onUp);
+      root.removeEventListener("keydown", onKeyV, true);
+      root.removeEventListener("copy", onCopy);
+      root.removeEventListener("cut", onCopy);
+      root.removeEventListener("paste", onPasteEv);
       root.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", flush, true);
       document.removeEventListener("keydown", flush, true);
@@ -738,10 +793,13 @@ export function useEditor(toast: (m: string) => void) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const setHTML = (html: string) => {
+  /** replace the whole document. HTML is sanitized (internal allowlist) first; `fresh` starts a new Undo history (open / new document: no state leaks between documents) */
+  const setHTML = (html: string, fresh = false) => {
     const root = ref.current;
     if (!root) return;
-    root.innerHTML = html && html.trim() ? html : "<p><br></p>";
+    const clean = html && html.trim() ? sanitizeInternal(html) : "";
+    root.innerHTML = clean.trim() ? clean : "<p><br></p>";
+    if (fresh) { const h = H.current; if (h.timer) window.clearTimeout(h.timer); h.timer = 0; h.stack = []; h.idx = -1; h.size = 0; saved.current = null; }
     computeStats();
     refresh();
     record(); // the loaded document is the base state of the history

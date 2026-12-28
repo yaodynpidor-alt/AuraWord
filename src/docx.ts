@@ -8,7 +8,7 @@ import { readDocxNative } from "./docxRead";
 import { readSA, saHTML } from "./smartart/dom";
 import { sigOf, type SAModel } from "./smartart/model";
 
-export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; title?: string }
+export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues }
 const toBuf = async (b: unknown): Promise<ArrayBuffer | Uint8Array> => (b instanceof Blob ? b.arrayBuffer() : (b as Uint8Array));
 
 /** SmartArt as real DrawingML diagram parts (data / layout / quickStyle / colors / drawing) inside the native package */
@@ -40,19 +40,20 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
   return inlineDrawingRun(m, ids, pkg.nextDocPrId());
 }
 
-/** Native WordprocessingML export (no altChunk). Falls back to the legacy HTML-chunk export only if the native writer throws. */
+/** Native WordprocessingML export (no altChunk). Throws (never degrades silently) if the native writer fails. */
 export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number; native: boolean; stats?: Record<string, number> }> {
   try {
     let n = 0;
-    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, title: o.title }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n) });
+    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n) });
     const blob = new Blob([r.data as BlobPart], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats };
   } catch (e) {
-    console.warn("native DOCX export failed, using legacy HTML export", e);
-    return { ...(await buildDocxLegacy(root, o)), native: false };
+    // No silent degradation: the lossy HTML-chunk package is NOT produced any more. The caller shows the error and offers a different format.
+    throw new Error("Не удалось сформировать DOCX: " + (e instanceof Error ? e.message : String(e)));
   }
 }
 
+/** @deprecated lossy altChunk export, kept only for the legacy regression tests — never used by the application */
 export async function buildDocxLegacy(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number }> {
   const sas: SAModel[] = [];
   root.querySelectorAll<HTMLElement>(".smartart").forEach((el) => {
@@ -150,13 +151,13 @@ export async function loadSAFrag(frag: string, read: (id: string) => Promise<str
 }
 const norm = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
 
-export async function readDocx(buf: ArrayBuffer): Promise<{ html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; native?: boolean; unsupported?: number }> {
+export async function readDocx(buf: ArrayBuffer): Promise<{ html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; props?: import("./docProps").DocProps | Partial<import("./docProps").DocProps>; native?: boolean; unsupported?: number }> {
   const head = await JSZip.loadAsync(buf.slice(0));
   const dx = await head.file("word/document.xml")?.async("string");
   if (dx && !/<w:altChunk\b/.test(dx)) {
     try {
       const r = await readDocxNative(buf, { smartArt: async (frag, read) => { const m = await loadSAFrag(frag, read); return m ? saHTML(m) : null; } });
-      return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, native: true, unsupported: r.stats.unsupported };
+      return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, props: r.props, native: true, unsupported: r.stats.unsupported };
     } catch (e) { console.warn("native DOCX import failed, falling back to Mammoth", e); }
   }
   const zip = await JSZip.loadAsync(buf);

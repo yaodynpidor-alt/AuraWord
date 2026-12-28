@@ -69,6 +69,7 @@ export interface Dictation {
   error: string;
 }
 export interface AppCtx {
+  insertField: (kind: import("./fields").FieldKind) => void;
   ed: Ed;
   page: PageSettings;
   setPage: (p: Partial<PageSettings>) => void;

@@ -88,7 +88,8 @@ ok(!!d2.querySelector("div.pgbrk"), "page break restored");
 { const m = d2.querySelector(".smartart"); const j = m && JSON.parse(m.getAttribute("data-sa")!); ok(!!j && j.layout === "process1" && j.colors === "accent2_2" && j.style === "moderate" && j.nodes[0].text === "Шаг 1" && j.nodes[1].children[0].text === "подпункт" && j.nodes[0].fill === "#ff0000", "SmartArt round-trips through the native package (layout/colours/style/hierarchy/format)"); }
 ok(!!d2.querySelector("ins.tc") && !!d2.querySelector("del.tc"), "tracked changes restored");
 ok(back.page?.landscape === true && Math.abs((back.page?.margins?.l ?? 0) - 3) < 0.01, "page orientation + left margin 3cm restored");
-ok(back.header === "Верхний колонтитул" && back.footer === "Нижний колонтитул", "header/footer text restored");
+// contract change: header/footer are now editor HTML (so that fields survive) — the text must still be identical
+ok(back.header === "<p>Верхний колонтитул</p>" && back.footer === "<p>Нижний колонтитул</p>", "header/footer text restored (as HTML paragraphs)");
 console.log(rb.match(/<table.*<\/table>/s)?.[0]); console.log(rb.match(/<ul>.*?<\/ol>/s)?.[0]); console.log("reader stats", JSON.stringify(back.stats));
 console.log(`DOCX native round-trip: ${checks} checks, ${fail} failures`);
 fs_dump: { const fs = await import("node:fs"); fs.mkdirSync("docs/qa-2026", { recursive: true }); fs.writeFileSync("docs/qa-2026/roundtrip-sample.docx", data); }

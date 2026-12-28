@@ -256,7 +256,8 @@ const clip = (c: AppCtx, hasObj?: HTMLElement): MenuEntry[] => [
   { label: "Вырезать", icon: "cut", hint: "Ctrl+X", onClick: () => { if (hasObj) selectNodeRange(hasObj); c.ed.cut(); } },
   { label: "Копировать", icon: "copy", hint: "Ctrl+C", onClick: () => { if (hasObj) selectNodeRange(hasObj); c.ed.copy(); } },
   { label: "Вставить", icon: "paste", hint: "Ctrl+V", onClick: () => c.ed.paste(false) },
-  { label: "Вставить только текст", icon: "paste", onClick: () => c.ed.paste(true) },
+  { label: "Объединить форматирование", icon: "paste", onClick: () => c.ed.paste("merge") },
+  { label: "Вставить только текст", icon: "paste", hint: "Ctrl+Shift+V", onClick: () => c.ed.paste("text") },
 ];
 /* ---- Text context menu: structure/order/disabled states exactly as in Reference 08 ---- */
 const withRef = (items: MenuEntry[]): MenuEntry[] => items.map((i) => ("sep" in i ? i : { ...i, ref: true, sub: i.sub ? withRef(i.sub) : undefined }));
@@ -524,7 +525,7 @@ export function buildMenu(c: AppCtx, t: HTMLElement): MenuEntry[] | null {
   const root = c.ed.ref.current;
   if (!root) return null;
   const hf = t.closest(".hf-edit,.hf");
-  if (hf) return [...clip(c), sep, { label: "Редактировать колонтитул", icon: "pencil", onClick: () => (hf.closest(".hf-edit") as HTMLElement | null)?.focus() }, { label: "Вставить номер страницы", icon: "pageNum", onClick: () => c.ed.insertHTML('<span data-field="page">1</span>') }, { label: "Удалить верхний колонтитул", icon: "trash", onClick: () => c.setHF({ header: "" }) }, { label: "Удалить нижний колонтитул", icon: "trash", onClick: () => c.setHF({ footer: "" }) }];
+  if (hf) return [...clip(c), sep, { label: "Редактировать колонтитул", icon: "pencil", onClick: () => (hf.closest(".hf-edit") as HTMLElement | null)?.focus() }, { label: "Вставить номер страницы", icon: "pageNum", onClick: () => c.insertField("page") }, { label: "Удалить верхний колонтитул", icon: "trash", onClick: () => c.setHF({ header: "" }) }, { label: "Удалить нижний колонтитул", icon: "trash", onClick: () => c.setHF({ footer: "" }) }];
   if (!root.contains(t)) return null;
   const eq = t.closest<HTMLElement>(".aw-math");
   if (eq) return [{ label: "Изменить уравнение…", icon: "equation", hint: "Двойной щелчок", onClick: () => c.openEquation(eq) }, sep, ...clip(c), sep, { label: "Удалить уравнение", icon: "trash", onClick: () => { eq.remove(); bump(c); } }];
@@ -551,8 +552,8 @@ export function buildMenu(c: AppCtx, t: HTMLElement): MenuEntry[] | null {
   if (t.tagName === "IMG") return pictureMenu(c, t as HTMLImageElement);
   const tb = t.closest<HTMLElement>(".textbox");
   if (tb && t === tb) return shapeMenu(c, tb);
-  const pgf = t.closest<HTMLElement>("[data-field='page']");
-  if (pgf) return [...clip(c), sep, { label: "Обновить поле", onClick: () => c.ed.bump() }, { label: "Удалить номер страницы", icon: "trash", onClick: () => { pgf.remove(); bump(c); } }];
+  const pgf = t.closest<HTMLElement>("[data-field]");
+  if (pgf) return [...clip(c), sep, { label: "Обновить поле", onClick: () => c.ed.bump() }, { label: "Удалить поле", icon: "trash", onClick: () => { pgf.remove(); bump(c); } }];
   const fn = t.closest<HTMLElement>("sup.fnref,sup.enref");
   if (fn) return [...clip(c), sep, { label: "Перейти к сноске", onClick: () => root.querySelector(`.${fn.classList.contains("fnref") ? "fn" : "en"}-area .note-item:nth-of-type(${fn.dataset.n})`)?.scrollIntoView({ block: "center" }) }, { label: "Удалить сноску", icon: "trash", onClick: () => { const n = fn.dataset.n; root.querySelectorAll(`.${fn.classList.contains("fnref") ? "fn" : "en"}-area .note-item`)[+(n ?? 1) - 1]?.remove(); fn.remove(); bump(c); } }];
   const cm = t.closest<HTMLElement>(".cm");

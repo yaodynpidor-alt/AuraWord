@@ -6,12 +6,16 @@ import { NSW } from "./docxWrite";
 import { shapeFromDrawing } from "./shapes/ooxml";
 import { fromOMML, toLatex, ommlLossless } from "./math/math";
 import { eqSpanFromAst } from "./math/equation";
+import { hfOoxmlToHtml } from "./fields";
+import { readProps, type DocProps } from "./docProps";
 
 export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>) => Promise<string | null> }
 export interface ReadResult {
   html: string;
   page?: { landscape: boolean; margins?: { t: number; r: number; b: number; l: number }; w?: number; h?: number };
+  /** header / footer as editor HTML (Word fields become data-field spans) */
   header?: string; footer?: string;
+  props?: Partial<DocProps>;
   stats: { paragraphs: number; tables: number; images: number; lists: number; unsupported: number; smartart: number; shapes: number; equations: number };
 }
 const W = NSW.w;
@@ -142,6 +146,35 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   const readRel = async (id: string) => { const r = rels[id]; const f = r && !r.ext ? zip.file(partPath(r.target)) : null; return f ? await f.async("string") : undefined; };
   const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0, shapes: 0, equations: 0 };
 
+  /* footnotes / endnotes (word/footnotes.xml, word/endnotes.xml): id → inline HTML. They come back as <sup class="fnref"> + a note list, the editor's own note model */
+  const noteText: Record<"fn" | "en", Map<string, string>> = { fn: new Map(), en: new Map() };
+  for (const [k, part, tag] of [["fn", "word/footnotes.xml", "footnote"], ["en", "word/endnotes.xml", "endnote"]] as const) {
+    const nf = zip.file(part);
+    if (!nf) continue;
+    try {
+      for (const n of Array.from(parse(await nf.async("string")).getElementsByTagNameNS(W, tag))) {
+        if (wa(n, "type") && wa(n, "type") !== "normal") continue;
+        const paras = Array.from(n.getElementsByTagNameNS(W, "p")).map((pp) => {
+          let h = "";
+          for (const r of Array.from(pp.getElementsByTagNameNS(W, "r"))) {
+            if (kid(r, "footnoteRef") || kid(r, "endnoteRef")) continue;
+            const rp = kid(r, "rPr");
+            let t = kids(r, "t").map((x) => esc(x.textContent ?? "")).join("") + (kid(r, "tab") ? " " : "");
+            if (!t) continue;
+            if (rp && onOff(kid(rp, "u"))) t = `<u>${t}</u>`;
+            if (rp && onOff(kid(rp, "i"))) t = `<i>${t}</i>`;
+            if (rp && onOff(kid(rp, "b"))) t = `<b>${t}</b>`;
+            h += t;
+          }
+          return h.trim();
+        }).filter(Boolean);
+        noteText[k].set(wa(n, "id") ?? "", paras.join("<br>"));
+      }
+    } catch { /* a damaged notes part must not block opening the document */ }
+  }
+  const noteRefs: Record<"fn" | "en", string[]> = { fn: [], en: [] };
+  const noteMark = (k: "fn" | "en", n: number) => (k === "en" ? ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"][n - 1] ?? String(n) : String(n));
+
   /* styles */
   type St = { name: string; basedOn?: string; ppr?: Element; rpr?: Element; type: string };
   const styles = new Map<string, St>();
@@ -250,7 +283,17 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           if (dr.length) { dr.forEach((x) => { parts.push({ html: "", blocks: [x] }); stats.shapes++; }); break; }
           stats.unsupported++; break;
         }
-        case "pict": case "object": case "footnoteReference": case "endnoteReference": case "commentReference": stats.unsupported++; break;
+        case "footnoteReference": case "endnoteReference": {
+          const k = c.localName === "footnoteReference" ? "fn" : "en";
+          const txt = noteText[k].get(wa(c, "id") ?? "");
+          if (txt === undefined) { stats.unsupported++; break; }
+          noteRefs[k].push(txt);
+          const n = noteRefs[k].length;
+          flush();
+          parts.push({ html: `<sup class="${k}ref" data-n="${n}">${noteMark(k, n)}</sup>`, blocks: [] });
+          break;
+        }
+        case "pict": case "object": case "commentReference": stats.unsupported++; break;
         default: break;
       }
     }
@@ -434,7 +477,8 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   if (!html.trim()) html = "<p><br></p>";
 
   /* page setup + header/footer */
-  const res: ReadResult = { html, stats };
+  const area = (k: "fn" | "en") => noteRefs[k].length ? `<div class="${k}-area">${k === "en" ? '<p class="note-head">Концевые сноски</p>' : "<hr>"}${noteRefs[k].map((t, i) => `<p class="note-item"><sup>${noteMark(k, i + 1)}</sup> ${t}</p>`).join("")}</div>` : "";
+  const res: ReadResult = { html: html + area("fn") + area("en"), stats };
   const sect = Array.from(bodyEl.children).filter((e) => e.localName === "sectPr").pop();
   if (sect) {
     const sz = kid(sect, "pgSz"), mar = kid(sect, "pgMar");
@@ -443,8 +487,9 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     for (const k of ["header", "footer"] as const) {
       const ref = kids(sect, k + "Reference").find((e) => (wa(e, "type") ?? "default") === "default");
       const id = ref?.getAttributeNS(NSW.r, "id") ?? ref?.getAttribute("r:id");
-      if (id) { const x = await readRel(id); if (x) { const t = Array.from(parse(x).getElementsByTagNameNS(W, "p")).map((p) => p.textContent ?? "").join("\n").trim(); if (t) res[k] = t; } }
+      if (id) { const x = await readRel(id); if (x) { const t = hfOoxmlToHtml(x); if (t.html) res[k] = t.html; } }
     }
   }
+  try { res.props = readProps(await zip.file("docProps/core.xml")?.async("string"), await zip.file("docProps/app.xml")?.async("string")); } catch { /* damaged properties never block opening */ }
   return res;
 }

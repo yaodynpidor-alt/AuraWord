@@ -1,0 +1,49 @@
+/* Document session: what a "current file" is, how its state is serialized for AutoRecover, and the Recent list. */
+import type { DocProps } from "./docProps";
+
+export interface DocSnapshot {
+  v: 1; html: string; title: string; comments: unknown[]; hf: { header: string; footer: string }; page: unknown; props: DocProps;
+  /** path of the original file on disk (desktop) — kept so that "Save" after recovery still targets it */
+  path: string | null;
+}
+export const newId = (): string => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(16).slice(2) + Date.now().toString(16)).slice(0, 32);
+
+/** cheap content signature (djb2 over the serialized state) used to decide "is the document different from what is on disk" */
+export function signature(parts: unknown[]): string {
+  let h = 5381, n = 0;
+  for (const p of parts) {
+    const s = typeof p === "string" ? p : JSON.stringify(p);
+    n += s.length;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    h = ((h << 5) + h + 31) | 0;
+  }
+  return n + ":" + (h >>> 0).toString(36);
+}
+
+export function parseSnapshot(payload: string): DocSnapshot {
+  const o = JSON.parse(payload);
+  if (!o || o.v !== 1 || typeof o.html !== "string") throw new Error("Неверный формат копии восстановления");
+  return o as DocSnapshot;
+}
+
+/* ---- Recent documents ---- */
+const LS_RECENT = "auraword.recent";
+export interface RecentEntry { path: string; name: string; at: number }
+export const recents = {
+  list(): RecentEntry[] { try { const l = JSON.parse(localStorage.getItem(LS_RECENT) || "[]"); return Array.isArray(l) ? l.filter((e) => e && typeof e.path === "string") : []; } catch { return []; } },
+  add(path: string) {
+    const name = path.split(/[\\/]/).pop() ?? path;
+    const l = recents.list().filter((e) => e.path.toLowerCase() !== path.toLowerCase());
+    l.unshift({ path, name, at: Date.now() });
+    try { localStorage.setItem(LS_RECENT, JSON.stringify(l.slice(0, 15))); } catch { /* storage full: recent list is a convenience only */ }
+  },
+  remove(path: string) { try { localStorage.setItem(LS_RECENT, JSON.stringify(recents.list().filter((e) => e.path !== path))); } catch { /* ignore */ } },
+  clear() { localStorage.removeItem(LS_RECENT); },
+};
+
+/* ---- browser Save (File System Access API, Chromium): lets Ctrl+S write to the same file like the desktop app ---- */
+export interface FsHandle { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(d: Blob | Uint8Array): Promise<void>; close(): Promise<void> }> }
+type W = { showSaveFilePicker?: (o: unknown) => Promise<FsHandle>; showOpenFilePicker?: (o: unknown) => Promise<FsHandle[]> };
+export const hasFsAccess = () => typeof window !== "undefined" && typeof (window as unknown as W).showSaveFilePicker === "function";
+export const pickSaveHandle = (name: string) => (window as unknown as W).showSaveFilePicker!({ suggestedName: name, types: [{ description: "Документ Word", accept: { "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"] } }] });
+export const pickOpenHandle = async () => (await (window as unknown as W).showOpenFilePicker!({ multiple: false, types: [{ description: "Документы", accept: { "application/octet-stream": [".docx", ".html", ".htm", ".txt", ".md"] } }] }))[0];

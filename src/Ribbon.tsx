@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { FIELDS, fieldSpan } from "./fields";
 import { Icon } from "./icons";
 import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, saveFeedbackLocally, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
 import { FONTS, SIZES, STYLES, STYLE_GROUPS, stylePreview } from "./useEditor";
@@ -275,7 +276,9 @@ function Home({ c }: { c: AppCtx }) {
           menu={(close) => (
             <div style={{ width: 240 }}>
               <MenuItem icon="paste" label="Вставить" hint="Ctrl+V" onClick={() => { ed.paste(); close(); }} />
-              <MenuItem icon="list" label="Вставить только текст" onClick={() => { ed.paste(true); close(); }} />
+              <MenuItem icon="paste" label="Сохранить исходное форматирование" onClick={() => { ed.paste("keep"); close(); }} />
+              <MenuItem icon="paste" label="Объединить форматирование" onClick={() => { ed.paste("merge"); close(); }} />
+              <MenuItem icon="list" label="Сохранить только текст" hint="Ctrl+Shift+V" onClick={() => { ed.paste("text"); close(); }} />
             </div>
           )} />
         <div className="rb-col">
@@ -573,9 +576,24 @@ function Insert({ c }: { c: AppCtx }) {
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageNum" label={"Номера\nстраниц"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 230 }}>
-              <MenuItem label="Вверху страницы" chevron onClick={() => { c.setHF({ header: '<p style="text-align:right"><span data-field="page">1</span></p>' }); close(); }} />
-              <MenuItem label="Внизу страницы" chevron onClick={() => { c.setHF({ footer: '<p style="text-align:center"><span data-field="page">1</span></p>' }); close(); }} />
+              <MenuItem label="Вверху страницы (справа)" chevron onClick={() => { c.setHF({ header: `<p style="text-align:right">${fieldSpan("page")}</p>` }); close(); }} />
+              <MenuItem label="Внизу страницы (по центру)" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">${fieldSpan("page")}</p>` }); close(); }} />
+              <MenuItem label="Внизу: «Страница X из Y»" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">Страница ${fieldSpan("page")} из ${fieldSpan("numpages")}</p>` }); close(); }} />
+              <MenuItem label="Внизу: римские цифры (i, ii, iii)" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">${fieldSpan("page", "", "\\* roman")}</p>` }); close(); }} />
               <MenuItem label="Удалить номера страниц" onClick={() => { c.setHF({ header: "", footer: "" }); close(); }} />
+            </div>
+          )}
+        </Pop>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="header" label={"Поле"} chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 260 }}>
+              {(["Нумерация", "Дата и время", "Сведения о документе"] as const).map((g) => (
+                <div key={g}>
+                  <div className="field-group" style={{ padding: "4px 12px", fontWeight: 600, fontSize: 12 }}>{g}</div>
+                  {FIELDS.filter((f) => f.group === g).map((f) => <MenuItem key={f.kind} label={f.label} hint={f.instr.split(" ")[0]} onClick={() => { c.insertField(f.kind); close(); }} />)}
+                </div>
+              ))}
+              <div style={{ padding: "6px 12px", fontSize: 11, color: "#616161" }}>Это настоящие поля Word (PAGE, NUMPAGES, DATE …): в DOCX они сохраняются с инструкцией и обновляются в Word.</div>
             </div>
           )}
         </Pop>

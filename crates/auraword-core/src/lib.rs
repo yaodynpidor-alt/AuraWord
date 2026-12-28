@@ -3,6 +3,7 @@
 //!  * structural report: what the package contains and which parts are preserved / need attention
 //!
 //! The editor model itself is still the TypeScript/DOM model (see docs/AURAWORD_ARCHITECTURE.md, "Migration status").
+pub mod fileio;
 use serde::Serialize;
 use std::io::{Cursor, Read};
 

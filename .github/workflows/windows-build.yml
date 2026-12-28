@@ -17,6 +17,9 @@ jobs:
           cargo fmt -p auraword-core -- --check
           cargo clippy -p auraword-core --all-targets -- -D warnings
           cargo test -p auraword-core
+          npx tsx scripts/sanitize-test.ts
+          npx tsx scripts/fields-test.ts
+          npx tsx scripts/notes-test.ts
           npx tsx scripts/math-test.ts
           npx tsx scripts/shapes-docx-test.ts
           npx tsx scripts/docx-roundtrip-test.ts

@@ -8,7 +8,12 @@ import { CtxMenuHost, MiniToolbar, buildMenu, fontDialog, markerMenu, markerTarg
 import { buildDocx, readDocx } from "./docx";
 import { useSmartArt } from "./smartart/useSmartArt";
 import { Ruler } from "./Ruler";
-import { isDesktop, desktopOpen, desktopSave } from "./desktop";
+import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopExists, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
+import { sanitizeExternal, sanitizeInternal } from "./sanitize";
+import { embedExternalImages } from "./images";
+import { fillFields, fieldSpan, type FieldKind, type FieldValues } from "./fields";
+import { emptyProps, type DocProps } from "./docProps";
+import { newId, signature, parseSnapshot, recents, hasFsAccess, pickSaveHandle, pickOpenHandle, type DocSnapshot, type FsHandle } from "./session";
 import { useShapes } from "./shapes/useShapes";
 import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
 import { eqSpan, updateEq } from "./math/equation";
@@ -194,7 +199,7 @@ export default function App() {
   const openMenu = useCallback((x: number, y: number, items: MenuEntry[], withMini = false) => { setMini(null); setMenu({ x, y, items, mini: withMini }); }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  const [title, setTitle] = useState("Document 1");
+  const [title, setTitle] = useState("Документ 1");
   const [page, setPageState] = useState<PageSettings>(DEFAULT_PAGE);
   const setPage = (p: Partial<PageSettings>) => setPageState((s) => ({ ...s, ...p }));
   const [view, setView] = useState<ViewState>({ ruler: false, nav: false, headers: false, footnotes: false, marks: false, comments: false, immersive: false });
@@ -213,6 +218,17 @@ export default function App() {
   const [replaceMode, setReplaceMode] = useState(false);
   const [saveState, setSaveState] = useState<"saved" | "dirty">("saved");
   const [fileDirty, setFileDirty] = useState(false);
+  /* ---- document session: the file the user is working on ---- */
+  const [props, setProps] = useState<DocProps>(emptyProps);
+  const [docPath, setDocPath] = useState<string | null>(null); // desktop path of the current .docx (null = never saved / imported from another format)
+  const handleRef = useRef<FsHandle | null>(null); // browser: File System Access handle of the current file
+  const docId = useRef(newId()); // AutoRecover identity of this document
+  const loadingRef = useRef(false); // set while a document is being replaced (not a user edit)
+  const recoveredRef = useRef(false);
+  const cleanSig = useRef("");
+  const [unsaved, setUnsaved] = useState<null | { resolve: (r: "save" | "discard" | "cancel") => void }>(null);
+  const [recoverList, setRecoverList] = useState<RecoveryMeta[] | null>(null);
+  const [recentTick, setRecentTick] = useState(0);
   const [pages, setPages] = useState(1);
 
   const pageDims = useMemo(() => {
@@ -253,47 +269,63 @@ export default function App() {
     if (collapsed && t !== "Файл") setCollapsed(false);
   };
 
-  /* ---- load / autosave ---- */
+  /* ---- start-up: blank document, AutoRecover check, file passed by Windows ("Open with" / double click) ---- */
   useEffect(() => {
-    let loaded = false;
-    try {
-      const raw = localStorage.getItem(LS_DOC);
-      if (raw) {
-        const d = JSON.parse(raw);
-        ed.setHTML(d.html || "");
-        if (d.title) setTitle(d.title);
-        if (d.comments) setComments(d.comments);
-        if (d.hf) setHFState(d.hf);
-        if (d.page) setPageState({ ...DEFAULT_PAGE, ...d.page });
-        loaded = true;
-      }
-    } catch {
-      /* ignore */
-    }
-    if (!loaded) ed.setHTML("<p><br></p>");
+    ed.setHTML("<p><br></p>", true);
     document.execCommand("defaultParagraphSeparator", false, "p");
+    (async () => {
+      try {
+        // migrate the old single-slot localStorage autosave into a proper recovery entry instead of silently loading or dropping it
+        const raw = localStorage.getItem(LS_DOC);
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (d?.html && String(d.html).replace(/<[^>]*>|\s|&nbsp;/g, "")) {
+            const snap: DocSnapshot = { v: 1, html: d.html, title: d.title || "Восстановленный документ", comments: d.comments || [], hf: d.hf || { header: "", footer: "" }, page: d.page || DEFAULT_PAGE, props: emptyProps(), path: null };
+            await recoveryWrite("legacy" + newId().slice(0, 10), snap.title, null, JSON.stringify(snap));
+          }
+          localStorage.removeItem(LS_DOC);
+        }
+      } catch { /* a broken legacy slot must not block start-up */ }
+      try {
+        const l = await recoveryList();
+        if (l.corrupt.length) toast(`Повреждённых копий восстановления удалено: ${l.corrupt.length}`);
+        const mine = l.entries.filter((e) => e.id !== docId.current);
+        if (mine.length) setRecoverList(mine);
+      } catch (e) { toast("Не удалось проверить копии автовосстановления: " + String(e)); }
+      if (isDesktop()) { const p = await desktopInitialFile(); if (p) void openPath(p, true); }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const normHtml = (h: string) => h.replace(/ class="([^"]*)"/g, (_m, c: string) => { const k = c.split(/\s+/).filter((x) => x && !["sel", "ed", "hover", "focus"].includes(x)).join(" "); return k ? ` class="${k}"` : ""; });
+  const sigNow = () => signature([normHtml(ed.getHTML()), title, comments, hf, page, props]);
+  const currentSnap = (): DocSnapshot => ({ v: 1, html: ed.getHTML(), title, comments, hf, page, props, path: docPath });
+
+  /** dirty-state + AutoRecover. "Dirty" = the document differs from what is on disk (signature), not "somebody touched it" */
   const firstVersion = useRef(true);
   useEffect(() => {
-    if (firstVersion.current) {
-      firstVersion.current = false;
+    if (firstVersion.current) { firstVersion.current = false; cleanSig.current = sigNow(); return; }
+    if (loadingRef.current) {
+      loadingRef.current = false;
+      if (recoveredRef.current) { recoveredRef.current = false; cleanSig.current = "recovered-unsaved"; setFileDirty(true); setSaveState("dirty"); } else { cleanSig.current = sigNow(); setFileDirty(false); setSaveState("saved"); }
       return;
     }
-    setSaveState("dirty");
     setFileDirty(true);
-    const t = window.setTimeout(() => {
+    setSaveState("dirty");
+    const t = window.setTimeout(async () => {
+      const dirty = sigNow() !== cleanSig.current;
+      setFileDirty(dirty);
       try {
-        localStorage.setItem(LS_DOC, JSON.stringify({ html: ed.getHTML(), title, comments, hf, page }));
-        setSaveState("saved");
-      } catch {
-        toast("Не удалось выполнить автосохранение (переполнено хранилище)");
+        if (dirty) await recoveryWrite(docId.current, title, docPath, JSON.stringify(currentSnap()));
+        else await recoveryRemove(docId.current);
+        setSaveState(dirty ? "dirty" : "saved");
+      } catch (e) {
+        toast("Автовосстановление не сохранено: " + (e instanceof Error ? e.message : String(e)));
       }
-    }, 700);
+    }, 1500);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ed.version, title, comments, hf, page]);
+  }, [ed.version, title, comments, hf, page, props]);
 
   const snapshot = useCallback(() => {
     try {
@@ -301,21 +333,23 @@ export default function App() {
       list.unshift({ t: new Date().toISOString(), html: ed.getHTML(), words: ed.stats.words });
       localStorage.setItem(LS_VER, JSON.stringify(list.slice(0, 12)));
     } catch {
-      /* ignore */
+      /* version history is a convenience; quota errors must not block saving */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* leaving the page / closing the window */
+  const dirtyRef = useRef<() => boolean>(() => false);
+  const guardRef = useRef<() => Promise<boolean>>(async () => true);
   useEffect(() => {
-    const h = (e: BeforeUnloadEvent) => {
-      if (fileDirty && ed.stats.words > 0) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    };
+    const h = (e: BeforeUnloadEvent) => { if (!isDesktop() && dirtyRef.current()) { e.preventDefault(); e.returnValue = ""; } };
+    const hide = () => { if (!dirtyRef.current()) recoveryRemoveSync(docId.current); };
     window.addEventListener("beforeunload", h);
-    return () => window.removeEventListener("beforeunload", h);
-  }, [fileDirty, ed.stats.words]);
+    window.addEventListener("pagehide", hide);
+    let off: (() => void) | undefined;
+    if (isDesktop()) desktopOnClose(async () => { if (!(await guardRef.current())) return false; await recoveryRemove(docId.current).catch(() => {}); return true; }).then((u) => { off = u; }).catch(() => {});
+    return () => { window.removeEventListener("beforeunload", h); window.removeEventListener("pagehide", hide); off?.(); };
+  }, []);
 
   /* ---- pages measurement ---- */
   const innerRef = useRef<HTMLDivElement>(null);
@@ -500,77 +534,210 @@ export default function App() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
-  const saveDocx = async () => {
+  const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+  const fieldVals = (k: number): FieldValues => ({
+    page: k + 1, numpages: pages, section: 1, sectionpages: pages, filename: docPath ? baseName(docPath) : handleRef.current?.name ?? title + ".docx",
+    title: props.title || title, author: props.author, subject: props.subject, keywords: props.keywords, comments: props.comments,
+    created: props.created ? new Date(props.created) : undefined, modified: new Date(),
+  });
+  /** build the DOCX package. Throws when the native writer fails — there is no silent fallback to a lossy or mislabelled format. */
+  const buildBytes = async () => {
+    const m = page.margins;
+    const clone = ed.ref.current!.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("[contenteditable]:not(.smartart)").forEach((n) => n.removeAttribute("contenteditable"));
+    clone.querySelectorAll("img.sel").forEach((n) => n.classList.remove("sel"));
+    const emb = await embedExternalImages(clone); // the package must be self-contained: no links to temporary / remote images
+    const [pw, ph] = PAGE_CM[page.size];
+    const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+    const r = await buildDocx(clone, {
+      wrapDoc, title, header: hf.header, footer: hf.footer, fieldValues: fieldVals(0),
+      props: { ...props, title: props.title || title, modified: nowIso },
+      appStats: { pages, words: ed.stats.words, characters: ed.stats.charsNoSpace, charactersWithSpaces: ed.stats.chars, paragraphs: ed.stats.paras },
+      pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait",
+      margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) },
+    });
+    return { ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()), imagesFailed: emb.failed };
+  };
+  const markSaved = () => {
+    cleanSig.current = sigNow();
+    setFileDirty(false);
+    setSaveState("saved");
+    recoveryRemove(docId.current).catch(() => {});
+    snapshot();
+  };
+  /** Save (current file) / Save As… / Save a Copy… — dirty state is cleared ONLY after the write succeeded */
+  const saveCore = async (mode: "save" | "saveAs" | "copy"): Promise<boolean> => {
     try {
-      const m = page.margins;
-      const clone = ed.ref.current!.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll("[contenteditable]:not(.smartart)").forEach((n) => n.removeAttribute("contenteditable"));
-      clone.querySelectorAll("img.sel").forEach((n) => n.classList.remove("sel"));
-      const plain = (h: string) => { const d = document.createElement("div"); d.innerHTML = h; return (d.textContent ?? "").trim(); };
-      const [pw, ph] = PAGE_CM[page.size];
-      const { blob, smartarts, native, stats } = await buildDocx(clone, { wrapDoc, title, header: plain(hf.header), footer: plain(hf.footer), pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait", margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) } });
-      const fname = title.replace(/\.docx$/i, "") + ".docx";
-      if (isDesktop()) { const where = await desktopSave(fname, new Uint8Array(await blob.arrayBuffer())); if (!where) return; } else download(blob, fname);
-      // ONE honest message: a success toast must never cover a loss warning
-      const loss = !native ? "Нативный экспорт WordprocessingML не удался — использован резервный HTML-экспорт (форматирование ограничено)" : stats?.unsupported ? `элементов без точного аналога в Word (упрощены): ${stats.unsupported}` : "";
-      setFileDirty(false);
-      snapshot();
-      const extra = [stats?.shapes ? `фигур: ${stats.shapes}` : "", stats?.equations ? `формул OMML: ${stats.equations}` : "", smartarts ? `SmartArt: ${smartarts}` : ""].filter(Boolean).join(", ");
-      toast(loss ? `Сохранено ${fname} С ПОТЕРЯМИ: ${loss}` : `Документ сохранён: ${fname}${extra ? " (" + extra + ")" : ""}`);
-      return;
-      setFileDirty(false);
-      snapshot();
-      toast("Документ сохранён: " + title + ".docx");
+      const fname = (title.replace(/[\\/:*?"<>|]+/g, "_").replace(/\.docx$/i, "") || "Document") + ".docx";
+      const built = await buildBytes();
+      let where = "";
+      if (isDesktop()) {
+        let path = docPath;
+        if (mode !== "save" || !path) {
+          const p = await desktopPickSave(path ? baseName(path) : fname);
+          if (!p) return false;
+          path = /\.docx$/i.test(p) ? p : p + ".docx";
+        }
+        await desktopWrite(path, built.bytes);
+        where = path;
+        if (mode !== "copy") { setDocPath(path); handleRef.current = null; setTitle(baseName(path).replace(/\.docx$/i, "")); recents.add(path); setRecentTick((x) => x + 1); }
+      } else if (hasFsAccess()) {
+        let h = handleRef.current;
+        if (mode !== "save" || !h) {
+          try { h = await pickSaveHandle(fname); } catch (e) { if ((e as DOMException).name === "AbortError") return false; throw e; }
+        }
+        const w = await h.createWritable();
+        await w.write(built.bytes);
+        await w.close();
+        where = h.name;
+        if (mode !== "copy") { handleRef.current = h; setTitle(h.name.replace(/\.docx$/i, "")); }
+      } else {
+        download(built.blob, fname);
+        where = fname + " (папка загрузок браузера)";
+      }
+      if (mode !== "copy") markSaved();
+      const { stats, smartarts } = built;
+      const loss = [stats?.unsupported ? `элементов без точного аналога в Word (упрощены): ${stats.unsupported}` : "", built.imagesFailed.length ? `не удалось встроить изображений: ${built.imagesFailed.length} (${built.imagesFailed[0]})` : ""].filter(Boolean).join("; ");
+      const extra = [stats?.shapes ? `фигур: ${stats.shapes}` : "", stats?.equations ? `формул OMML: ${stats.equations}` : "", smartarts ? `SmartArt: ${smartarts}` : "", stats?.fields ? `полей: ${stats.fields}` : ""].filter(Boolean).join(", ");
+      toast(loss ? `Сохранено ${where} С ПОТЕРЯМИ: ${loss}` : `${mode === "copy" ? "Копия сохранена" : "Документ сохранён"}: ${where}${extra ? " (" + extra + ")" : ""}`);
+      return true;
     } catch (e) {
-      download(new Blob([wrapDoc(exportHtml())], { type: "application/msword" }), title + ".doc");
-      toast("DOCX-экспорт недоступен (" + String(e) + "), сохранено как .doc");
+      const msg = e instanceof Error ? e.message : String(e);
+      info("Документ НЕ сохранён", <div><p>{msg}</p><p className="mt-2 text-[#616161]">Изменения остаются в окне и не помечены как сохранённые. Выберите другое имя или папку (Файл ▸ Сохранить как), либо сохраните содержимое как .html / .txt через Файл ▸ Экспорт.</p></div>);
+      return false;
     }
   };
-  const saveHtml = () => download(new Blob([wrapDoc(exportHtml())], { type: "text/html" }), title + ".html");
-  const saveTxt = () => download(new Blob([ed.getText()], { type: "text/plain" }), title + ".txt");
-  const openFile = () => {
+  const saveDocx = () => saveCore("save");
+  const saveAs = () => saveCore("saveAs");
+  const saveCopy = () => saveCore("copy");
+  /** non-DOCX export: system dialog on desktop, download in a browser. Never pretends to be a Word format. */
+  const exportFile = async (name: string, ext: "html" | "txt", blob: Blob) => {
+    try {
+      if (isDesktop()) {
+        const p = await desktopPickSave(name, [{ name: ext === "html" ? "Веб-страница" : "Текст", extensions: [ext] }]);
+        if (!p) return;
+        await desktopWrite(p, new Uint8Array(await blob.arrayBuffer()));
+        toast("Экспортировано: " + p);
+      } else { download(blob, name); toast("Экспортировано: " + name); }
+    } catch (e) { info("Экспорт не выполнен", <p>{String(e instanceof Error ? e.message : e)}</p>); }
+  };
+  const saveHtml = () => exportFile(title + ".html", "html", new Blob([wrapDoc(exportHtml())], { type: "text/html" }));
+  const saveTxt = () => exportFile(title + ".txt", "txt", new Blob([ed.getText()], { type: "text/plain" }));
+
+  const isDirty = () => sigNow() !== cleanSig.current;
+  dirtyRef.current = isDirty;
+  /** true = the caller may replace / close the document (saved, or the user chose "Don't save") */
+  const guard = async (): Promise<boolean> => {
+    if (!isDirty()) return true;
+    const r = await new Promise<"save" | "discard" | "cancel">((resolve) => setUnsaved({ resolve }));
+    setUnsaved(null);
+    if (r === "cancel") return false;
+    if (r === "save") return saveCore("save");
+    return true;
+  };
+  guardRef.current = guard;
+
+  /** put a document into the editor and reset EVERYTHING that belongs to the previous one (page setup, header/footer, comments, undo history, properties, file identity) */
+  const resetTo = (o: { html: string; title: string; page?: Partial<PageSettings>; hf?: { header: string; footer: string }; props?: Partial<DocProps>; comments?: Comment[]; path?: string | null; handle?: FsHandle | null; id?: string; recovered?: boolean }) => {
+    recoveryRemove(docId.current).catch(() => {});
+    loadingRef.current = true;
+    recoveredRef.current = !!o.recovered;
+    ed.setHTML(o.html, true);
+    setComments(o.comments ?? []);
+    setPageState({ ...DEFAULT_PAGE, ...(o.page ?? {}) });
+    setHFState({ header: sanitizeInternal(o.hf?.header ?? ""), footer: sanitizeInternal(o.hf?.footer ?? "") });
+    setProps({ ...emptyProps(), ...(o.props ?? {}) });
+    setTitle(o.title);
+    setDocPath(o.path ?? null);
+    handleRef.current = o.handle ?? null;
+    docId.current = o.id ?? newId();
+    setTrackingState(false);
+    ed.bump();
+  };
+  const loadFile = async (f: File, path: string | null, handle: FsHandle | null) => {
+    try {
+      let html = "";
+      let pg: Partial<PageSettings> | undefined, hfo: { header: string; footer: string } | undefined, pr: Partial<DocProps> | undefined;
+      const isDocx = /\.docx$/i.test(f.name);
+      if (isDocx) {
+        const r = await readDocx(await f.arrayBuffer());
+        html = r.html;
+        if (r.page) pg = { landscape: r.page.landscape, ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}) };
+        hfo = { header: r.header ?? "", footer: r.footer ?? "" };
+        pr = r.props;
+        if (r.native && r.unsupported) toast(`Открыто; объектов без поддержки (формулы, надписи, сноски и т. п.): ${r.unsupported}`);
+        else if (r.warnings) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
+        else if (r.smartarts) toast(`Открыт файл; SmartArt импортирован как редактируемые объекты: ${r.smartarts}`);
+      } else if (/\.html?$/i.test(f.name)) {
+        html = sanitizeExternal(await f.text()); // allowlist sanitizer: scripts, handlers, javascript: URLs, SVG, forms, embeds never reach the editor
+      } else html = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
+      const name = f.name.replace(/\.[^.]+$/, "");
+      resetTo({ html, title: name, page: pg, hf: hfo, props: { ...(pr ?? {}), title: pr?.title ?? "" }, path: isDocx ? path : null, handle: isDocx ? handle : null });
+      if (!isDocx) void embedExternalImages(ed.ref.current!).then((r) => { if (r.embedded) ed.bump(); if (r.failed.length) toast(`Не удалось загрузить изображений: ${r.failed.length}`); });
+      if (path && isDocx) { recents.add(path); setRecentTick((x) => x + 1); }
+      if (!isDocx) toast(`Импортировано из ${f.name}. «Сохранить» запишет документ в новый .docx.`);
+      else toast("Открыт файл " + f.name);
+    } catch (e) {
+      info("Не удалось открыть файл", <p>{String(e instanceof Error ? e.message : e)}</p>);
+    }
+  };
+  const openPath = async (p: string, skipGuard = false) => {
+    if (!skipGuard && !(await guard())) return;
+    try { await loadFile(await desktopReadPath(p, toast), p, null); }
+    catch (e) { recents.remove(p); setRecentTick((x) => x + 1); info("Не удалось открыть файл", <p>{String(e instanceof Error ? e.message : e)}</p>); }
+  };
+  const openFile = async () => {
+    try {
+      if (isDesktop()) { const p = await desktopPickOpen(); if (p) await openPath(p); return; }
+      if (hasFsAccess()) {
+        let h: FsHandle;
+        try { h = await pickOpenHandle(); } catch (e) { if ((e as DOMException).name === "AbortError") return; throw e; }
+        if (!(await guard())) return;
+        await loadFile(await h.getFile(), null, h);
+        return;
+      }
+    } catch (e) { toast("Не удалось открыть файл: " + String(e)); return; }
     const i = document.createElement("input");
     i.type = "file";
     i.accept = ".docx,.html,.htm,.txt,.md";
-    const load = async (f: File) => {
-      try {
-        let html = "";
-        if (/\.docx$/i.test(f.name)) {
-          const r = await readDocx(await f.arrayBuffer());
-          html = r.html;
-          if (r.page) setPage({ landscape: r.page.landscape, ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}) });
-          if (r.header || r.footer) setHFState({ header: r.header ? esc(r.header) : "", footer: r.footer ? esc(r.footer) : "" });
-          if (r.native && r.unsupported) toast(`Открыто; объектов без поддержки (формулы, надписи, сноски и т. п.): ${r.unsupported}`);
-          else if (r.warnings) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
-          else if (r.smartarts) toast(`Открыт файл; SmartArt импортирован как редактируемые объекты: ${r.smartarts}`);
-        } else if (/\.html?$/i.test(f.name)) {
-          const d = new DOMParser().parseFromString(await f.text(), "text/html");
-          d.querySelectorAll("script,iframe[src^='javascript']").forEach((n) => n.remove());
-          html = d.body.innerHTML;
-        } else html = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
-        ed.setHTML(html);
-        setTitle(f.name.replace(/\.[^.]+$/, ""));
-        setComments([]);
-        setFileDirty(false);
-        ed.bump();
-        toast("Открыт файл " + f.name);
-      } catch (e) {
-        toast("Не удалось открыть файл: " + String(e));
-      }
-    };
-    if (isDesktop()) { desktopOpen(toast).then((f) => f && load(f)).catch((e) => toast("Не удалось открыть файл: " + String(e))); return; }
-    i.onchange = () => { const f = i.files?.[0]; if (f) void load(f); };
+    i.onchange = async () => { const f = i.files?.[0]; if (f && (await guard())) void loadFile(f, null, null); };
     i.click();
   };
-  const newDoc = () => {
-    if (fileDirty && ed.stats.words > 0 && !window.confirm("Документ содержит несохранённые изменения. Создать новый документ?")) return;
-    snapshot();
-    ed.setHTML("<p><br></p>");
-    setComments([]);
-    setHFState({ header: "", footer: "" });
-    setTitle("Document 1");
-    setFileDirty(false);
-    ed.bump();
+  const newDoc = async () => {
+    if (!(await guard())) return;
+    resetTo({ html: "<p><br></p>", title: "Документ 1" });
+  };
+  const closeDoc = newDoc; // single-window application: closing the document leaves a new blank one (like Word closing its last document)
+  const reopenDoc = async () => {
+    if (!docPath) { toast("Документ ещё не сохранён на диск — повторно открывать нечего"); return; }
+    if (!(await desktopExists(docPath))) { info("Файл не найден", <p>{docPath}</p>); return; }
+    await openPath(docPath);
+  };
+  const restoreRecovery = async (m: RecoveryMeta) => {
+    try {
+      if (!(await guard())) return;
+      const snap = parseSnapshot(await recoveryRead(m.id));
+      resetTo({ html: snap.html, title: snap.title, page: snap.page as Partial<PageSettings>, hf: snap.hf, props: snap.props, comments: snap.comments as Comment[], path: snap.path, id: m.id, recovered: true });
+      setRecoverList((l) => (l ?? []).filter((x) => x.id !== m.id));
+      toast("Документ восстановлен. Сохраните его, чтобы не потерять изменения.");
+    } catch (e) { info("Не удалось восстановить документ", <p>{String(e instanceof Error ? e.message : e)}</p>); await recoveryRemove(m.id).catch(() => {}); setRecoverList((l) => (l ?? []).filter((x) => x.id !== m.id)); }
+  };
+  const dropRecovery = async (id: string) => { await recoveryRemove(id).catch(() => {}); setRecoverList((l) => (l ?? []).filter((x) => x.id !== id)); };
+  const openRecovery = async () => { try { const l = await recoveryList(); setRecoverList(l.entries.filter((e) => e.id !== docId.current)); if (!l.entries.some((e) => e.id !== docId.current)) toast("Восстанавливаемых документов нет"); } catch (e) { toast(String(e)); } };
+  const propsDialog = () => ask("Свойства документа", [
+    { key: "title", label: "Название", value: props.title || title }, { key: "subject", label: "Тема", value: props.subject }, { key: "author", label: "Автор", value: props.author },
+    { key: "keywords", label: "Ключевые слова", value: props.keywords }, { key: "category", label: "Категория", value: props.category }, { key: "company", label: "Организация", value: props.company },
+    { key: "comments", label: "Примечания", type: "textarea", value: props.comments, wide: true },
+    { key: "g", label: `Страниц: ${pages} · слов: ${ed.stats.words} · знаков: ${ed.stats.chars} · абзацев: ${ed.stats.paras}`, type: "group" },
+    { key: "g2", label: `Создан: ${props.created ? new Date(props.created).toLocaleString("ru-RU") : "—"}${docPath ? " · Файл: " + docPath : ""}`, type: "group" },
+  ]).then((r) => { if (r) setProps((p) => ({ ...p, title: r.title, subject: r.subject, author: r.author, keywords: r.keywords, category: r.category, company: r.company, comments: r.comments })); });
+  const insertField = (kind: FieldKind) => {
+    const a = document.activeElement as HTMLElement | null;
+    const hfEl = a?.closest?.(".hf-edit") as HTMLElement | null;
+    if (hfEl) { document.execCommand("insertHTML", false, fieldSpan(kind)); const key = hfEl.getAttribute("data-hf") as "header" | "footer"; setHF({ [key]: hfEl.innerHTML }); return; }
+    const sw = "";
+    setHF({ footer: hf.footer + `<p style="text-align:center">${fieldSpan(kind, "", sw)}</p>` });
+    toast("Поле вставлено в нижний колонтитул");
   };
   const printDoc = () => setTimeout(() => window.print(), 50);
 
@@ -586,8 +753,8 @@ export default function App() {
     const h = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
       if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-        if (k === "s") { e.preventDefault(); saveDocx(); }
-        else if (k === "o") { e.preventDefault(); openFile(); }
+        if (k === "s" || e.code === "KeyS") { e.preventDefault(); void saveDocx(); }
+        else if (k === "o" || e.code === "KeyO") { e.preventDefault(); void openFile(); }
         else if (k === "p") { e.preventDefault(); printDoc(); }
         else if (k === "f") { e.preventDefault(); openFind(false); }
         else if (k === "h") { e.preventDefault(); openFind(true); }
@@ -595,6 +762,8 @@ export default function App() {
         else if (k === "k") { e.preventDefault(); ed.ref.current?.contains(document.activeElement) && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => r?.u && ed.insertHTML(`<a href="${esc(r.u)}">${esc(r.t || r.u)}</a>`)); }
         else if (k === "enter") { e.preventDefault(); ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); }
       }
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyS") { e.preventDefault(); void saveAs(); }
+      if (e.key === "F12" && !e.ctrlKey && !e.altKey) { e.preventDefault(); void (e.shiftKey ? saveDocx() : saveAs()); }
       const inField = !!(document.activeElement as HTMLElement | null)?.closest("input,textarea,select");
       if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
         const sel = window.getSelection(), root = ed.ref.current;
@@ -634,7 +803,7 @@ export default function App() {
   const ctx: AppCtx = {
     ed, page, setPage, pageDims, view, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
-    spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct, sh, openEquation,
+    spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct, sh, openEquation, insertField,
   };
   function commentAct(id: string, act: "delete" | "resolve" | "reply" | "goto") {
     if (act === "delete") deleteComment(id);
@@ -672,7 +841,7 @@ export default function App() {
   /* ---- page overlays ---- */
   const m = page.margins;
   const zoomF = zoom / 100;
-  const fillPage = (html: string, k: number) => html.replace(/(<span[^>]*data-field="page"[^>]*>)[^<]*(<\/span>)/g, `$1${k + 1}$2`);
+  const fillPage = (html: string, k: number) => fillFields(html, fieldVals(k));
   const headings = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("h1,h2,h3") ?? []);
   void ed.version;
 
@@ -714,8 +883,8 @@ export default function App() {
           )}
         </Pop>
         <span className="word-logo"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="3" fill="#185abd" /><rect x="1" y="1" width="18" height="18" rx="3" fill="url(#g)" opacity=".35" /><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#41a5ee" /><stop offset="1" stopColor="#103f91" /></linearGradient></defs><text x="10" y="14.5" fontSize="11" fontWeight="700" fill="#fff" textAnchor="middle" fontFamily="Segoe UI, Arial">W</text></svg></span>
-        <button className="doc-title" onClick={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))} title="Переименовать">{title}</button>
-        <span className="save-ic" title={saveState === "saved" ? "Автоматически сохранено локально" : "Сохранение…"}><Icon name="cloudOk" size={18} color={saveState === "saved" ? "#2f8f4d" : "#999"} /></span>
+        <button className="doc-title" onClick={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))} title={(docPath ?? "Документ не сохранён на диск") + " — нажмите, чтобы переименовать"}>{title}{fileDirty ? " •" : ""}</button>
+        <span className="save-ic" title={saveState === "dirty" ? "Есть несохранённые изменения (копия автовосстановления обновляется автоматически). Ctrl+S — сохранить" : docPath ? "Все изменения сохранены в файл" : "Нет несохранённых изменений"}><Icon name="cloudOk" size={18} color={saveState === "dirty" ? "#c27b00" : "#2f8f4d"} /></span>
         <div className="cmd-search-wrap">
           <div className="cmd-search">
             <Icon name="search" size={15} color="#616161" />
@@ -752,10 +921,12 @@ export default function App() {
               <Pop key={t} trigger={({ toggle, open }) => <button className={"tab" + (open ? " hover" : "")} onClick={toggle}>{t}</button>}>
                 {(close) => (
                   <FileMenu
-                    close={close} saved={saveState === "saved"} newDoc={newDoc} openFile={openFile} saveDocx={saveDocx} saveHtml={saveHtml} saveTxt={saveTxt} print={printDoc}
+                    close={close} dirty={fileDirty} hasPath={!!docPath} desktop={isDesktop()} recent={recents.list()} recentTick={recentTick}
+                    newDoc={newDoc} openFile={openFile} openRecent={(p) => void openPath(p)} saveDocx={saveDocx} saveAs={saveAs} saveCopy={saveCopy} closeDoc={closeDoc} reopen={reopenDoc}
+                    saveHtml={saveHtml} saveTxt={saveTxt} print={printDoc} recovery={openRecovery} props={propsDialog}
                     rename={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))}
                     versions={() => setVersionsOpen(true)} stats={() => statsInfo(ctx)} toast={toast}
-                    del={() => { if (window.confirm("Удалить содержимое документа?")) { snapshot(); ed.setHTML("<p><br></p>"); setComments([]); ed.bump(); } }}
+                    del={() => { if (window.confirm("Удалить содержимое документа? (можно отменить через Ctrl+Z)")) { snapshot(); ed.setHTML("<p><br></p>"); setComments([]); ed.bump(); } }}
                     copyText={() => { navigator.clipboard?.writeText(ed.getText()).then(() => toast("Текст скопирован")); }}
                     mail={() => { window.location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(ed.getText().slice(0, 1500))}`; }}
                   />
@@ -846,7 +1017,7 @@ export default function App() {
                     {(hf.header || view.headers) && (
                       <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: m.l * CM, right: m.r * CM }}>
                         {k === 0 && view.headers ? (
-                          <div className="hf-edit" data-ph="Верхний колонтитул" contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ header: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: hf.header }} />
+                          <div className="hf-edit" data-hf="header" data-ph="Верхний колонтитул" contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ header: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: hf.header }} />
                         ) : (
                           <div dangerouslySetInnerHTML={{ __html: fillPage(hf.header, k) }} />
                         )}
@@ -855,7 +1026,7 @@ export default function App() {
                     {(hf.footer || view.headers) && (
                       <div className={"hf hf-f" + (view.headers ? " show" : "")} style={{ top: (k + 1) * pageDims.h - 40 - 28, left: m.l * CM, right: m.r * CM }}>
                         {k === 0 && view.headers ? (
-                          <div className="hf-edit" data-ph="Нижний колонтитул" contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ footer: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: hf.footer }} />
+                          <div className="hf-edit" data-hf="footer" data-ph="Нижний колонтитул" contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ footer: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: hf.footer }} />
                         ) : (
                           <div dangerouslySetInnerHTML={{ __html: fillPage(hf.footer, k) }} />
                         )}
@@ -992,6 +1163,36 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* ===== unsaved changes ===== */}
+      {unsaved && (
+        <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="modal" role="alertdialog" aria-modal="true" aria-label="Несохранённые изменения" style={{ width: 460 }} onKeyDown={(e) => { if (e.key === "Escape") unsaved.resolve("cancel"); }}>
+            <div className="modal-h">AuraWord</div>
+            <div className="modal-b"><p className="text-[14px]">Сохранить изменения в документе «{title}»?</p><p className="text-[12px] text-[#616161] mt-2">Если не сохранить, изменения будут потеряны.</p></div>
+            <div className="modal-f">
+              <button className="btn primary" autoFocus onClick={() => unsaved.resolve("save")}>Сохранить</button>
+              <button className="btn" onClick={() => unsaved.resolve("discard")}>Не сохранять</button>
+              <button className="btn" onClick={() => unsaved.resolve("cancel")}>Отмена</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ===== AutoRecover ===== */}
+      {recoverList && recoverList.length > 0 && (
+        <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="Восстановление документов" style={{ width: 560 }}>
+            <div className="modal-h">Восстановление документов</div>
+            <div className="modal-b" style={{ maxHeight: 340, overflowY: "auto" }}>
+              <p className="text-[13px] mb-2">AuraWord был закрыт без сохранения. Найдены копии автовосстановления:</p>
+              {recoverList.map((m) => (
+                <div key={m.id} className="ver-row"><span title={m.path ?? ""}><b>{m.title}</b> · {new Date(m.saved_at * 1000).toLocaleString("ru-RU")}{m.path ? " · " + m.path.split(/[\\/]/).pop() : ""}</span>
+                  <span className="flex gap-2"><button className="btn" onClick={() => void restoreRecovery(m)}>Восстановить</button><button className="btn" onClick={() => void dropRecovery(m.id)}>Удалить</button></span></div>
+              ))}
+            </div>
+            <div className="modal-f"><button className="btn" onClick={() => { recoverList.forEach((m) => void dropRecovery(m.id)); }}>Удалить все</button><button className="btn primary" onClick={() => setRecoverList(null)}>Решить позже</button></div>
+          </div>
+        </div>
+      )}
       {versionsOpen && (
         <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
           <div className="modal" style={{ width: 460 }}>
@@ -1015,27 +1216,37 @@ export default function App() {
 
 /* ---------------- sub components ---------------- */
 function FileMenu(p: {
-  close: () => void; saved: boolean; newDoc: () => void; openFile: () => void; saveDocx: () => void; saveHtml: () => void; saveTxt: () => void; print: () => void;
+  close: () => void; dirty: boolean; hasPath: boolean; desktop: boolean; recent: { path: string; name: string }[]; recentTick: number;
+  newDoc: () => void; openFile: () => void; openRecent: (path: string) => void; saveDocx: () => void; saveAs: () => void; saveCopy: () => void; closeDoc: () => void; reopen: () => void;
+  saveHtml: () => void; saveTxt: () => void; print: () => void; recovery: () => void; props: () => void;
   rename: () => void; versions: () => void; stats: () => void; del: () => void; copyText: () => void; mail: () => void; toast: (m: string) => void;
 }) {
   const go = (f: () => void) => () => { p.close(); f(); };
-  const Sub = ({ children }: { children: ReactNode }) => <div className="menu-pop submenu" style={{ width: 250 }}>{children}</div>;
+  const Sub = ({ children }: { children: ReactNode }) => <div className="menu-pop submenu" style={{ width: 300 }}>{children}</div>;
   return (
     <div style={{ width: 260 }} className="file-menu">
-      <div className="file-auto"><Icon name="cloudOk" size={16} /><span>{p.saved ? "Автоматически сохранено локально" : "Сохранение…"}</span></div>
-      <div className="has-sub"><MenuItem icon="newDoc" label="Создать" chevron onClick={go(p.newDoc)} /><Sub><MenuItem icon="page" label="Пустой документ" onClick={go(p.newDoc)} /></Sub></div>
-      <div className="has-sub"><MenuItem icon="open" label="Открыть" chevron onClick={go(p.openFile)} /><Sub><MenuItem icon="open" label="Открыть файл (.docx, .html, .txt)…" hint="Ctrl+O" onClick={go(p.openFile)} /></Sub></div>
+      <div className="file-auto"><Icon name="cloudOk" size={16} /><span>{p.dirty ? "Есть несохранённые изменения" : p.hasPath ? "Сохранено в файл" : "Нет несохранённых изменений"}</span></div>
+      <MenuItem icon="newDoc" label="Создать" hint="" onClick={go(p.newDoc)} />
+      <div className="has-sub"><MenuItem icon="open" label="Открыть" chevron onClick={go(p.openFile)} /><Sub>
+        <MenuItem icon="open" label="Обзор… (.docx, .html, .txt)" hint="Ctrl+O" onClick={go(p.openFile)} />
+        <MenuSep />
+        {p.desktop ? (p.recent.length ? p.recent.map((r) => <MenuItem key={r.path} icon="page" label={<span title={r.path}>{r.name}</span>} onClick={go(() => p.openRecent(r.path))} />) : <MenuItem label="Последних документов нет" disabled />) : <MenuItem label="Список последних — только в приложении для Windows" disabled />}
+        <MenuSep />
+        <MenuItem icon="history" label="Восстановить несохранённые документы…" onClick={go(p.recovery)} />
+      </Sub></div>
+      <MenuItem icon="save" label="Сохранить" hint="Ctrl+S" onClick={go(p.saveDocx)} />
+      <MenuItem icon="save" label="Сохранить как…" hint="F12" onClick={go(p.saveAs)} />
+      <MenuItem icon="copyDoc" label="Сохранить копию…" onClick={go(p.saveCopy)} />
+      <MenuItem icon="open" label="Открыть повторно (с диска)" disabled={!p.hasPath} onClick={go(p.reopen)} />
+      <MenuItem label="Закрыть" onClick={go(p.closeDoc)} />
       <MenuSep />
-      <div className="has-sub"><MenuItem icon="share" label="Общий доступ" chevron /><Sub><MenuItem icon="copy" label="Скопировать текст" onClick={go(p.copyText)} /><MenuItem icon="markRead" label="Отправить по почте" onClick={go(p.mail)} /></Sub></div>
-      <div className="has-sub"><MenuItem icon="copyDoc" label="Создать копию" chevron /><Sub><MenuItem icon="save" label="Скачать копию (.docx)" hint="Ctrl+S" onClick={go(p.saveDocx)} /><MenuItem icon="save" label="Скачать копию (.html)" onClick={go(p.saveHtml)} /></Sub></div>
-      <div className="has-sub"><MenuItem icon="exportDoc" label="Экспорт" chevron /><Sub><MenuItem icon="save" label="Документ Word (.docx)" onClick={go(p.saveDocx)} /><MenuItem icon="print" label="PDF (через печать)" onClick={go(p.print)} /><MenuItem icon="save" label="Веб-страница (.html)" onClick={go(p.saveHtml)} /><MenuItem icon="save" label="Простой текст (.txt)" onClick={go(p.saveTxt)} /></Sub></div>
+      <div className="has-sub"><MenuItem icon="exportDoc" label="Экспорт" chevron /><Sub><MenuItem icon="save" label="Документ Word (.docx) — Сохранить как…" onClick={go(p.saveAs)} /><MenuItem icon="print" label="PDF (через печать)" onClick={go(p.print)} /><MenuItem icon="save" label="Веб-страница (.html)" onClick={go(p.saveHtml)} /><MenuItem icon="save" label="Простой текст (.txt)" onClick={go(p.saveTxt)} /></Sub></div>
+      <div className="has-sub"><MenuItem icon="share" label="Отправить" chevron /><Sub><MenuItem icon="copy" label="Скопировать текст" onClick={go(p.copyText)} /><MenuItem icon="markRead" label="Отправить текст по почте (mailto)" onClick={go(p.mail)} /></Sub></div>
       <MenuItem icon="print" label="Печать" hint="Ctrl+P" onClick={go(p.print)} />
       <MenuSep />
+      <div className="has-sub"><MenuItem icon="info" label="Сведения" chevron /><Sub><MenuItem icon="info" label="Свойства документа…" onClick={go(p.props)} /><MenuItem icon="stats" label="Статистика документа" onClick={go(p.stats)} /><MenuItem icon="history" label="Журнал версий" onClick={go(p.versions)} /></Sub></div>
       <MenuItem icon="rename" label="Переименовать" onClick={go(p.rename)} />
-      <MenuItem icon="move" label="Переместить файл" onClick={go(() => p.toast("Перемещение недоступно: файлы хранятся локально"))} />
-      <MenuItem icon="history" label="Журнал версий" onClick={go(p.versions)} />
-      <MenuItem icon="trash" label="Удалить" danger onClick={go(p.del)} />
-      <div className="has-sub"><MenuItem icon="info" label="Сведения" chevron /><Sub><MenuItem icon="stats" label="Статистика документа" onClick={go(p.stats)} /></Sub></div>
+      <MenuItem icon="trash" label="Очистить документ" danger onClick={go(p.del)} />
     </div>
   );
 }

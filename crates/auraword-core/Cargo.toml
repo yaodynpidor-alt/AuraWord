@@ -7,3 +7,4 @@ description = "AuraWord core: safe OPC/DOCX package inspection, import/export re
 [dependencies]
 zip = { version = "2", default-features = false, features = ["deflate"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.157"
