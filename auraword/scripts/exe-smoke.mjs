@@ -31,10 +31,10 @@ function setCdpRegistryPolicy(port) {
       const queried = execFileSync("reg.exe", ["query", key, "/v", valueName], {
         encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]
       });
-      const line = queried.split(/\\r?\\n/).find((item) =>
+      const line = queried.split(/\r?\n/).find((item) =>
         item.trim().toLowerCase().startsWith(valueName.toLowerCase() + " ")
       );
-      const match = line?.trim().match(/^\\S+\\s+(REG_[A-Z0-9_]+)\\s*(.*)$/i);
+      const match = line?.trim().match(/^\S+\s+(REG_[A-Z0-9_]+)\\s*(.*)$/i);
       if (match) previous = { type: match[1], data: match[2] };
     } catch { /* no prior per-app policy value */ }
     cdpRegistryOverride = { key, valueName, previous };
