@@ -38,23 +38,23 @@ function Find-Exe($entry) {
   if (-not [string]::IsNullOrWhiteSpace($location)) { $dirs += $location.Trim('"') }
   $displayIcon = [string]$entry.DisplayIcon
   if (-not [string]::IsNullOrWhiteSpace($displayIcon)) {
-    $iconPath = $displayIcon -replace '"', '' -replace ',\\d+
+    $iconPath = $displayIcon -replace '"', '' -replace ',\d+
 function Find-AssociationProgIds([string]$installDir) {
   $hits = @()
   if ([string]::IsNullOrWhiteSpace($installDir)) { return $hits }
-  foreach ($root in "HKCU:\\Software\\Classes", "HKLM:\\Software\\Classes") {
+  foreach ($root in "HKCU:\Software\Classes", "HKLM:\Software\Classes") {
     foreach ($k in Get-ChildItem $root -ErrorAction SilentlyContinue) {
       $childName = [string]$k.PSChildName
       $keyPath = [string]$k.PSPath
       if ([string]::IsNullOrWhiteSpace($childName) -or [string]::IsNullOrWhiteSpace($keyPath)) { continue }
       if ($childName.StartsWith(".", [StringComparison]::Ordinal)) { continue }
-      $cmd = Join-Path $keyPath "shell\\open\\command"
+      $cmd = Join-Path $keyPath "shell\open\command"
       if (Test-Path $cmd) {
         $props = Get-ItemProperty $cmd -ErrorAction SilentlyContinue
         $v = [string]$props.'(default)'
         if (-not [string]::IsNullOrWhiteSpace($v) -and
             $v.IndexOf($installDir, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-          $hits += "$root\\$childName -> $v"
+          $hits += "$root\$childName -> $v"
         }
       }
     }
