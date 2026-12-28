@@ -4,7 +4,7 @@
 // frameless shell (own caption buttons), DOCX opened through the Rust core, typing, formatting, Ctrl+S atomic save, Ribbon tabs; screenshots are saved to outDir.
 import { chromium } from "playwright";
 import JSZip from "jszip";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +16,53 @@ const exe = path.resolve(process.argv[2] || "");
 const out = path.resolve(process.argv[3] || "smoke-out");
 const label = process.argv[4] || "exe";
 const results = [];
+
+// Runtime 150+ can ignore WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS for elevated hosts.
+// Use the documented per-app HKLM WebView2 policy on the ephemeral CI runner as well.
+// Restore the previous value on process exit; this is test instrumentation only.
+let cdpRegistryOverride = null;
+function setCdpRegistryPolicy(port) {
+  if (process.platform !== "win32") return;
+  const key = "HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments";
+  const valueName = path.basename(exe);
+  if (!cdpRegistryOverride) {
+    let previous = null;
+    try {
+      const queried = execFileSync("reg.exe", ["query", key, "/v", valueName], {
+        encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]
+      });
+      const line = queried.split(/\\r?\\n/).find((item) =>
+        item.trim().toLowerCase().startsWith(valueName.toLowerCase() + " ")
+      );
+      const match = line?.trim().match(/^\\S+\\s+(REG_[A-Z0-9_]+)\\s*(.*)$/i);
+      if (match) previous = { type: match[1], data: match[2] };
+    } catch { /* no prior per-app policy value */ }
+    cdpRegistryOverride = { key, valueName, previous };
+  }
+  try {
+    execFileSync("reg.exe", ["add", key, "/v", valueName, "/t", "REG_SZ",
+      "/d", `--remote-debugging-port=${port}`, "/f"], { stdio: "ignore" });
+    console.log("Configured temporary WebView2 CDP policy for " + valueName + " on port " + port);
+  } catch (error) {
+    console.warn("Could not set HKLM WebView2 CDP policy; relying on inherited environment variable: " + error.message);
+  }
+}
+function restoreCdpRegistryPolicy() {
+  if (!cdpRegistryOverride) return;
+  const { key, valueName, previous } = cdpRegistryOverride;
+  try {
+    if (previous) {
+      execFileSync("reg.exe", ["add", key, "/v", valueName, "/t", previous.type,
+        "/d", previous.data, "/f"], { stdio: "ignore" });
+    } else {
+      execFileSync("reg.exe", ["delete", key, "/v", valueName, "/f"], { stdio: "ignore" });
+    }
+  } catch (error) {
+    console.warn("Could not fully restore temporary WebView2 CDP policy: " + error.message);
+  }
+  cdpRegistryOverride = null;
+}
+process.once("exit", restoreCdpRegistryPolicy);
 if (!fs.existsSync(exe)) { console.error("EXE not found: " + exe); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
 let fail = 0;
@@ -42,6 +89,7 @@ fs.writeFileSync(doc, await z.generateAsync({ type: "nodebuffer" }));
 // remote debugging is enabled ONLY for this test process (env of the child), on a free loopback port; it is not part of the product
 const PORT = await freePort();
 const PORT2 = await freePort();
+setCdpRegistryPolicy(PORT);
 const child = spawn(exe, [doc], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: "ignore" });
 child.on("error", (e) => { exited = "spawn error: " + e.message; });
 let exited = null;
@@ -121,6 +169,7 @@ ok(errors.length === 0, "no JS errors in the window", errors.join(" | "));
 await browser.close().catch(() => {});
 killTree(child);
 await sleep(2500);
+setCdpRegistryPolicy(PORT2);
 const child2 = spawn(exe, [doc], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT2}` }, stdio: "ignore" });
 let up2 = false;
 for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT2}/json/version`)).ok) { up2 = true; break; } } catch { /* wait */ } await sleep(1000); }
