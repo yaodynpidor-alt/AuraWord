@@ -785,7 +785,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       }
     }
   }
-  try { res.props = readProps(await zip.file("docProps/core.xml")?.async("string"), await zip.file("docProps/app.xml")?.async("string")); } catch { /* damaged properties never block opening */ }
+  try { res.props = readProps(await zip.file("docProps/core.xml")?.async("string"), await zip.file("docProps/app.xml")?.async("string"), await zip.file("docProps/custom.xml")?.async("string")); } catch { /* damaged properties never block opening */ }
   if (cmts.list.length) {
     for (const c of cmts.list) { const m = new RegExp(`<span class="cm" data-cid="${c.id}">([\\s\\S]*?)</span>`).exec(res.html); c.quote = m ? m[1].replace(/<[^>]*>/g, "").slice(0, 120) : ""; }
     res.comments = cmts.list;

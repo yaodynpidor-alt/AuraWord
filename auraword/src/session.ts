@@ -1,12 +1,21 @@
 /* Document session: what a "current file" is, how its state is serialized for AutoRecover,
- * per-document isolated version history, and the Recent list. */
+ * per-document isolated version history, and the Recent list with pinning & folder info. */
 import type { DocProps } from "./docProps";
 
 export interface DocSnapshot {
-  v: 1; html: string; title: string; comments: unknown[]; hf: { header: string; footer: string; firstHeader?: string; firstFooter?: string; evenHeader?: string; evenFooter?: string }; page: unknown; props: DocProps;
+  v: 1;
+  html: string;
+  title: string;
+  comments: unknown[];
+  hf: { header: string; footer: string; firstHeader?: string; firstFooter?: string; evenHeader?: string; evenFooter?: string };
+  page: unknown;
+  props: DocProps;
   /** path of the original file on disk (desktop) — kept so that "Save" after recovery still targets it */
   path: string | null;
+  /** serialized unknown DOCX package summary/entries so AutoRecover preserves kept package data */
+  keptData?: { lost: string[]; entries: Record<string, string>; rels?: Record<string, string>; cts?: Record<string, string> } | null;
 }
+
 export const newId = (): string => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(16).slice(2) + Date.now().toString(16)).slice(0, 32);
 
 /** cheap content signature (djb2 over the serialized state) used to decide "is the document different from what is on disk" */
@@ -84,16 +93,40 @@ export const versionStore = {
 
 /* ---- Recent documents ---- */
 const LS_RECENT = "auraword.recent";
-export interface RecentEntry { path: string; name: string; at: number }
+export interface RecentEntry { path: string; name: string; at: number; pinned?: boolean; folder?: string; size?: number }
+const folderOf = (p: string) => {
+  const m = /^(.*)[\\/][^\\/]+$/.exec(p);
+  return m ? m[1] : "";
+};
+const sortRecents = (l: RecentEntry[]) =>
+  [...l].sort((a, b) => (a.pinned ? 1 : 0) !== (b.pinned ? 1 : 0) ? (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) : b.at - a.at);
+
 export const recents = {
-  list(): RecentEntry[] { try { const l = JSON.parse(localStorage.getItem(LS_RECENT) || "[]"); return Array.isArray(l) ? l.filter((e) => e && typeof e.path === "string") : []; } catch { return []; } },
-  add(path: string) {
+  list(): RecentEntry[] {
+    try {
+      const l = JSON.parse(localStorage.getItem(LS_RECENT) || "[]");
+      return Array.isArray(l) ? sortRecents(l.filter((e) => e && typeof e.path === "string")) : [];
+    } catch { return []; }
+  },
+  add(path: string, size?: number) {
+    const existing = recents.list().find((e) => e.path.toLowerCase() === path.toLowerCase());
     const name = path.split(/[\\/]/).pop() ?? path;
     const l = recents.list().filter((e) => e.path.toLowerCase() !== path.toLowerCase());
-    l.unshift({ path, name, at: Date.now() });
-    try { localStorage.setItem(LS_RECENT, JSON.stringify(l.slice(0, 15))); } catch { /* storage full: recent list is a convenience only */ }
+    l.unshift({ path, name, at: Date.now(), pinned: existing?.pinned ?? false, folder: folderOf(path), size: size ?? existing?.size });
+    const pinned = l.filter((e) => e.pinned);
+    const unpinned = l.filter((e) => !e.pinned).slice(0, Math.max(0, 25 - pinned.length));
+    try { localStorage.setItem(LS_RECENT, JSON.stringify([...pinned, ...unpinned])); } catch { /* ignore */ }
   },
-  remove(path: string) { try { localStorage.setItem(LS_RECENT, JSON.stringify(recents.list().filter((e) => e.path !== path))); } catch { /* ignore */ } },
+  togglePin(path: string) {
+    const l = recents.list().map((e) => (e.path === path ? { ...e, pinned: !e.pinned } : e));
+    try { localStorage.setItem(LS_RECENT, JSON.stringify(sortRecents(l))); } catch { /* ignore */ }
+  },
+  remove(path: string) {
+    try { localStorage.setItem(LS_RECENT, JSON.stringify(recents.list().filter((e) => e.path !== path))); } catch { /* ignore */ }
+  },
+  clearUnpinned() {
+    try { localStorage.setItem(LS_RECENT, JSON.stringify(recents.list().filter((e) => e.pinned))); } catch { /* ignore */ }
+  },
   clear() { localStorage.removeItem(LS_RECENT); },
 };
 
@@ -102,4 +135,4 @@ export interface FsHandle { name: string; getFile(): Promise<File>; createWritab
 type W = { showSaveFilePicker?: (o: unknown) => Promise<FsHandle>; showOpenFilePicker?: (o: unknown) => Promise<FsHandle[]> };
 export const hasFsAccess = () => typeof window !== "undefined" && typeof (window as unknown as W).showSaveFilePicker === "function";
 export const pickSaveHandle = (name: string) => (window as unknown as W).showSaveFilePicker!({ suggestedName: name, types: [{ description: "Документ Word", accept: { "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"] } }] });
-export const pickOpenHandle = async () => (await (window as unknown as W).showOpenFilePicker!({ multiple: false, types: [{ description: "Документы", accept: { "application/octet-stream": [".docx", ".html", ".htm", ".txt", ".md"] } }] }))[0];
+export const pickOpenHandle = async () => (await (window as unknown as W).showOpenFilePicker!({ multiple: false, types: [{ description: "Документы", accept: { "application/octet-stream": [".docx", ".dotx", ".dotm", ".doc", ".rtf", ".odt", ".html", ".htm", ".txt", ".md", ".pdf"] } }] }))[0];

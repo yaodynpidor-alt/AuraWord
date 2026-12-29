@@ -362,17 +362,6 @@ export function insertToc(c: AppCtx) {
   root.querySelector("[data-toc]")?.remove();
   c.ed.insertHTML(html + "<p><br></p>");
 }
-function updateToc(c: AppCtx) {
-  const root = c.ed.ref.current!;
-  const old = root.querySelector("[data-toc]");
-  if (!old) return;
-  const html = buildToc(c);
-  if (html) {
-    old.outerHTML = html;
-    c.ed.bump();
-    c.toast("Оглавление обновлено");
-  } else c.toast("В документе нет заголовков");
-}
 
 const SYMBOLS = "© ® ™ § ¶ † ‡ • … ‰ ° ± × ÷ ≠ ≈ ≤ ≥ ∞ √ ∑ ∏ ∫ ∂ ∆ π Ω α β γ δ λ μ σ φ ← → ↑ ↓ ↔ ⇒ ⇔ € £ ¥ ¢ № ½ ¼ ¾ ² ³ « » „ “ ” — –".split(" ");
 const EMOJIS = "😀 😃 😄 😁 😆 😅 😂 🙂 😉 😊 😍 😘 😎 🤔 😐 😢 😭 😡 👍 👎 👏 🙏 💪 🎉 🔥 ⭐ ❤️ ✅ ❌ ⚠️ 💡 📌 📎 📅 📧 ☀️ 🌧️ 🚀".split(" ");
@@ -807,6 +796,13 @@ function Insert({ c }: { c: AppCtx }) {
           )}
         </Pop>
         <Big icon="textbox" label={"Текстовое\nполе"} onClick={() => c.sh.startDraw("rect", { tx: true })} />
+        <Big icon="stats" label="Диаграмма" onClick={() => c.openChartModal(null)} />
+        <Big icon="shapes" label="Значки" onClick={c.openIconsModal} />
+        <Big icon="highlight" label="Рисовать" onClick={c.openInkModal} />
+        <Big icon="picture" label={"Снимок\nэкрана"} onClick={c.captureScreenClip} />
+      </Group>
+      <Group label="Текст">
+        <Big icon="open" label={"Текст из\nфайла"} onClick={c.insertTextFromFile} />
       </Group>
       <Group label="Ссылки">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="link" label="Ссылка" chev onClick={toggle} />}>
@@ -847,18 +843,23 @@ function Insert({ c }: { c: AppCtx }) {
                     <MenuItem icon="trash" label="Удалить все закладки" onClick={() => { bms.forEach((b) => b.remove()); ed.bump(); close(); }} />
                   </>
                 )}
+                <MenuSep />
+                <MenuItem icon="settings" label="Управление закладками…" onClick={() => { close(); c.openBookmarksModal(); }} />
               </div>
             );
           }}
         </Pop>
       </Group>
-      <Group label="Носитель"><Big icon="video" label={"Видео из\nИнтернета"} onClick={() => c.ask("Видео из Интернета", [{ key: "u", label: "Ссылка YouTube / Vimeo" }]).then((r) => {
-        if (!r?.u) return;
-        const m = r.u.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/);
-        const lh = m ? null : linkHref(r.u);
-        if (!m && !lh) { c.toast("Недопустимый адрес: разрешены http(s), mailto, tel"); return; }
-        ed.insertHTML(m ? `<div class="aw-video" contenteditable="false"><iframe width="480" height="270" src="https://www.youtube.com/embed/${m[1]}" frameborder="0" allowfullscreen></iframe></div><p><br></p>` : `<p><a href="${esc(lh!)}">${esc(r.u)}</a></p>`);
-      })} /></Group>
+      <Group label="Носитель">
+        <Big icon="video" label={"Видео из\nИнтернета"} onClick={() => c.ask("Видео из Интернета", [{ key: "u", label: "Ссылка YouTube / Vimeo" }]).then((r) => {
+          if (!r?.u) return;
+          const m = r.u.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/);
+          const lh = m ? null : linkHref(r.u);
+          if (!m && !lh) { c.toast("Недопустимый адрес: разрешены http(s), mailto, tel"); return; }
+          ed.insertHTML(m ? `<div class="aw-video" contenteditable="false"><iframe width="480" height="270" src="https://www.youtube.com/embed/${m[1]}" frameborder="0" allowfullscreen></iframe></div><p><br></p>` : `<p><a href="${esc(lh!)}">${esc(r.u)}</a></p>`);
+        })} />
+        <Big icon="video" label={"Аудио /\nВидео файл"} onClick={c.insertMediaFile} />
+      </Group>
       <Group label="Примечания"><Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} /></Group>
       <Group label="Колонтитулы">
         <Big icon="header" label="Колонтитулы" active={c.view.headers} onClick={() => c.toggleView("headers")} />
@@ -882,6 +883,9 @@ function Insert({ c }: { c: AppCtx }) {
                   {FIELDS.filter((f) => f.group === g).map((f) => <MenuItem key={f.kind} label={f.label} hint={f.instr.split(" ")[0]} onClick={() => { c.insertField(f.kind); close(); }} />)}
                 </div>
               ))}
+              <MenuSep />
+              <MenuItem icon="field" label="Другие поля (48+ полей Word)…" onClick={() => { close(); c.openInsertFieldModal(); }} />
+              <MenuItem icon="refresh" label="Обновить все поля (F9)" onClick={() => { close(); c.updateAllFields(); }} />
               <div style={{ padding: "6px 12px", fontSize: 11, color: "#616161" }}>Это настоящие поля Word (PAGE, NUMPAGES, DATE …): в DOCX они сохраняются с инструкцией и обновляются в Word.</div>
             </div>
           )}
@@ -1046,7 +1050,8 @@ function References({ c }: { c: AppCtx }) {
       <Group label="Оглавление">
         <Big icon="toc" label={"Вставить\nоглавление"} onClick={() => insertToc(c)} />
         <div className="rb-col">
-          <SmallRow icon="refresh" label="Обновить оглавление" disabled={!hasToc} onClick={() => updateToc(c)} />
+          <SmallRow icon="settings" label="Параметры оглавления…" onClick={c.openTocOptionsModal} />
+          <SmallRow icon="refresh" label="Обновить все поля (F9)" onClick={c.updateAllFields} />
           <SmallRow icon="trash" label="Удалить оглавление" disabled={!hasToc} onClick={() => { ed.ref.current?.querySelector("[data-toc]")?.remove(); ed.bump(); }} />
         </div>
       </Group>
@@ -1054,60 +1059,24 @@ function References({ c }: { c: AppCtx }) {
         <Big icon="footnote" label={"Вставить\nсноску"} onClick={() => addNote(c, "fn")} />
         <div className="rb-col">
           <SmallRow icon="endnote" label="Вставить концевую сноску" onClick={() => addNote(c, "en")} />
-          <SmallRow icon="showFn" label="Показывать сноски" disabled={!hasFn} onClick={() => ed.ref.current?.querySelector(".fn-area")?.scrollIntoView({ block: "center" })} />
-          <SmallRow icon="showEn" label="Показывать концевые сноски" disabled={!hasEn} onClick={() => ed.ref.current?.querySelector(".en-area")?.scrollIntoView({ block: "center" })} />
+          <SmallRow icon="settings" label="Параметры сносок…" onClick={c.openFootnoteOptionsModal} />
+          <SmallRow icon="showFn" label="Перейти к сноскам" disabled={!hasFn && !hasEn} onClick={() => (ed.ref.current?.querySelector(".fn-area") || ed.ref.current?.querySelector(".en-area"))?.scrollIntoView({ block: "center" })} />
         </div>
       </Group>
-      <Group label="Ссылка и список литературы">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="cite" label="Ссылки" chev onClick={toggle} />}>
-          {(close) => {
-            const parseCite = (raw: string): { a: string; t: string; y: string; s?: string } => {
-              if (raw.startsWith("{")) {
-                try {
-                  const j = JSON.parse(raw) as { a?: string; t?: string; y?: string; s?: string };
-                  return { a: j.a ?? "", t: j.t ?? "", y: j.y ?? "", s: j.s };
-                } catch { /* fallback to legacy pipe format */ }
-              }
-              const parts = raw.split("|");
-              return { a: parts[0] ?? "", t: parts[1] ?? "", y: parts[2] ?? "" };
-            };
-            const formatBib = (src: { a: string; t: string; y: string }, style: string) => {
-              if (style === "gost") return `${src.a} ${src.t}. — ${src.y}.`;
-              if (style === "apa") return `${src.a} (${src.y}). ${src.t}.`;
-              return `${src.a}. ${src.t} (${src.y})`;
-            };
-            return (
-              <div style={{ width: 280 }}>
-                <MenuItem icon="plus" label="Вставить ссылку на источник…" onClick={() => {
-                  close();
-                  c.ask("Источник", [
-                    { key: "a", label: "Автор" },
-                    { key: "t", label: "Название" },
-                    { key: "y", label: "Год", type: "number" },
-                  ]).then((r) => {
-                    if (!r?.a) return;
-                    const data = JSON.stringify({ a: r.a, t: r.t || "", y: r.y || "" });
-                    ed.insertHTML(`<span class="cite" data-src="${esc(data)}">(${esc(r.a)}${r.y ? ", " + esc(r.y) : ""})</span>&nbsp;`);
-                  });
-                }} />
-                <MenuItem icon="list" label="Вставить список литературы (ГОСТ)" onClick={() => {
-                  const items = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>(".cite") ?? []).map((e) => parseCite(e.dataset.src || "")).filter((x) => x.a || x.t);
-                  if (!items.length) { c.toast("Сначала вставьте ссылки на источники"); close(); return; }
-                  const uniq = Array.from(new Set(items.map((i) => formatBib(i, "gost")))).sort((a, b) => a.localeCompare(b, "ru"));
-                  ed.insertHTML(`<p class="toc-title">Список литературы</p>${uniq.map((u) => `<p>${esc(u)}</p>`).join("")}`);
-                  close();
-                }} />
-                <MenuItem icon="list" label="Вставить список литературы (APA)" onClick={() => {
-                  const items = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>(".cite") ?? []).map((e) => parseCite(e.dataset.src || "")).filter((x) => x.a || x.t);
-                  if (!items.length) { c.toast("Сначала вставьте ссылки на источники"); close(); return; }
-                  const uniq = Array.from(new Set(items.map((i) => formatBib(i, "apa")))).sort((a, b) => a.localeCompare(b, "ru"));
-                  ed.insertHTML(`<p class="toc-title">Список литературы</p>${uniq.map((u) => `<p>${esc(u)}</p>`).join("")}`);
-                  close();
-                }} />
-              </div>
-            );
-          }}
-        </Pop>
+      <Group label="Ссылки и источники">
+        <Big icon="cite" label={"Диспетчер\nисточников"} onClick={c.openSourceManagerModal} />
+        <div className="rb-col">
+          <SmallRow icon="bookmark" label="Закладки…" onClick={c.openBookmarksModal} />
+          <SmallRow icon="field" label="Вставить поле…" onClick={c.openInsertFieldModal} />
+        </div>
+      </Group>
+      <Group label="Названия и указатели">
+        <Big icon="info" label={"Вставить\nподпись"} onClick={c.openCaptionModal} />
+        <Big icon="link" label={"Перекрёстная\nссылка"} onClick={c.openCrossRefModal} />
+        <div className="rb-col">
+          <SmallRow icon="list" label="Указатель (XE / INDEX)…" onClick={c.openIndexEntryModal} />
+          <SmallRow icon="toc" label="Таблица ссылок (TA / TOA)…" onClick={c.openToaModal} />
+        </div>
       </Group>
     </>
   );
@@ -1296,8 +1265,18 @@ function View({ c }: { c: AppCtx }) {
         <Big icon="ruler" label="Линейка" active={c.view.ruler} onClick={() => c.toggleView("ruler")} />
         <Big icon="navigation" label="Навигация" active={c.view.nav} onClick={() => c.toggleView("nav")} />
         <Big icon="header" label="Колонтитулы" active={c.view.headers} onClick={() => c.toggleView("headers")} />
+        <Big icon="layers" label={"Область\nвыделения"} active={c.selectionPane} onClick={() => c.setSelectionPane(!c.selectionPane)} />
         <Big icon="footnote" label="Сноски" disabled={!hasFn} onClick={() => c.ed.ref.current?.querySelector(".fn-area")?.scrollIntoView({ block: "center" })} />
         <Big icon="endnote" label={"Концевые\nсноски"} disabled={!hasEn} onClick={() => c.ed.ref.current?.querySelector(".en-area")?.scrollIntoView({ block: "center" })} />
+      </Group>
+      <Group label="Окно">
+        <Big icon="newDoc" label={"Новое\nокно"} onClick={c.newWindowTab} />
+        <div className="rb-col">
+          <SmallRow icon="breaks" label="Разделить окно" open={c.splitView} onClick={() => c.setSplitView(!c.splitView)} />
+          <SmallRow icon="singlePage" label="Рядом (сравнение)" open={c.compareView} disabled={c.openDocsCount < 2} onClick={() => c.setCompareView(!c.compareView)} />
+          <SmallRow icon="refresh" label="Синхр. прокрутка" open={c.syncScroll} disabled={!c.compareView} onClick={() => c.setSyncScroll(!c.syncScroll)} />
+        </div>
+        <Big icon="info" label={"Только\nчтение"} active={c.readOnly} onClick={() => c.setReadOnly(!c.readOnly)} />
       </Group>
     </>
   );
@@ -1514,6 +1493,9 @@ function ImageTab({ c }: { c: AppCtx }) {
         <Big icon="justify" label={"В тексте"} onClick={() => set((i) => { i.style.float = "none"; i.style.display = "inline"; i.style.margin = ""; })} />
       </Group>
       <Group label="Формат">
+        <Big icon="settings" label={"Формат\nрисунка…"} onClick={c.openImageFormatModal} />
+        <Big icon="layers" label={"Область\nвыделения"} active={c.selectionPane} onClick={() => c.setSelectionPane(!c.selectionPane)} />
+        <Big icon="info" label="Подпись" onClick={c.openCaptionModal} />
         <Big icon="borders" label="Граница" onClick={() => set((i) => { i.style.border = i.style.border ? "" : "2px solid #1f5fbf"; })} />
         <Big icon="orientation" label="Повернуть" onClick={() => set((i) => { const m = /rotate\((-?\d+)deg\)/.exec(i.style.transform); i.style.transform = `rotate(${((m ? +m[1] : 0) + 90) % 360}deg)`; })} />
         <Big icon="info" label={"Замещающий\nтекст"} onClick={() => c.ask("Замещающий текст", [{ key: "a", label: "Описание", value: img?.alt }]).then((r) => r && set((i) => { i.alt = r.a; }))} />

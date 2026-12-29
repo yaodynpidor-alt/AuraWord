@@ -235,3 +235,161 @@ export function hfOoxmlToHtml(xml: string): { html: string; fields: number } {
   const html = out.join("");
   return { html: /^(<p><br><\/p>)*$/.test(html) ? "" : html, fields };
 }
+
+/* ------------------------------------------------------------------ Extended Word Fields Catalog (Insert Field modal & F9 updater) ------------------------------------------------------------------ */
+export type ExtendedFieldGroup = "Нумерация" | "Дата и время" | "Сведения о документе" | "Ссылки и указатели" | "Пользователь и прочее";
+export interface ExtendedFieldDef {
+  id: string;
+  instr: string;
+  label: string;
+  desc: string;
+  group: ExtendedFieldGroup;
+  defaultSwitch?: string;
+}
+
+export const EXTENDED_FIELDS: ExtendedFieldDef[] = [
+  // Нумерация
+  { id: "PAGE", instr: "PAGE", label: "Номер страницы", desc: "Номер текущей страницы.", group: "Нумерация" },
+  { id: "NUMPAGES", instr: "NUMPAGES", label: "Число страниц", desc: "Общее количество страниц в документе.", group: "Нумерация" },
+  { id: "SECTION", instr: "SECTION", label: "Номер раздела", desc: "Номер текущего раздела.", group: "Нумерация" },
+  { id: "SECTIONPAGES", instr: "SECTIONPAGES", label: "Страниц в разделе", desc: "Число страниц в текущем разделе.", group: "Нумерация" },
+  { id: "PAGEREF", instr: "PAGEREF", label: "Ссылка на страницу (PAGEREF)", desc: "Номер страницы, на которой находится закладка.", group: "Нумерация" },
+  { id: "SEQ", instr: "SEQ", label: "Порядковый номер (SEQ)", desc: "Автоматическая нумерация рисунков, таблиц и формул.", group: "Нумерация", defaultSwitch: "Figure" },
+  { id: "LISTNUM", instr: "LISTNUM", label: "Номер списка (LISTNUM)", desc: "Вставляет очередной номер многоуровневого списка.", group: "Нумерация" },
+  // Дата и время
+  { id: "DATE", instr: "DATE", label: "Дата", desc: "Текущая дата.", group: "Дата и время", defaultSwitch: '\\@ "dd.MM.yyyy"' },
+  { id: "TIME", instr: "TIME", label: "Время", desc: "Текущее время.", group: "Дата и время", defaultSwitch: '\\@ "HH:mm"' },
+  { id: "SAVEDATE", instr: "SAVEDATE", label: "Дата сохранения", desc: "Дата последнего сохранения документа.", group: "Дата и время", defaultSwitch: '\\@ "dd.MM.yyyy HH:mm"' },
+  { id: "CREATEDATE", instr: "CREATEDATE", label: "Дата создания", desc: "Дата создания документа.", group: "Дата и время", defaultSwitch: '\\@ "dd.MM.yyyy HH:mm"' },
+  { id: "PRINTDATE", instr: "PRINTDATE", label: "Дата печати", desc: "Дата последней печати документа.", group: "Дата и время", defaultSwitch: '\\@ "dd.MM.yyyy"' },
+  { id: "EDITTIME", instr: "EDITTIME", label: "Время правки", desc: "Общее время редактирования (мин).", group: "Дата и время" },
+  // Сведения о документе
+  { id: "FILENAME", instr: "FILENAME", label: "Имя файла", desc: "Имя файла документа.", group: "Сведения о документе" },
+  { id: "FILESIZE", instr: "FILESIZE", label: "Размер файла", desc: "Приблизительный размер документа в КБ.", group: "Сведения о документе" },
+  { id: "TITLE", instr: "TITLE", label: "Название", desc: "Свойство «Название» из сведений о документе.", group: "Сведения о документе" },
+  { id: "AUTHOR", instr: "AUTHOR", label: "Автор", desc: "Автор документа.", group: "Сведения о документе" },
+  { id: "LASTSAVEDBY", instr: "LASTSAVEDBY", label: "Кем сохранён", desc: "Пользователь, сохранивший документ последним.", group: "Сведения о документе" },
+  { id: "SUBJECT", instr: "SUBJECT", label: "Тема", desc: "Тема документа.", group: "Сведения о документе" },
+  { id: "KEYWORDS", instr: "KEYWORDS", label: "Ключевые слова", desc: "Ключевые слова документа.", group: "Сведения о документе" },
+  { id: "COMMENTS", instr: "COMMENTS", label: "Примечания", desc: "Описание документа.", group: "Сведения о документе" },
+  { id: "NUMWORDS", instr: "NUMWORDS", label: "Число слов", desc: "Количество слов в документе.", group: "Сведения о документе" },
+  { id: "NUMCHARS", instr: "NUMCHARS", label: "Число знаков", desc: "Количество символов в документе.", group: "Сведения о документе" },
+  { id: "DOCPROPERTY", instr: "DOCPROPERTY", label: "Свойство документа", desc: "Произвольное или стандартное свойство (Company, Manager и др.).", group: "Сведения о документе", defaultSwitch: "Company" },
+  { id: "TEMPLATE", instr: "TEMPLATE", label: "Шаблон", desc: "Имя шаблона, на основе которого создан документ.", group: "Сведения о документе" },
+  // Ссылки и указатели
+  { id: "REF", instr: "REF", label: "Перекрёстная ссылка (REF)", desc: "Вставляет текст закладки.", group: "Ссылки и указатели" },
+  { id: "NOTEREF", instr: "NOTEREF", label: "Ссылка на сноску (NOTEREF)", desc: "Вставляет метку существующей сноски.", group: "Ссылки и указатели" },
+  { id: "HYPERLINK", instr: "HYPERLINK", label: "Гиперссылка", desc: "Переход по адресу URL или закладке.", group: "Ссылки и указатели" },
+  { id: "TOC", instr: "TOC", label: "Оглавление (TOC)", desc: "Автоматически обновляемое оглавление.", group: "Ссылки и указатели", defaultSwitch: '\\o "1-3" \\h' },
+  { id: "INDEX", instr: "INDEX", label: "Предметный указатель (INDEX)", desc: "Собирает записи XE в алфавитный указатель.", group: "Ссылки и указатели" },
+  { id: "XE", instr: "XE", label: "Запись указателя (XE)", desc: "Скрытая метка элемента предметного указателя.", group: "Ссылки и указатели" },
+  { id: "TOA", instr: "TOA", label: "Таблица ссылок (TOA)", desc: "Собирает записи TA по категориям.", group: "Ссылки и указатели" },
+  { id: "TA", instr: "TA", label: "Элемент таблицы ссылок (TA)", desc: "Скрытая метка ссылки для TOA.", group: "Ссылки и указатели" },
+  { id: "CITATION", instr: "CITATION", label: "Ссылка на источник (CITATION)", desc: "Динамическая цитата из диспетчера источников.", group: "Ссылки и указатели" },
+  { id: "BIBLIOGRAPHY", instr: "BIBLIOGRAPHY", label: "Список литературы", desc: "Обновляемая библиография по источникам документа.", group: "Ссылки и указатели" },
+  { id: "STYLEREF", instr: "STYLEREF", label: "Ссылка на стиль (STYLEREF)", desc: "Текст ближайшего заголовка указанного уровня.", group: "Ссылки и указатели", defaultSwitch: '"Heading 1"' },
+  // Пользователь и прочее
+  { id: "USERNAME", instr: "USERNAME", label: "Имя пользователя", desc: "Имя из параметров Word Options.", group: "Пользователь и прочее" },
+  { id: "USERINITIALS", instr: "USERINITIALS", label: "Инициалы", desc: "Инициалы пользователя.", group: "Пользователь и прочее" },
+  { id: "SYMBOL", instr: "SYMBOL", label: "Символ (SYMBOL)", desc: "Символ по десятичному коду Unicode.", group: "Пользователь и прочее", defaultSwitch: "169" },
+  { id: "FORMULA", instr: "=", label: "Формула (=)", desc: "Простое вычисление арифметического выражения.", group: "Пользователь и прочее", defaultSwitch: "2+2" },
+  { id: "MERGEFIELD", instr: "MERGEFIELD", label: "Поле слияния", desc: "Заполнитель для слияния данных.", group: "Пользователь и прочее", defaultSwitch: "Имя" },
+  { id: "IF", instr: "IF", label: "Условие (IF)", desc: "Условный вывод текста.", group: "Пользователь и прочее", defaultSwitch: '1 = 1 "Да" "Нет"' },
+  { id: "QUOTE", instr: "QUOTE", label: "Буквальный текст (QUOTE)", desc: "Вставляет заданный текст как поле.", group: "Пользователь и прочее" },
+  { id: "FILLIN", instr: "FILLIN", label: "Запрос (FILLIN)", desc: "Поле-приглашение для заполнения.", group: "Пользователь и прочее" },
+  { id: "INFO", instr: "INFO", label: "Инфо-поле (INFO)", desc: "Служебные сведения о документе.", group: "Пользователь и прочее", defaultSwitch: "numwords" },
+  { id: "ADVANCE", instr: "ADVANCE", label: "Смещение (ADVANCE)", desc: "Позиционирование последующего текста.", group: "Пользователь и прочее" },
+  { id: "REVNUM", instr: "REVNUM", label: "Номер редакции", desc: "Номер текущей версии/правки документа.", group: "Пользователь и прочее" },
+  { id: "GOTOBUTTON", instr: "GOTOBUTTON", label: "Кнопка перехода", desc: "Интерактивный переход к закладке.", group: "Пользователь и прочее" },
+];
+
+export function formatCustomDate(d: Date, pattern: string): string {
+  const m = /\\@\s*"([^"]+)"/.exec(pattern);
+  if (!m) return fmtDate(d);
+  return m[1]
+    .replace(/yyyy/g, String(d.getFullYear()))
+    .replace(/yy/g, String(d.getFullYear()).slice(-2))
+    .replace(/MM/g, pad(d.getMonth() + 1))
+    .replace(/dd/g, pad(d.getDate()))
+    .replace(/HH/g, pad(d.getHours()))
+    .replace(/mm/g, pad(d.getMinutes()))
+    .replace(/ss/g, pad(d.getSeconds()));
+}
+
+export function applyTextCaseSwitch(text: string, sw: string): string {
+  const m = /\\\*\s*(Upper|Lower|FirstCap|Caps)/i.exec(sw);
+  if (!m) return text;
+  const k = m[1].toLowerCase();
+  if (k === "upper") return text.toUpperCase();
+  if (k === "lower") return text.toLowerCase();
+  if (k === "firstcap") return text ? text[0].toUpperCase() + text.slice(1) : text;
+  if (k === "caps") return text.replace(/(^|\s)([^\s])/g, (_, a, b) => a + b.toUpperCase());
+  return text;
+}
+
+export interface ExtraFieldCtx {
+  words?: number;
+  chars?: number;
+  sizeKb?: number;
+  userName?: string;
+  initials?: string;
+  templateName?: string;
+  docProps?: Record<string, string>;
+}
+
+/** Update every [data-field] span inside a DOM root (used by F9 Update All Fields). */
+export function updateBodyFieldSpans(root: HTMLElement, v: FieldValues, extra: ExtraFieldCtx = {}): number {
+  let count = 0;
+  root.querySelectorAll<HTMLElement>("[data-field]").forEach((el) => {
+    const rawKind = (el.getAttribute("data-field") || "").trim();
+    const kind = rawKind.toLowerCase();
+    const sw = el.getAttribute("data-fswitch") || "";
+    const now = v.now ?? new Date();
+    let res: string | null = null;
+    if (KINDS.has(kind)) {
+      if ((kind === "date" || kind === "time" || kind === "savedate" || kind === "createdate") && /\\@/.test(sw)) {
+        const d = kind === "savedate" ? v.modified ?? now : kind === "createdate" ? v.created ?? now : now;
+        res = formatCustomDate(d, sw);
+      } else res = fieldValue(kind as FieldKind, v, sw);
+    } else if (kind === "printdate") res = formatCustomDate(now, sw);
+    else if (kind === "edittime") res = "1 мин";
+    else if (kind === "numwords") res = formatNumber(extra.words ?? 0, sw);
+    else if (kind === "numchars") res = formatNumber(extra.chars ?? 0, sw);
+    else if (kind === "filesize") res = `${Math.max(1, Math.round(extra.sizeKb ?? 1))} КБ`;
+    else if (kind === "lastsavedby") res = v.author || extra.userName || "Автор";
+    else if (kind === "username") res = extra.userName || v.author || "Автор";
+    else if (kind === "userinitials") res = extra.initials || (extra.userName || "А").slice(0, 2).toUpperCase();
+    else if (kind === "template") res = extra.templateName || "Normal.dotm";
+    else if (kind === "docproperty") {
+      const key = sw.replace(/["']/g, "").trim();
+      res = extra.docProps?.[key] ?? "";
+    } else if (kind === "symbol") {
+      const code = parseInt(sw, 10);
+      if (Number.isFinite(code) && code > 0) res = String.fromCodePoint(code);
+    } else if (kind === "styleref") {
+      const h = root.querySelector("h1, h2, h3");
+      res = h?.textContent?.trim() ?? "";
+    } else if (kind === "quote") {
+      res = sw.replace(/^["']|["']$/g, "");
+    } else if (kind === "revnum") {
+      res = "1";
+    } else if (kind === "info" && /numwords/i.test(sw)) {
+      res = String(extra.words ?? 0);
+    } else if (kind === "=" || kind === "formula") {
+      const expr = sw.replace(/[^0-9+\-*/().\s]/g, "");
+      try {
+        // safe arithmetic evaluator using Function restricted to digits/operators
+        if (/^[0-9+\-*/().\s]+$/.test(expr) && expr.trim()) {
+          const val = Function(`"use strict";return (${expr})`)();
+          if (typeof val === "number" && Number.isFinite(val)) res = String(+val.toFixed(4));
+        }
+      } catch { /* ignore */ }
+    }
+    if (res !== null) {
+      el.textContent = applyTextCaseSwitch(res, sw);
+      count++;
+    }
+  });
+  return count;
+}
+

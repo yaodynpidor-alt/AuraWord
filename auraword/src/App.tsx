@@ -9,7 +9,7 @@ import { buildDocx, readDocx } from "./docx";
 import { useSmartArt } from "./smartart/useSmartArt";
 import { Ruler } from "./Ruler";
 import { WindowControls } from "./WindowControls";
-import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopExists, desktopPaginateDocument, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
+import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopPaginateDocument, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
 import { sanitizeExternal, sanitizeInternal, linkHref } from "./sanitize";
 import { describeLost, USER_DELETED, type KeptPackage } from "./opcKeep";
 import { embedExternalImages } from "./images";
@@ -35,6 +35,12 @@ import { StyleEditorModal, StyleOrganizerModal } from "./modals/StyleModal";
 import { ColumnsModal, PageSetupModal, PageBgBorderModal, WatermarkModal } from "./modals/LayoutModals";
 import { GoToModal, PasteSpecialModal, ClipboardPane, AdvFindModal } from "./modals/EditingModals";
 import { InsertTableModal, ConvertTextTableModal, TablePropsModal, TableSortModal, TableFormulaModal } from "./modals/TableModals";
+import { FileBackstageModal, type BackstageTab } from "./modals/FileBackstageModal";
+import { ImageFormatModal, SelectionPane, ChartModal, InkCanvasModal, IconsGalleryModal } from "./modals/ObjectsModals";
+import { TocOptionsModal, CrossRefModal, CaptionModal, SourceManagerModal, InsertFieldModal, IndexEntryModal, ToaModal, FootnoteOptionsModal, BookmarksModal } from "./modals/ReferencesModals";
+import { normalStore, optionsStore, encryptDocumentJson, decryptDocumentJson, type DocTemplate, type ProtectionState, type WordOptions } from "./docStore";
+import { exportHtmlBlob, exportTxtBlob, htmlToRtf, rtfToHtml, htmlToOdtBlob, odtToHtml, docBufferToHtml, pdfBufferToHtml, exportNativePdf, type TextEncoding } from "./converters";
+import { DEFAULT_NOTE_OPTS, updateAllDocumentFields, type CiteStyle, type NoteOptions } from "./references";
 import { AutoCorrectModal } from "./autocorrect";
 import { applyDocTheme, applyThemeFontsCss, loadDocThemeId } from "./fonts";
 import { injectStyleSheet, type DocStyle } from "./stylesStore";
@@ -261,6 +267,7 @@ export default function App() {
   const [unsaved, setUnsaved] = useState<null | { resolve: (r: "save" | "discard" | "cancel") => void }>(null);
   const [recoverList, setRecoverList] = useState<RecoveryMeta[] | null>(null);
   const [recentTick, setRecentTick] = useState(0);
+  void recentTick;
   const [pages, setPages] = useState(1);
 
   const pageDims = useMemo(() => {
@@ -341,6 +348,30 @@ export default function App() {
   const [tablePropsOpen, setTablePropsOpen] = useState(false);
   const [tableSortOpen, setTableSortOpen] = useState(false);
   const [tableFormulaOpen, setTableFormulaOpen] = useState(false);
+  const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
+  const [imageFormatOpen, setImageFormatOpen] = useState(false);
+  const [selectionPane, setSelectionPane] = useState(false);
+  const [chartModal, setChartModal] = useState<null | { el?: HTMLElement | null }>(null);
+  const [inkModalOpen, setInkModalOpen] = useState(false);
+  const [iconsModalOpen, setIconsModalOpen] = useState(false);
+  const [tocOptionsOpen, setTocOptionsOpen] = useState(false);
+  const [crossRefOpen, setCrossRefOpen] = useState(false);
+  const [captionOpen, setCaptionOpen] = useState(false);
+  const [sourceMgrOpen, setSourceMgrOpen] = useState(false);
+  const [insertFieldOpen, setInsertFieldOpen] = useState(false);
+  const [indexEntryOpen, setIndexEntryOpen] = useState(false);
+  const [toaOpen, setToaOpen] = useState(false);
+  const [footnoteOptsOpen, setFootnoteOptsOpen] = useState(false);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [citeStyle, setCiteStyle] = useState<CiteStyle>("gost");
+  const [noteOpts, setNoteOpts] = useState<NoteOptions>(DEFAULT_NOTE_OPTS);
+  const [wordOptions, setWordOptions] = useState<WordOptions>(() => optionsStore.load());
+  const [protection, setProtection] = useState<ProtectionState>({ readOnly: false, finalized: false, protectedView: false });
+  const [splitView, setSplitView] = useState(false);
+  const [compareView, setCompareView] = useState(false);
+  const [syncScroll, setSyncScroll] = useState(true);
+  const [openDocs, setOpenDocs] = useState<{ id: string; title: string; html: string; page: Partial<PageSettings>; hf: HFState; props: DocProps; comments: Comment[]; path: string | null }[]>([]);
+  const compareScrollRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<LayoutResult | null>(null);
   const [caretLoc, setCaretLoc] = useState({ pageNumber: 1, sectionIndex: 0, lineNumber: 1 });
 
@@ -815,7 +846,6 @@ export default function App() {
     } catch (e) { info("Экспорт не выполнен", <p>{String(e instanceof Error ? e.message : e)}</p>); }
   };
   const saveHtml = () => exportFile(title + ".html", "html", new Blob([wrapDoc(exportHtml())], { type: "text/html" }));
-  const saveTxt = () => exportFile(title + ".txt", "txt", new Blob([ed.getText()], { type: "text/plain" }));
 
   const isDirty = () => sigNow() !== cleanSig.current;
   dirtyRef.current = isDirty;
@@ -860,10 +890,23 @@ export default function App() {
       let html = "";
       let kept: KeptPackage | null = null, cms: Comment[] | undefined;
       let pg: Partial<PageSettings> | undefined, hfo: HFState | undefined, pr: Partial<DocProps> | undefined;
-      const isDocx = /\.docx$/i.test(f.name);
+      const isDocx = /\.(docx|dotx|dotm)$/i.test(f.name);
+      const isEnc = /\.awenc$/i.test(f.name);
+      const isRtf = /\.rtf$/i.test(f.name);
+      const isOdt = /\.odt$/i.test(f.name);
+      const isDocBin = /\.doc$/i.test(f.name);
+      const isPdf = /\.pdf$/i.test(f.name);
       let isFallback = false;
       let fallbackReason = "";
-      if (isDocx) {
+      if (isEnc) {
+        const pwRes = await ask("Расшифровка документа", [{ key: "pw", label: "Пароль на открытие", type: "text" }], "Открыть");
+        if (!pwRes?.pw) return;
+        const plain = await decryptDocumentJson(await f.text(), pwRes.pw);
+        const snap = parseSnapshot(plain);
+        resetTo({ html: snap.html, title: snap.title, page: snap.page as Partial<PageSettings>, hf: snap.hf, props: snap.props, comments: snap.comments as Comment[], path: null });
+        toast("Зашифрованный документ успешно открыт");
+        return;
+      } else if (isDocx) {
         const r = await readDocx(await f.arrayBuffer());
         html = r.html;
         isFallback = r.fallback === "mammoth";
@@ -907,12 +950,28 @@ export default function App() {
         if (r.native && r.unsupported) toast(`Открыто; объектов без поддержки (формулы, надписи, сноски и т. п.): ${r.unsupported}`);
         else if (r.warnings && !isFallback) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
         else if (r.smartarts) toast(`Открыт файл; SmartArt импортирован как редактируемые объекты: ${r.smartarts}`);
+      } else if (isRtf) {
+        html = sanitizeExternal(rtfToHtml(await f.text()));
+      } else if (isOdt) {
+        const odt = await odtToHtml(await f.arrayBuffer());
+        html = sanitizeExternal(odt.html);
+        if (odt.title) pr = { title: odt.title };
+      } else if (isDocBin) {
+        html = sanitizeExternal(docBufferToHtml(await f.arrayBuffer()));
+      } else if (isPdf) {
+        html = sanitizeExternal(pdfBufferToHtml(await f.arrayBuffer()));
       } else if (/\.html?$/i.test(f.name)) {
         html = sanitizeExternal(await f.text()); // allowlist sanitizer: scripts, handlers, javascript: URLs, SVG, forms, embeds never reach the editor
       } else html = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
       const name = f.name.replace(/\.[^.]+$/, "");
       // When falling back to lossy Mammoth import, detach path/handle so Save forces Save As and cannot overwrite the original .docx.
-      resetTo({ html, title: name, page: pg, hf: hfo, props: { ...(pr ?? {}), title: pr?.title ?? "" }, path: isDocx && !isFallback ? path : null, handle: isDocx && !isFallback ? handle : null, kept: isFallback ? null : kept, comments: cms });
+      const saveTarget = isDocx && !isFallback && !/\.(dotx|dotm)$/i.test(f.name);
+      resetTo({ html, title: name, page: pg, hf: hfo, props: { ...(pr ?? {}), title: pr?.title ?? "" }, path: saveTarget ? path : null, handle: saveTarget ? handle : null, kept: isFallback ? null : kept, comments: cms });
+      if (!isDocx && wordOptions.trust.protectedViewExternal) {
+        setProtection({ readOnly: true, finalized: false, protectedView: true, protectedReason: `Файл ${f.name} открыт из внешнего формата в защищённом просмотре.` });
+      } else {
+        setProtection({ readOnly: false, finalized: false, protectedView: false });
+      }
       if (isFallback) {
         info("Импорт выполнен в упрощённом режиме", <div><p>Нативный парсер DOCX не смог прочитать этот файл ({fallbackReason || "неподдерживаемая структура"}).</p><p className="mt-2 text-[#616161]">Документ открыт через резервный импорт (часть разметки, полей или колонтитулов могла быть утрачена). Привязка к исходному файлу снята, чтобы вы случайно не перезаписали оригинал: используйте «Сохранить как».</p></div>);
       } else if (kept?.lost.length) info("Часть содержимого файла не поддерживается", <div><p>AuraWord не может сохранить: {describeLost(kept.lost)}.</p><p className="mt-2 text-[#616161]">При сохранении этот файл будет записан без перечисленных частей. Сохраните документ под новым именем (Файл ▸ Сохранить как), чтобы не потерять оригинал.</p></div>);
@@ -922,7 +981,7 @@ export default function App() {
           toast(`В импортированном файле найдены внешние изображения (${extImgs}). Автозагрузка отключена для приватности.`);
         }
       }
-      if (path && isDocx && !isFallback) { recents.add(path); setRecentTick((x) => x + 1); }
+      if (path && isDocx && !isFallback) { recents.add(path, f.size); setRecentTick((x) => x + 1); }
       if (!isDocx) toast(`Импортировано из ${f.name}. «Сохранить» запишет документ в новый .docx.`);
       else if (isFallback) toast("Открыто в упрощённом режиме: " + f.name);
       else toast("Открыт файл " + f.name);
@@ -948,19 +1007,13 @@ export default function App() {
     } catch (e) { toast("Не удалось открыть файл: " + String(e)); return; }
     const i = document.createElement("input");
     i.type = "file";
-    i.accept = ".docx,.html,.htm,.txt,.md";
+    i.accept = ".docx,.dotx,.dotm,.doc,.rtf,.odt,.html,.htm,.txt,.md,.pdf,.awenc";
     i.onchange = async () => { const f = i.files?.[0]; if (f && (await guard())) void loadFile(f, null, null); };
     i.click();
   };
   const newDoc = async () => {
     if (!(await guard())) return;
     resetTo({ html: "<p><br></p>", title: "Документ 1" });
-  };
-  const closeDoc = newDoc; // single-window application: closing the document leaves a new blank one (like Word closing its last document)
-  const reopenDoc = async () => {
-    if (!docPath) { toast("Документ ещё не сохранён на диск — повторно открывать нечего"); return; }
-    if (!(await desktopExists(docPath))) { info("Файл не найден", <p>{docPath}</p>); return; }
-    await openPath(docPath);
   };
   const restoreRecovery = async (m: RecoveryMeta) => {
     try {
@@ -973,13 +1026,6 @@ export default function App() {
   };
   const dropRecovery = async (id: string) => { await recoveryRemove(id).catch(() => {}); setRecoverList((l) => (l ?? []).filter((x) => x.id !== id)); };
   const openRecovery = async () => { try { const l = await recoveryList(); setRecoverList(l.entries.filter((e) => e.id !== docId.current)); if (!l.entries.some((e) => e.id !== docId.current)) toast("Восстанавливаемых документов нет"); } catch (e) { toast(String(e)); } };
-  const propsDialog = () => ask("Свойства документа", [
-    { key: "title", label: "Название", value: props.title || title }, { key: "subject", label: "Тема", value: props.subject }, { key: "author", label: "Автор", value: props.author },
-    { key: "keywords", label: "Ключевые слова", value: props.keywords }, { key: "category", label: "Категория", value: props.category }, { key: "company", label: "Организация", value: props.company },
-    { key: "comments", label: "Примечания", type: "textarea", value: props.comments, wide: true },
-    { key: "g", label: `Страниц: ${pages} · слов: ${ed.stats.words} · знаков: ${ed.stats.chars} · абзацев: ${ed.stats.paras}`, type: "group" },
-    { key: "g2", label: `Создан: ${props.created ? new Date(props.created).toLocaleString("ru-RU") : "—"}${docPath ? " · Файл: " + docPath : ""}`, type: "group" },
-  ]).then((r) => { if (r) setProps((p) => ({ ...p, title: r.title, subject: r.subject, author: r.author, keywords: r.keywords, category: r.category, company: r.company, comments: r.comments })); });
   const insertField = (kind: FieldKind) => {
     const a = document.activeElement as HTMLElement | null;
     const hfEl = a?.closest?.(".hf-edit") as HTMLElement | null;
@@ -1118,6 +1164,7 @@ export default function App() {
         }
       }
       if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "=" || e.code === "Equal")) { e.preventDefault(); if (!askState) openEquation(null); }
+      if (e.key === "F9" && !e.ctrlKey && !e.altKey) { e.preventDefault(); updateAllFieldsNow(); }
       if (e.key === "Escape") { setMini(null); if (ed.painterOn) ed.stopPainter(); }
       if (e.altKey && (k === "q" || k === "й" || k === "ы")) { e.preventDefault(); document.getElementById("cmd-search")?.focus(); }
       if (e.key === "Escape" && view.immersive) toggleView("immersive");
@@ -1168,6 +1215,164 @@ export default function App() {
     openTablePropsModal: () => setTablePropsOpen(true),
     openTableSortModal: () => setTableSortOpen(true),
     openTableFormulaModal: () => setTableFormulaOpen(true),
+    openBackstage: (t = "info") => setBackstageTab(t),
+    openImageFormatModal: () => setImageFormatOpen(true),
+    selectionPane,
+    setSelectionPane,
+    openChartModal: (el = null) => setChartModal({ el }),
+    openInkModal: () => setInkModalOpen(true),
+    openIconsModal: () => setIconsModalOpen(true),
+    openTocOptionsModal: () => setTocOptionsOpen(true),
+    openCrossRefModal: () => setCrossRefOpen(true),
+    openCaptionModal: () => setCaptionOpen(true),
+    openSourceManagerModal: () => setSourceMgrOpen(true),
+    openInsertFieldModal: () => setInsertFieldOpen(true),
+    openIndexEntryModal: () => setIndexEntryOpen(true),
+    openToaModal: () => setToaOpen(true),
+    openFootnoteOptionsModal: () => setFootnoteOptsOpen(true),
+    openBookmarksModal: () => setBookmarksOpen(true),
+    updateAllFields: () => updateAllFieldsNow(),
+    insertTextFromFile: () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = ".txt,.md,.html,.htm,.rtf,.odt,.docx";
+      inp.onchange = async () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        try {
+          let h = "";
+          if (/\.docx$/i.test(f.name)) h = (await readDocx(await f.arrayBuffer())).html;
+          else if (/\.odt$/i.test(f.name)) h = (await odtToHtml(await f.arrayBuffer())).html;
+          else if (/\.rtf$/i.test(f.name)) h = rtfToHtml(await f.text());
+          else if (/\.html?$/i.test(f.name)) h = sanitizeExternal(await f.text());
+          else h = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
+          ed.insertHTML(sanitizeExternal(h));
+          ed.bump();
+          toast(`Вставлен текст из ${f.name}`);
+        } catch (err) { toast("Ошибка чтения файла: " + String(err)); }
+      };
+      inp.click();
+    },
+    insertMediaFile: () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = "audio/*,video/*";
+      inp.onchange = () => {
+        const f = inp.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          const isVid = f.type.startsWith("video/");
+          ed.insertHTML(isVid
+            ? `<div class="aw-video" contenteditable="false" style="margin:6px 0"><video controls src="${r.result}" style="max-width:100%"></video></div><p><br></p>`
+            : `<div class="aw-audio" contenteditable="false" style="margin:6px 0"><audio controls src="${r.result}" style="width:100%"></audio></div><p><br></p>`);
+          ed.bump();
+        };
+        r.readAsDataURL(f);
+      };
+      inp.click();
+    },
+    captureScreenClip: async () => {
+      try {
+        const md = navigator.mediaDevices as MediaDevices & { getDisplayMedia?: (o: MediaStreamConstraints) => Promise<MediaStream> };
+        if (!md?.getDisplayMedia) { toast("Захват экрана не поддерживается в этом браузере"); return; }
+        const stream = await md.getDisplayMedia({ video: true });
+        const video = document.createElement("video");
+        video.srcObject = stream;
+        await video.play();
+        const cv = document.createElement("canvas");
+        cv.width = video.videoWidth;
+        cv.height = video.videoHeight;
+        cv.getContext("2d")?.drawImage(video, 0, 0);
+        stream.getTracks().forEach((t) => t.stop());
+        ed.insertHTML(`<img src="${cv.toDataURL("image/png")}" alt="Снимок экрана" style="max-width:100%"><p><br></p>`);
+        ed.bump();
+        toast("Снимок экрана вставлен");
+      } catch {
+        toast("Захват экрана отменён или недоступен");
+      }
+    },
+    newWindowTab: () => {
+      const snap = { id: docId.current, title, html: ed.ref.current?.innerHTML || "<p><br></p>", page, hf, props, comments, path: docPath };
+      setOpenDocs((prev) => {
+        const exists = prev.some((d) => d.id === snap.id);
+        const list = exists ? prev.map((d) => (d.id === snap.id ? snap : d)) : [...prev, snap];
+        const nid = newId();
+        const n = normalStore.load();
+        const blank = { id: nid, title: `Документ ${list.length + 1}`, html: "<p><br></p>", page: n.page, hf: { header: n.hf?.header || "", footer: n.hf?.footer || "" }, props: emptyProps(), comments: [], path: null };
+        resetTo({ id: blank.id, title: blank.title, html: blank.html, page: blank.page, hf: blank.hf, props: blank.props, comments: [], path: null });
+        return [...list, blank];
+      });
+      toast("Открыт новый документ во вкладке");
+    },
+    splitView,
+    setSplitView,
+    compareView,
+    setCompareView,
+    syncScroll,
+    setSyncScroll,
+    openDocsCount: Math.max(1, openDocs.length),
+    readOnly: protection.readOnly,
+    setReadOnly: (b: boolean) => setProtection((p) => ({ ...p, readOnly: b, finalized: b ? p.finalized : false })),
+  };
+  function updateAllFieldsNow() {
+    const root = ed.ref.current;
+    if (!root) return;
+    const vals: FieldValues = { page: pageNum, numpages: pages, section: caretLoc.sectionIndex + 1, sectionpages: pages, filename: docPath ? baseName(docPath) : title, title: props.title || title, author: props.author || wordOptions.general.userName, subject: props.subject, keywords: props.keywords, comments: props.comments };
+    const r = updateAllDocumentFields(root, vals, { words: ed.stats.words, chars: ed.stats.chars, sizeKb: Math.max(1, Math.round(root.innerHTML.length / 1024)), userName: wordOptions.general.userName, initials: wordOptions.general.initials, templateName: "Normal.dotm", docProps: { Company: props.company, Manager: props.manager || "", ...(props.customProps ?? {}) } }, citeStyle, pageDims.h);
+    ed.bump();
+    toast(`Обновлено (F9): полей ${r.fields}, оглавлений ${r.tocs}, подписей ${r.caps}, ссылок ${r.xrefs}, цитат ${r.cites}`);
+  }
+  const createFromTemplate = (t: DocTemplate) => {
+    const n = normalStore.load();
+    resetTo({ html: t.html, title: t.id === "blank" ? n.defaultTitle : t.name, page: { ...n.page, ...(t.page ?? {}) }, hf: { header: t.hf?.header ?? n.hf?.header ?? "", footer: t.hf?.footer ?? n.hf?.footer ?? "" }, props: emptyProps(), comments: [], path: null });
+    setProtection({ readOnly: false, finalized: false, protectedView: false });
+    toast(`Создан документ по шаблону «${t.name}»`);
+  };
+  const exportFormatNow = async (fmt: "doc" | "odt" | "rtf" | "html" | "html-filtered" | "txt" | "pdf", o: { encoding: TextEncoding; crlf: boolean; pdfRange: "all" | "current" | "custom"; pdfCustom: string; pdfBookmarks: boolean; pdfTagged: boolean; pdfPageNums: boolean }) => {
+    try {
+      const body = exportHtml();
+      const base = title.replace(/[\\/:*?"<>|]+/g, "_") || "Document";
+      let blob: Blob;
+      let ext = fmt === "html-filtered" ? "html" : fmt;
+      if (fmt === "rtf") blob = new Blob([htmlToRtf(body)], { type: "application/rtf" });
+      else if (fmt === "odt") blob = await htmlToOdtBlob(body, title, props);
+      else if (fmt === "doc") blob = exportHtmlBlob(body, title, { encoding: "utf-8" });
+      else if (fmt === "html") blob = exportHtmlBlob(body, title, { encoding: o.encoding });
+      else if (fmt === "html-filtered") blob = exportHtmlBlob(body, title, { filtered: true, encoding: o.encoding });
+      else if (fmt === "txt") blob = exportTxtBlob(ed.getText(), { encoding: o.encoding, crlf: o.crlf });
+      else blob = exportNativePdf(body, { title, page, props, range: o.pdfRange, currentPage: pageNum, customRange: o.pdfCustom, bookmarks: o.pdfBookmarks, tagged: o.pdfTagged, pageNumbers: o.pdfPageNums });
+      download(blob, `${base}.${ext}`);
+      toast(`Экспортировано: ${base}.${ext}`);
+    } catch (e) { toast("Ошибка экспорта: " + String(e)); }
+  };
+  const saveEncryptedNow = async (pw: string) => {
+    try {
+      const snap: DocSnapshot = { v: 1, html: ed.ref.current?.innerHTML || "", title, comments, hf, page, props, path: null };
+      const blob = await encryptDocumentJson(JSON.stringify(snap), pw);
+      download(blob, `${title.replace(/[\\/:*?"<>|]+/g, "_") || "Document"}.awenc`);
+      toast("Сохранено в зашифрованном формате .awenc (AES-256-GCM)");
+    } catch (e) { toast("Ошибка шифрования: " + String(e)); }
+  };
+  const switchToDocTab = (id: string) => {
+    if (id === docId.current) return;
+    const cur = { id: docId.current, title, html: ed.ref.current?.innerHTML || "<p><br></p>", page, hf, props, comments, path: docPath };
+    const next = openDocs.find((d) => d.id === id);
+    if (!next) return;
+    setOpenDocs((prev) => prev.map((d) => (d.id === cur.id ? cur : d)));
+    resetTo({ id: next.id, title: next.title, html: next.html, page: next.page, hf: next.hf, props: next.props, comments: next.comments, path: next.path });
+  };
+  const closeDocTab = (id: string) => {
+    const rest = openDocs.filter((d) => d.id !== id);
+    setOpenDocs(rest);
+    if (id === docId.current) {
+      if (rest.length) {
+        const next = rest[0];
+        resetTo({ id: next.id, title: next.title, html: next.html, page: next.page, hf: next.hf, props: next.props, comments: next.comments, path: next.path });
+      } else {
+        void newDoc();
+      }
+    }
   };
   function commentAct(id: string, act: "delete" | "resolve" | "reply" | "goto") {
     if (act === "delete") deleteComment(id);
@@ -1309,26 +1514,7 @@ export default function App() {
         <div className="tabs-l">
           {tabsToShow.map((t) =>
             t === "Файл" ? (
-              <Pop key={t} trigger={({ toggle, open }) => <button className={"tab" + (open ? " hover" : "")} onClick={toggle}>{t}</button>}>
-                {(close) => (
-                  <FileMenu
-                    close={close} dirty={fileDirty} hasPath={!!docPath} desktop={isDesktop()} recent={recents.list()} recentTick={recentTick}
-                    docxMode={docxMode} setDocxMode={(md) => { setDocxMode(md); toast("Режим DOCX SmartArt: " + (md === "office" ? "Office SmartArt" : md === "compat" ? "Совместимость" : "Максимальная визуальная совместимость")); }}
-                    newDoc={newDoc} openFile={openFile} openRecent={(p) => void openPath(p)} saveDocx={saveDocx} saveAs={saveAs} saveCopy={saveCopy} closeDoc={closeDoc} reopen={reopenDoc}
-                    saveHtml={saveHtml} saveTxt={saveTxt} print={printDoc} recovery={openRecovery} props={propsDialog}
-                    rename={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))}
-                    versions={() => setVersionsOpen(true)} stats={() => statsInfo(ctx)} toast={toast}
-                    del={() => {
-                      ask("Очистить документ", [{ key: "msg", label: "Удалить всё содержимое документа? Действие можно отменить через Ctrl+Z.", type: "group" }], "Очистить").then((r) => {
-                        if (!r) return;
-                        snapshot(); ed.setHTML("<p><br></p>"); setComments([]); ed.bump();
-                      });
-                    }}
-                    copyText={() => { navigator.clipboard?.writeText(ed.getText()).then(() => toast("Текст скопирован")); }}
-                    mail={() => { window.location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(ed.getText().slice(0, 1500))}`; }}
-                  />
-                )}
-              </Pop>
+              <button key={t} className="tab" onClick={() => setBackstageTab("info")}>{t}</button>
             ) : (
               <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" || t === "Формат фигуры" || t === "Колонтитулы" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
             )
@@ -1461,11 +1647,11 @@ export default function App() {
                       columnRule: page.colSep && page.columns > 1 ? "1px solid #cbd5e1" : undefined,
                       hyphens: page.hyphens === "auto" ? "auto" : "none",
                     }}
-                    contentEditable={mode !== "view"}
+                    contentEditable={mode !== "view" && !protection.readOnly}
                     suppressContentEditableWarning
                     spellCheck={spell}
                     onClick={onEditorClick}
-                    onDoubleClick={(e) => { const mt = (e.target as HTMLElement).closest<HTMLElement>(".aw-math"); if (mt) { e.preventDefault(); openEquation(mt); return; } const g = (e.target as HTMLElement).closest("[data-nid]"); if (g && sa.el) window.dispatchEvent(new CustomEvent("sa-edit", { detail: g.getAttribute("data-nid") })); }}
+                    onDoubleClick={(e) => { const ch = (e.target as HTMLElement).closest<HTMLElement>(".aw-chart"); if (ch) { e.preventDefault(); setChartModal({ el: ch }); return; } const mt = (e.target as HTMLElement).closest<HTMLElement>(".aw-math"); if (mt) { e.preventDefault(); openEquation(mt); return; } const g = (e.target as HTMLElement).closest("[data-nid]"); if (g && sa.el) window.dispatchEvent(new CustomEvent("sa-edit", { detail: g.getAttribute("data-nid") })); }}
                     onMouseDown={() => { setMini(null); setMenu(null); }}
                     onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); setMini({ x: b.left, y: Math.max(64, b.top - 70) }); } }, 15); }}
                     onKeyUp={() => undefined}
@@ -1541,8 +1727,36 @@ export default function App() {
           />
         )}
         {clipboardPane && <ClipboardPane c={ctx} onClose={() => setClipboardPane(false)} />}
+        {selectionPane && <SelectionPane c={ctx} onClose={() => setSelectionPane(false)} />}
         <FormatPane c={ctx} />
       </div>
+      {(protection.protectedView || protection.finalized || (protection.readOnly && !protection.protectedView)) && (
+        <div className="no-print" style={{ position: "fixed", bottom: 32, left: "50%", transform: "translateX(-50%)", zIndex: 900, background: protection.protectedView ? "#fff4ce" : "#e8f0fe", border: `1px solid ${protection.protectedView ? "#d97706" : "#185abd"}`, borderRadius: 6, padding: "6px 14px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.12)" }}>
+          <span>{protection.protectedView ? `Защищённый просмотр: ${protection.protectedReason || "внешний файл"}` : protection.finalized ? "Документ помечен как окончательный (только чтение)." : "Документ открыт только для чтения."}</span>
+          {!protection.editPasswordHash && (
+            <button className="btn primary" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setProtection({ readOnly: false, finalized: false, protectedView: false })}>Разрешить редактирование</button>
+          )}
+        </div>
+      )}
+      {openDocs.length > 1 && (
+        <div className="no-print" style={{ position: "fixed", top: 38, right: 180, zIndex: 800, display: "flex", gap: 4, background: "rgba(255,255,255,0.92)", padding: "2px 6px", borderRadius: 4, border: "1px solid #d9dee5", fontSize: 11 }}>
+          {openDocs.map((d) => (
+            <span key={d.id} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "1px 6px", borderRadius: 3, background: d.id === docId.current ? "#185abd" : "#eef0f3", color: d.id === docId.current ? "#fff" : "#222", cursor: "pointer" }} onClick={() => switchToDocTab(d.id)}>
+              <span>{d.title}</span>
+              <button type="button" style={{ border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: 0 }} onClick={(e) => { e.stopPropagation(); closeDocTab(d.id); }}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      {(splitView || (compareView && openDocs.length > 1)) && (
+        <div className="no-print" ref={compareScrollRef} style={{ position: "fixed", right: 12, bottom: 42, width: "min(440px, 42vw)", height: "38vh", background: "#fff", border: "2px solid #185abd", borderRadius: 6, boxShadow: "0 4px 18px rgba(0,0,0,0.2)", zIndex: 850, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          <div style={{ background: "#185abd", color: "#fff", padding: "4px 10px", fontSize: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span>{compareView && openDocs.length > 1 ? `Сравнение: ${(openDocs.find((d) => d.id !== docId.current) ?? openDocs[0]).title}` : "Разделённое окно"}</span>
+            <button type="button" style={{ border: "none", background: "transparent", color: "#fff", cursor: "pointer" }} onClick={() => { setSplitView(false); setCompareView(false); }}>×</button>
+          </div>
+          <div style={{ flex: 1, overflowY: "auto", padding: 14, fontSize: 12 }} onScroll={(e) => { if (syncScroll && canvasRef.current) canvasRef.current.scrollTop = e.currentTarget.scrollTop; }} dangerouslySetInnerHTML={{ __html: compareView && openDocs.length > 1 ? (openDocs.find((d) => d.id !== docId.current) ?? openDocs[0]).html : (ed.ref.current?.innerHTML || "") }} />
+        </div>
+      )}
 
       {/* ===== status bar ===== */}
       <footer className="statusbar no-print">
@@ -1747,58 +1961,62 @@ export default function App() {
       {tablePropsOpen && <TablePropsModal c={ctx} onClose={() => setTablePropsOpen(false)} />}
       {tableSortOpen && <TableSortModal c={ctx} onClose={() => setTableSortOpen(false)} />}
       {tableFormulaOpen && <TableFormulaModal c={ctx} onClose={() => setTableFormulaOpen(false)} />}
+      {backstageTab && (
+        <FileBackstageModal
+          c={ctx}
+          a={{
+            tab: backstageTab,
+            onClose: () => setBackstageTab(null),
+            title,
+            dirty: fileDirty,
+            docPath,
+            desktop: isDesktop(),
+            recent: recents.list(),
+            onRefreshRecent: () => setRecentTick((x) => x + 1),
+            onOpenRecent: (p) => void openPath(p),
+            onOpenFile: openFile,
+            onOpenTemplateFile: openFile,
+            onCreateFromTemplate: createFromTemplate,
+            onSaveDocx: saveDocx,
+            onSaveAsDocx: saveAs,
+            onSaveCopy: saveCopy,
+            onExportFormat: exportFormatNow,
+            onSaveEncrypted: saveEncryptedNow,
+            onPrint: printDoc,
+            onRecovery: openRecovery,
+            onVersions: () => setVersionsOpen(true),
+            onStats: () => statsInfo(ctx),
+            props,
+            onUpdateProps: (next) => setProps(next),
+            protection,
+            onUpdateProtection: setProtection,
+            options: wordOptions,
+            onUpdateOptions: (next) => { optionsStore.save(next); setWordOptions(next); setSpell(next.proofing.spellCheck); },
+            docxMode,
+            onSetDocxMode: (md) => { setDocxMode(md); toast("Режим DOCX SmartArt: " + md); },
+            currentPage: pageNum,
+            allTabs: TABS,
+          }}
+        />
+      )}
+      {imageFormatOpen && <ImageFormatModal c={ctx} img={selImg} onClose={() => setImageFormatOpen(false)} />}
+      {chartModal && <ChartModal c={ctx} editEl={chartModal.el} onClose={() => setChartModal(null)} />}
+      {inkModalOpen && <InkCanvasModal c={ctx} onClose={() => setInkModalOpen(false)} />}
+      {iconsModalOpen && <IconsGalleryModal c={ctx} onClose={() => setIconsModalOpen(false)} />}
+      {tocOptionsOpen && <TocOptionsModal c={ctx} onClose={() => setTocOptionsOpen(false)} />}
+      {crossRefOpen && <CrossRefModal c={ctx} onClose={() => setCrossRefOpen(false)} />}
+      {captionOpen && <CaptionModal c={ctx} onClose={() => setCaptionOpen(false)} />}
+      {sourceMgrOpen && <SourceManagerModal c={ctx} citeStyle={citeStyle} setCiteStyle={setCiteStyle} onClose={() => setSourceMgrOpen(false)} />}
+      {insertFieldOpen && <InsertFieldModal c={ctx} onUpdateAll={updateAllFieldsNow} onClose={() => setInsertFieldOpen(false)} />}
+      {indexEntryOpen && <IndexEntryModal c={ctx} onClose={() => setIndexEntryOpen(false)} />}
+      {toaOpen && <ToaModal c={ctx} onClose={() => setToaOpen(false)} />}
+      {footnoteOptsOpen && <FootnoteOptionsModal c={ctx} opts={noteOpts} setOpts={setNoteOpts} onClose={() => setFootnoteOptsOpen(false)} />}
+      {bookmarksOpen && <BookmarksModal c={ctx} onClose={() => setBookmarksOpen(false)} />}
     </div>
   );
 }
 
 /* ---------------- sub components ---------------- */
-function FileMenu(p: {
-  close: () => void; dirty: boolean; hasPath: boolean; desktop: boolean; recent: { path: string; name: string }[]; recentTick: number;
-  docxMode: DocxSmartArtMode; setDocxMode: (m: DocxSmartArtMode) => void;
-  newDoc: () => void; openFile: () => void; openRecent: (path: string) => void; saveDocx: () => void; saveAs: () => void; saveCopy: () => void; closeDoc: () => void; reopen: () => void;
-  saveHtml: () => void; saveTxt: () => void; print: () => void; recovery: () => void; props: () => void;
-  rename: () => void; versions: () => void; stats: () => void; del: () => void; copyText: () => void; mail: () => void; toast: (m: string) => void;
-}) {
-  const go = (f: () => void) => () => { p.close(); f(); };
-  const Sub = ({ children }: { children: ReactNode }) => <div className="menu-pop submenu" style={{ width: 300 }}>{children}</div>;
-  return (
-    <div style={{ width: 260 }} className="file-menu">
-      <div className="file-auto"><Icon name="cloudOk" size={16} /><span>{p.dirty ? "Есть несохранённые изменения" : p.hasPath ? "Сохранено в файл" : "Нет несохранённых изменений"}</span></div>
-      <MenuItem icon="newDoc" label="Создать" hint="" onClick={go(p.newDoc)} />
-      <div className="has-sub"><MenuItem icon="open" label="Открыть" chevron onClick={go(p.openFile)} /><Sub>
-        <MenuItem icon="open" label="Обзор… (.docx, .html, .txt)" hint="Ctrl+O" onClick={go(p.openFile)} />
-        <MenuSep />
-        {p.desktop ? (p.recent.length ? p.recent.map((r) => <MenuItem key={r.path} icon="page" label={<span title={r.path}>{r.name}</span>} onClick={go(() => p.openRecent(r.path))} />) : <MenuItem label="Последних документов нет" disabled />) : <MenuItem label="Список последних — только в приложении для Windows" disabled />}
-        <MenuSep />
-        <MenuItem icon="history" label="Восстановить несохранённые документы…" onClick={go(p.recovery)} />
-      </Sub></div>
-      <MenuItem icon="save" label="Сохранить" hint="Ctrl+S" onClick={go(p.saveDocx)} />
-      <MenuItem icon="save" label="Сохранить как…" hint="F12" onClick={go(p.saveAs)} />
-      <MenuItem icon="copyDoc" label="Сохранить копию…" onClick={go(p.saveCopy)} />
-      <MenuItem icon="open" label="Открыть повторно (с диска)" disabled={!p.hasPath} onClick={go(p.reopen)} />
-      <MenuItem label="Закрыть" onClick={go(p.closeDoc)} />
-      <MenuSep />
-      <div className="has-sub"><MenuItem icon="exportDoc" label="Экспорт" chevron /><Sub>
-        <div className="menu-head">Режим экспорта SmartArt в DOCX</div>
-        <MenuItem label="Office SmartArt (нативные части OOXML)" checked={p.docxMode === "office"} onClick={() => p.setDocxMode("office")} />
-        <MenuItem label="Совместимость (группа фигур + модель)" checked={p.docxMode === "compat"} onClick={() => p.setDocxMode("compat")} />
-        <MenuItem label="Максимальная визуальная совместимость" checked={p.docxMode === "visual"} onClick={() => p.setDocxMode("visual")} />
-        <MenuSep />
-        <MenuItem icon="save" label="Документ Word (.docx) — Сохранить как…" onClick={go(p.saveAs)} />
-        <MenuItem icon="print" label="PDF (через печать)" onClick={go(p.print)} />
-        <MenuItem icon="save" label="Веб-страница (.html)" onClick={go(p.saveHtml)} />
-        <MenuItem icon="save" label="Простой текст (.txt)" onClick={go(p.saveTxt)} />
-      </Sub></div>
-      <div className="has-sub"><MenuItem icon="share" label="Отправить" chevron /><Sub><MenuItem icon="copy" label="Скопировать текст" onClick={go(p.copyText)} /><MenuItem icon="markRead" label="Отправить текст по почте (mailto)" onClick={go(p.mail)} /></Sub></div>
-      <MenuItem icon="print" label="Печать" hint="Ctrl+P" onClick={go(p.print)} />
-      <MenuSep />
-      <div className="has-sub"><MenuItem icon="info" label="Сведения" chevron /><Sub><MenuItem icon="info" label="Свойства документа…" onClick={go(p.props)} /><MenuItem icon="stats" label="Статистика документа" onClick={go(p.stats)} /><MenuItem icon="history" label="Журнал версий" onClick={go(p.versions)} /></Sub></div>
-      <MenuItem icon="rename" label="Переименовать" onClick={go(p.rename)} />
-      <MenuItem icon="trash" label="Очистить документ" danger onClick={go(p.del)} />
-    </div>
-  );
-}
-
 function FindPane({ ed, replaceMode, setReplaceMode, toast }: { ed: ReturnType<typeof useEditor>; replaceMode: boolean; setReplaceMode: (b: boolean) => void; toast: (m: string) => void }) {
   const [q, setQ] = useState("");
   const [r, setR] = useState("");

@@ -215,6 +215,36 @@ export interface AppCtx {
   openTablePropsModal: () => void;
   openTableSortModal: () => void;
   openTableFormulaModal: () => void;
+  openBackstage: (tab?: "new" | "open" | "save" | "print" | "info" | "options") => void;
+  openImageFormatModal: () => void;
+  selectionPane: boolean;
+  setSelectionPane: (b: boolean) => void;
+  openChartModal: (el?: HTMLElement | null) => void;
+  openInkModal: () => void;
+  openIconsModal: () => void;
+  openTocOptionsModal: () => void;
+  openCrossRefModal: () => void;
+  openCaptionModal: () => void;
+  openSourceManagerModal: () => void;
+  openInsertFieldModal: () => void;
+  openIndexEntryModal: () => void;
+  openToaModal: () => void;
+  openFootnoteOptionsModal: () => void;
+  openBookmarksModal: () => void;
+  updateAllFields: () => void;
+  insertTextFromFile: () => void;
+  insertMediaFile: () => void;
+  captureScreenClip: () => void;
+  newWindowTab: () => void;
+  splitView: boolean;
+  setSplitView: (b: boolean) => void;
+  compareView: boolean;
+  setCompareView: (b: boolean) => void;
+  syncScroll: boolean;
+  setSyncScroll: (b: boolean) => void;
+  openDocsCount: number;
+  readOnly: boolean;
+  setReadOnly: (b: boolean) => void;
 }
 export type DocxSmartArtMode = "office" | "compat" | "visual";
 

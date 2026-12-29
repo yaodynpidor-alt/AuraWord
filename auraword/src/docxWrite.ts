@@ -9,7 +9,7 @@ import { applyKept, buildLedger, closureOf, USER_DELETED, mergeSettingsXml, merg
 import { flattenComment, rangeXml, commentsXml, commentsExtendedXml, CT_COMMENTS, CT_COMMENTS_EXT, REL_COMMENTS, REL_COMMENTS_EXT, type OutComment } from "./comments";
 import type { Comment } from "./types";
 import { hfHtmlToOoxml, type FieldValues } from "./fields";
-import { coreXml, appXml, emptyProps, type DocProps, type AppStats } from "./docProps";
+import { coreXml, appXml, customXml, emptyProps, type DocProps, type AppStats } from "./docProps";
 import { toOMML, parseMath, guessFormat, NS_M, type MathFormat } from "./math/math";
 
 export interface PkgApi {
@@ -751,8 +751,15 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const sect = buildSectPrXml({}, hf, enPr);
   const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:m="${NS_M}">${bg ? `<w:background w:color="${bg}"/>` : ""}<w:body>${body}${sect}</w:body></w:document>`;
 
+  const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };
+  const customXmlStr = customXml(props);
   const rootExtra: string[] = [];
-  const RESERVED = new Set(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/settings.xml", "docProps/core.xml", "docProps/app.xml"]);
+  if (customXmlStr) {
+    cts.push(`<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>`);
+    rootExtra.push(`<Relationship Id="rId4" Type="${RT}custom-properties" Target="docProps/custom.xml"/>`);
+  }
+  const RESERVED = new Set(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/settings.xml", "docProps/core.xml", "docProps/app.xml", ...(customXmlStr ? ["docProps/custom.xml"] : [])]);
   const keptSkipped: string[] = [];
   keptWritten = applyKept(o.kept, {
     has: (p) => RESERVED.has(p) || files.some(([q]) => q === p),
@@ -771,10 +778,9 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   zip.file("word/numbering.xml", num.xml());
   const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/>${evenOddXml}${mirrorXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
   zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, evenOdd: !!evenOddXml, settingsNotes: settingsNotes + mirrorXml, fallbackXml: fallbackSettings }));
-  const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };
   zip.file("docProps/core.xml", coreXml(props, now));
   zip.file("docProps/app.xml", appXml(props, o.appStats));
+  if (customXmlStr) zip.file("docProps/custom.xml", customXmlStr);
   for (const [p, d] of files) zip.file(p, d);
   const data = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   stats.keptParts = keptWritten.filter((p) => !p.endsWith(".rels")).length;
