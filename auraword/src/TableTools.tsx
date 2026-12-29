@@ -10,11 +10,15 @@ interface Props {
   selectedTable: HTMLTableElement | null;
 }
 
+type CellPos = { cell: HTMLTableCellElement; r0: number; r1: number; c0: number; c1: number };
+
 type DragState =
   | { kind: "col"; table: HTMLTableElement; colIdx: number; startX: number; guidePos: number; colEl: HTMLTableCellElement; nextEl: HTMLTableCellElement | null; startW: number; nextW: number; totalW: number }
-  | { kind: "row"; table: HTMLTableElement; row: HTMLTableRowElement; startY: number; guidePos: number; startH: number };
+  | { kind: "row"; table: HTMLTableElement; row: HTMLTableRowElement; startY: number; guidePos: number; startH: number }
+  | { kind: "cells"; table: HTMLTableElement; anchor: CellPos; current: CellPos; active: boolean };
 
 const HIT = 5;
+const EDGE_SEL = 8;
 
 function colCellsAt(table: HTMLTableElement, idx: number): HTMLTableCellElement[] {
   const out: HTMLTableCellElement[] = [];
@@ -23,6 +27,52 @@ function colCellsAt(table: HTMLTableElement, idx: number): HTMLTableCellElement[
     if (c) out.push(c);
   }
   return out;
+}
+
+/** Map every cell of a table to its logical grid rectangle (respecting rowSpan/colSpan). */
+function buildCellGrid(table: HTMLTableElement): { list: CellPos[]; byCell: Map<HTMLTableCellElement, CellPos>; maxR: number; maxC: number } {
+  const occupied = new Set<string>();
+  const list: CellPos[] = [];
+  const byCell = new Map<HTMLTableCellElement, CellPos>();
+  let maxC = 0;
+  const rows = Array.from(table.rows);
+  rows.forEach((tr, r) => {
+    let c = 0;
+    for (const cell of Array.from(tr.cells)) {
+      while (occupied.has(`${r},${c}`)) c++;
+      const rs = Math.max(1, cell.rowSpan || 1);
+      const cs = Math.max(1, cell.colSpan || 1);
+      for (let dr = 0; dr < rs; dr++) {
+        for (let dc = 0; dc < cs; dc++) occupied.add(`${r + dr},${c + dc}`);
+      }
+      const pos: CellPos = { cell, r0: r, r1: r + rs - 1, c0: c, c1: c + cs - 1 };
+      list.push(pos);
+      byCell.set(cell, pos);
+      maxC = Math.max(maxC, c + cs);
+      c += cs;
+    }
+  });
+  return { list, byCell, maxR: rows.length, maxC };
+}
+
+export function clearCellSel(root?: HTMLElement | null) {
+  (root ?? document).querySelectorAll("table.wt td.aw-cell-sel, table.wt th.aw-cell-sel").forEach((c) => c.classList.remove("aw-cell-sel"));
+  (root ?? document).querySelectorAll("table.wt.aw-tbl-selecting").forEach((t) => t.classList.remove("aw-tbl-selecting"));
+}
+
+function applyRectSel(table: HTMLTableElement, rMin: number, rMax: number, cMin: number, cMax: number) {
+  clearCellSel();
+  const grid = buildCellGrid(table);
+  for (const p of grid.list) {
+    if (p.r1 >= rMin && p.r0 <= rMax && p.c1 >= cMin && p.c0 <= cMax) {
+      p.cell.classList.add("aw-cell-sel");
+    }
+  }
+}
+
+function applyAllTableSel(table: HTMLTableElement) {
+  clearCellSel();
+  table.querySelectorAll<HTMLTableCellElement>("td,th").forEach((c) => c.classList.add("aw-cell-sel"));
 }
 
 function normalizeColWidths(table: HTMLTableElement) {
@@ -63,14 +113,13 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
     const root = editorRef.current;
     if (!root || disabled) return;
 
-    const findBorderHit = (e: MouseEvent): DragState | null => {
+    const findBorderHit = (e: MouseEvent): Exclude<DragState, { kind: "cells" }> | null => {
       const el = (e.target as HTMLElement | null)?.closest?.("td,th") as HTMLTableCellElement | null;
       if (!el || !root.contains(el)) return null;
       const table = el.closest("table.wt") as HTMLTableElement | null;
       if (!table) return null;
       const r = el.getBoundingClientRect();
       const row = el.parentElement as HTMLTableRowElement;
-      // Right edge -> column resize
       if (Math.abs(e.clientX - r.right) <= HIT && el.cellIndex < row.cells.length - 1) {
         const next = row.cells[el.cellIndex + 1] ?? null;
         return {
@@ -86,7 +135,6 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
           totalW: table.getBoundingClientRect().width || 1,
         };
       }
-      // Left edge of non-first cell -> resize previous column
       if (Math.abs(e.clientX - r.left) <= HIT && el.cellIndex > 0) {
         const prev = row.cells[el.cellIndex - 1];
         const pr = prev.getBoundingClientRect();
@@ -103,7 +151,6 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
           totalW: table.getBoundingClientRect().width || 1,
         };
       }
-      // Bottom edge -> row resize
       if (Math.abs(e.clientY - r.bottom) <= HIT) {
         return {
           kind: "row",
@@ -120,6 +167,33 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
     const onMove = (e: MouseEvent) => {
       const drag = dragRef.current;
       if (drag) {
+        if (drag.kind === "cells") {
+          const td = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest?.("td,th") as HTMLTableCellElement | null;
+          if (td && drag.table.contains(td)) {
+            if (td !== drag.anchor.cell || drag.active) {
+              if (!drag.active) {
+                drag.active = true;
+                drag.table.classList.add("aw-tbl-selecting");
+                document.getSelection()?.removeAllRanges();
+                onSelectTable(null);
+              }
+              e.preventDefault();
+              const grid = buildCellGrid(drag.table);
+              const cur = grid.byCell.get(td);
+              if (cur) {
+                drag.current = cur;
+                applyRectSel(
+                  drag.table,
+                  Math.min(drag.anchor.r0, cur.r0),
+                  Math.max(drag.anchor.r1, cur.r1),
+                  Math.min(drag.anchor.c0, cur.c0),
+                  Math.max(drag.anchor.c1, cur.c1),
+                );
+              }
+            }
+          }
+          return;
+        }
         e.preventDefault();
         const tr = drag.table.getBoundingClientRect();
         if (drag.kind === "col") {
@@ -144,25 +218,89 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
         setHoverTable(null);
       }
       const hit = findBorderHit(e);
-      if (hit) root.style.cursor = hit.kind === "col" ? "col-resize" : "row-resize";
-      else if (root.style.cursor === "col-resize" || root.style.cursor === "row-resize") root.style.cursor = "";
+      if (hit) {
+        root.style.cursor = hit.kind === "col" ? "col-resize" : "row-resize";
+        return;
+      }
+      // Show subtle column-select / row-select cursor at top/left table edges (MS Word behavior)
+      const cell = target?.closest?.("td,th") as HTMLTableCellElement | null;
+      if (cell && tbl && root.contains(tbl)) {
+        const tr = tbl.getBoundingClientRect();
+        const cr = cell.getBoundingClientRect();
+        if (e.clientY - tr.top <= EDGE_SEL && e.clientY >= tr.top && cr.top - tr.top < 2) {
+          root.style.cursor = "s-resize";
+          return;
+        }
+        if (e.clientX - tr.left <= EDGE_SEL && e.clientX >= tr.left && cr.left - tr.left < 2) {
+          root.style.cursor = "e-resize";
+          return;
+        }
+      }
+      if (["col-resize", "row-resize", "s-resize", "e-resize"].includes(root.style.cursor)) root.style.cursor = "";
     };
 
     const onDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      if (!target || !root.contains(target)) {
+        if (!target?.closest?.(".ribbon,.pop,.ctx-menu,.tbl-handle,.tbl-add-row")) clearCellSel(root);
+        return;
+      }
       const hit = findBorderHit(e);
-      if (!hit) return;
-      e.preventDefault();
-      e.stopPropagation();
-      dragRef.current = hit;
-      const tr = hit.table.getBoundingClientRect();
-      setGuide(hit.kind === "col" ? { kind: "col", pos: hit.guidePos, a: tr.top, len: tr.height } : { kind: "row", pos: hit.guidePos, a: tr.left, len: tr.width });
+      if (hit) {
+        e.preventDefault();
+        e.stopPropagation();
+        clearCellSel(root);
+        dragRef.current = hit;
+        const tr = hit.table.getBoundingClientRect();
+        setGuide(hit.kind === "col" ? { kind: "col", pos: hit.guidePos, a: tr.top, len: tr.height } : { kind: "row", pos: hit.guidePos, a: tr.left, len: tr.width });
+        return;
+      }
+      const cell = target.closest?.("td,th") as HTMLTableCellElement | null;
+      const table = cell?.closest?.("table.wt") as HTMLTableElement | null;
+      if (!cell || !table) {
+        clearCellSel(root);
+        return;
+      }
+      const tr = table.getBoundingClientRect();
+      const cr = cell.getBoundingClientRect();
+      const grid = buildCellGrid(table);
+      const pos = grid.byCell.get(cell);
+      if (!pos) return;
+      // Top outer edge click selects full column
+      if (e.clientY - tr.top <= EDGE_SEL && e.clientY >= tr.top && cr.top - tr.top < 2) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getSelection()?.removeAllRanges();
+        onSelectTable(null);
+        applyRectSel(table, 0, grid.maxR - 1, pos.c0, pos.c1);
+        return;
+      }
+      // Left outer edge click selects full row
+      if (e.clientX - tr.left <= EDGE_SEL && e.clientX >= tr.left && cr.left - tr.left < 2) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getSelection()?.removeAllRanges();
+        onSelectTable(null);
+        applyRectSel(table, pos.r0, pos.r1, 0, grid.maxC - 1);
+        return;
+      }
+      // Regular click/drag inside table cells -> Word rectangular cell selection if dragged across cells
+      if (!e.shiftKey) clearCellSel(root);
+      dragRef.current = { kind: "cells", table, anchor: pos, current: pos, active: false };
     };
 
     const onUp = (e: MouseEvent) => {
       const drag = dragRef.current;
       if (!drag) return;
       dragRef.current = null;
+      if (drag.kind === "cells") {
+        drag.table.classList.remove("aw-tbl-selecting");
+        if (drag.active) {
+          document.getSelection()?.removeAllRanges();
+        }
+        return;
+      }
       setGuide(null);
       root.style.cursor = "";
       if (drag.kind === "col") {
@@ -199,7 +337,7 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
     const onLeave = (e: MouseEvent) => {
       const to = e.relatedTarget as HTMLElement | null;
       if (!dragRef.current && !to?.closest?.(".tbl-handle,.tbl-add-row")) {
-        if (root.style.cursor === "col-resize" || root.style.cursor === "row-resize") root.style.cursor = "";
+        if (["col-resize", "row-resize", "s-resize", "e-resize"].includes(root.style.cursor)) root.style.cursor = "";
       }
     };
 
@@ -212,9 +350,9 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
       root.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("mouseup", onUp);
       root.removeEventListener("mouseleave", onLeave);
-      if (root.style.cursor === "col-resize" || root.style.cursor === "row-resize") root.style.cursor = "";
+      if (["col-resize", "row-resize", "s-resize", "e-resize"].includes(root.style.cursor)) root.style.cursor = "";
     };
-  }, [editorRef, ed, zoom, disabled]);
+  }, [editorRef, ed, zoom, disabled, onSelectTable]);
 
   if (disabled || !activeTable || !rect) return null;
 
@@ -222,14 +360,14 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
   const selectEntireTable = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const sel = window.getSelection();
-    if (sel) {
-      const r = document.createRange();
-      r.selectNode(activeTable);
-      sel.removeAllRanges();
-      sel.addRange(r);
+    document.getSelection()?.removeAllRanges();
+    if (isSel) {
+      clearCellSel(editorRef.current);
+      onSelectTable(null);
+    } else {
+      applyAllTableSel(activeTable);
+      onSelectTable(activeTable);
     }
-    onSelectTable(isSel ? null : activeTable);
   };
 
   const addRowAtEnd = (e: React.MouseEvent) => {

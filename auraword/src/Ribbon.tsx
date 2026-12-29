@@ -21,10 +21,14 @@ export function currentCell(): HTMLTableCellElement | null {
   const s = window.getSelection();
   const n = s?.anchorNode;
   const el = n ? (n.nodeType === 3 ? n.parentElement : (n as HTMLElement)) : null;
-  return (el?.closest("td,th") as HTMLTableCellElement) ?? null;
+  const fromSel = el?.closest("td,th") as HTMLTableCellElement | null;
+  if (fromSel) return fromSel;
+  return document.querySelector<HTMLTableCellElement>("table.wt td.aw-cell-sel, table.wt th.aw-cell-sel");
 }
 
 export function cellsOfSelection(): HTMLTableCellElement[] {
+  const marked = Array.from(document.querySelectorAll<HTMLTableCellElement>("table.wt td.aw-cell-sel, table.wt th.aw-cell-sel"));
+  if (marked.length) return marked;
   const s = window.getSelection();
   const cur = currentCell();
   if (!s || !s.rangeCount || !cur) return cur ? [cur] : [];
@@ -57,7 +61,7 @@ export function tableOp(c: AppCtx, op: string) {
     }
     return r;
   };
-  const setStylePreset = (preset: "" | "none" | "banded" | "modern") => {
+  const setStylePreset = (preset: "" | "none" | "banded" | "modern" | "emerald" | "amber" | "slate" | "indigo") => {
     const opts = Array.from(table.classList).filter((k) => k.startsWith("opt-"));
     table.className = ["wt", preset, ...opts].filter(Boolean).join(" ");
   };
@@ -169,6 +173,18 @@ export function tableOp(c: AppCtx, op: string) {
       break;
     case "modern":
       setStylePreset("modern");
+      break;
+    case "emerald":
+      setStylePreset("emerald");
+      break;
+    case "amber":
+      setStylePreset("amber");
+      break;
+    case "slate":
+      setStylePreset("slate");
+      break;
+    case "indigo":
+      setStylePreset("indigo");
       break;
     case "opt-hdr":
     case "opt-total":
@@ -713,10 +729,29 @@ function Insert({ c }: { c: AppCtx }) {
           {(close) => {
             const bms = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("a[data-bm]:not([data-bm-hidden])") ?? []);
             return (
-              <div style={{ width: 220 }}>
+              <div style={{ width: 250 }}>
                 <MenuItem icon="plus" label="Добавить закладку…" onClick={() => { close(); c.ask("Закладка", [{ key: "n", label: "Имя закладки" }]).then((r) => r?.n && ed.insertHTML(`<a data-bm="${esc(r.n)}" id="bm-${esc(r.n)}" class="bm">\u200b</a>`)); }} />
                 {bms.length > 0 && <MenuSep />}
-                {bms.map((b) => <MenuItem key={b.id} icon="bookmark" label={b.dataset.bm} onClick={() => { b.scrollIntoView({ block: "center" }); close(); }} />)}
+                {bms.map((b) => (
+                  <div key={b.id} className="bm-row">
+                    <MenuItem icon="bookmark" label={b.dataset.bm} onClick={() => { b.scrollIntoView({ block: "center" }); close(); }} />
+                    <button
+                      type="button"
+                      className="bm-del"
+                      title={`Удалить закладку «${b.dataset.bm}»`}
+                      aria-label={`Удалить закладку ${b.dataset.bm}`}
+                      onClick={(ev) => { ev.stopPropagation(); b.remove(); ed.bump(); close(); }}
+                    >
+                      <Icon name="trash" size={12} />
+                    </button>
+                  </div>
+                ))}
+                {bms.length > 1 && (
+                  <>
+                    <MenuSep />
+                    <MenuItem icon="trash" label="Удалить все закладки" onClick={() => { bms.forEach((b) => b.remove()); ed.bump(); close(); }} />
+                  </>
+                )}
               </div>
             );
           }}
@@ -727,7 +762,7 @@ function Insert({ c }: { c: AppCtx }) {
         const m = r.u.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/);
         const lh = m ? null : linkHref(r.u);
         if (!m && !lh) { c.toast("Недопустимый адрес: разрешены http(s), mailto, tel"); return; }
-        ed.insertHTML(m ? `<p><iframe width="480" height="270" src="https://www.youtube.com/embed/${m[1]}" frameborder="0" allowfullscreen></iframe></p>` : `<p><a href="${esc(lh!)}">${esc(r.u)}</a></p>`);
+        ed.insertHTML(m ? `<div class="aw-video" contenteditable="false"><iframe width="480" height="270" src="https://www.youtube.com/embed/${m[1]}" frameborder="0" allowfullscreen></iframe></div><p><br></p>` : `<p><a href="${esc(lh!)}">${esc(r.u)}</a></p>`);
       })} /></Group>
       <Group label="Примечания"><Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} /></Group>
       <Group label="Колонтитулы">
@@ -1257,10 +1292,31 @@ function TableTab({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Стили и границы">
-        <Big icon="tableStyle" label="Сетка" onClick={op("grid")} />
-        <Big icon="tableStyle" label={"Без\nграниц"} onClick={op("none")} />
-        <Big icon="tableStyle" label="Полосы" onClick={op("banded")} />
-        <Big icon="tableStyle" label="Современная" onClick={op("modern")} />
+        <div className="tbl-presets" aria-label="Цветовые шаблоны таблиц">
+          {[
+            { id: "grid", name: "Сетка (стандарт)", hdr: "#e8e8e8", band: "#ffffff", bd: "#8c8c8c" },
+            { id: "none", name: "Без границ", hdr: "#f8fafc", band: "#f8fafc", bd: "#e2e8f0" },
+            { id: "banded", name: "Полосы", hdr: "#dbeafe", band: "#eff6ff", bd: "#93c5fd" },
+            { id: "modern", name: "Современная (синяя)", hdr: "#0f4761", band: "#eef5fa", bd: "#b4c6e7" },
+            { id: "emerald", name: "Изумрудная", hdr: "#0f766e", band: "#ecfdf5", bd: "#99d6cd" },
+            { id: "indigo", name: "Индиго", hdr: "#4338ca", band: "#eef2ff", bd: "#c7d2fe" },
+            { id: "amber", name: "Янтарная", hdr: "#b45309", band: "#fffbeb", bd: "#fde68a" },
+            { id: "slate", name: "Графит", hdr: "#334155", band: "#f1f5f9", bd: "#cbd5e1" },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="tbl-preset"
+              title={t.name}
+              onClick={op(t.id)}
+              style={{ borderColor: t.bd }}
+            >
+              <span style={{ background: t.hdr, height: 6 }} />
+              <span style={{ background: "#fff", height: 5 }} />
+              <span style={{ background: t.band, height: 5 }} />
+            </button>
+          ))}
+        </div>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="borders" label="Границы" chev onClick={toggle} />}>
           {(close) => (
             <div className="pop-menu">
@@ -1278,12 +1334,58 @@ function TableTab({ c }: { c: AppCtx }) {
     </>
   );
 }
+const IMG_STYLES: { id: string; name: string; apply: (i: HTMLImageElement) => void; preview: React.CSSProperties }[] = [
+  { id: "plain", name: "Обычный (сброс)", apply: (i) => { i.style.border = ""; i.style.borderRadius = ""; i.style.boxShadow = ""; i.style.padding = ""; i.style.background = ""; i.style.outline = ""; i.style.outlineOffset = ""; i.style.filter = ""; }, preview: { border: "1px solid #d1d5db" } },
+  { id: "frame", name: "Тонкая рамка", apply: (i) => { i.style.border = "1.5px solid #334155"; i.style.borderRadius = ""; i.style.boxShadow = ""; i.style.padding = ""; i.style.background = ""; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { border: "2px solid #334155" } },
+  { id: "double", name: "Двойная рамка", apply: (i) => { i.style.border = "4px double #185abd"; i.style.borderRadius = "2px"; i.style.boxShadow = "0 3px 10px rgba(24,90,189,.16)"; i.style.padding = "2px"; i.style.background = "#fff"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { border: "3px double #185abd", background: "#fff" } },
+  { id: "accent", name: "Контур акцента", apply: (i) => { i.style.border = "2px solid #0f766e"; i.style.borderRadius = "8px"; i.style.padding = "3px"; i.style.background = "#f0fdfa"; i.style.boxShadow = "0 4px 12px rgba(15,118,110,.2)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { border: "2px solid #0f766e", borderRadius: "4px", background: "#f0fdfa" } },
+  { id: "round", name: "Скруглённые углы", apply: (i) => { i.style.border = "1px solid #cbd5e1"; i.style.borderRadius = "12px"; i.style.boxShadow = "0 4px 12px rgba(0,0,0,.14)"; i.style.padding = ""; i.style.background = ""; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { borderRadius: "6px", border: "1px solid #94a3b8", boxShadow: "0 2px 4px rgba(0,0,0,.16)" } },
+  { id: "polaroid", name: "Белая рамка с тенью", apply: (i) => { i.style.border = "1px solid #d4d4d8"; i.style.borderRadius = "2px"; i.style.padding = "6px"; i.style.background = "#fff"; i.style.boxShadow = "0 6px 16px rgba(0,0,0,.18)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { border: "1px solid #d4d4d8", padding: "3px", background: "#fff", boxShadow: "0 3px 6px rgba(0,0,0,.2)" } },
+  { id: "elev", name: "Тень с подъёмом", apply: (i) => { i.style.border = ""; i.style.borderRadius = "6px"; i.style.padding = ""; i.style.background = ""; i.style.boxShadow = "0 12px 26px rgba(15,23,42,.26)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { borderRadius: "4px", boxShadow: "0 4px 8px rgba(15,23,42,.3)" } },
+  { id: "glow", name: "Мягкое свечение", apply: (i) => { i.style.border = "1px solid #93c5fd"; i.style.borderRadius = "8px"; i.style.padding = ""; i.style.background = ""; i.style.boxShadow = "0 0 18px rgba(24,90,189,.38)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { borderRadius: "4px", border: "1px solid #60a5fa", boxShadow: "0 0 6px rgba(24,90,189,.55)" } },
+  { id: "oval", name: "Овал", apply: (i) => { i.style.border = "2px solid #fff"; i.style.borderRadius = "50%"; i.style.padding = ""; i.style.background = ""; i.style.boxShadow = "0 4px 12px rgba(0,0,0,.22)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { borderRadius: "50%", border: "1.5px solid #94a3b8", boxShadow: "0 2px 4px rgba(0,0,0,.18)" } },
+  { id: "warmFrame", name: "Тёплая карточка", apply: (i) => { i.style.border = "1px solid #f59e0b"; i.style.borderRadius = "6px"; i.style.padding = "5px"; i.style.background = "#fffbeb"; i.style.boxShadow = "0 6px 14px rgba(180,83,9,.18)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { border: "1.5px solid #d97706", borderRadius: "3px", background: "#fffbeb" } },
+  { id: "indigoFrame", name: "Рамка индиго", apply: (i) => { i.style.border = "2px solid #4338ca"; i.style.borderRadius = "6px"; i.style.padding = "4px"; i.style.background = "#eef2ff"; i.style.boxShadow = "0 6px 16px rgba(67,56,202,.2)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { border: "2px solid #4338ca", borderRadius: "3px", background: "#eef2ff" } },
+  { id: "slateFrame", name: "Тёмная галерея", apply: (i) => { i.style.border = "1px solid #0f172a"; i.style.borderRadius = "2px"; i.style.padding = "6px"; i.style.background = "#1e293b"; i.style.boxShadow = "0 8px 20px rgba(15,23,42,.32)"; i.style.outline = ""; i.style.outlineOffset = ""; }, preview: { border: "2px solid #0f172a", background: "#334155", padding: "2px" } },
+];
+const IMG_FILTERS: { id: string; name: string; css: string }[] = [
+  { id: "orig", name: "Норма", css: "" },
+  { id: "bw", name: "Ч/Б", css: "grayscale(1) contrast(1.08)" },
+  { id: "sepia", name: "Сепия", css: "sepia(0.85)" },
+  { id: "warm", name: "Тёплый", css: "sepia(0.28) saturate(1.24) brightness(1.04)" },
+  { id: "vivid", name: "Яркий", css: "contrast(1.16) saturate(1.26)" },
+  { id: "cool", name: "Холодный", css: "hue-rotate(16deg) saturate(0.92) brightness(1.03)" },
+];
 function ImageTab({ c }: { c: AppCtx }) {
   const img = c.selImg;
   const set = (fn: (i: HTMLImageElement) => void) => { if (img) { fn(img); c.ed.bump(); } };
   const maxW = c.pageDims.w - (c.page.margins.l + c.page.margins.r) * CM;
   return (
     <>
+      <Group label="Стили рисунков">
+        <div className="img-presets" aria-label="Стили рисунков">
+          {IMG_STYLES.map((st) => (
+            <button key={st.id} type="button" className="img-preset" title={st.name} onClick={() => set(st.apply)}>
+              <span className="img-preset-sw" style={st.preview} />
+            </button>
+          ))}
+        </div>
+      </Group>
+      <Group label="Цветокоррекция">
+        <div className="img-filters" aria-label="Цветовые фильтры">
+          {IMG_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={"img-filter" + ((img?.style.filter || "") === f.css ? " on" : "")}
+              title={`Фильтр: ${f.name}`}
+              onClick={() => set((i) => { i.style.filter = f.css; })}
+            >
+              {f.name}
+            </button>
+          ))}
+        </div>
+      </Group>
       <Group label="Размер">
         {[25, 50, 75, 100].map((p) => <Big key={p} icon="picture" label={p + "%"} onClick={() => set((i) => { i.style.width = Math.round((maxW * p) / 100) + "px"; i.style.height = "auto"; i.style.maxWidth = "100%"; })} />)}
       </Group>

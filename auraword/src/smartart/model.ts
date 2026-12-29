@@ -356,6 +356,20 @@ function buildSchemes(): ColorScheme[] {
     out.push(schemeFrom(`${an}_4`, `Градиентный цикл — акцент ${k + 1}`, G, `${an}_4`, (i, n) => { const t = n > 1 ? i / (n - 1) : 0; return mix(shade(ac, 0.25), tint(ac, 0.45), 1 - Math.abs(2 * t - 1)); }, "grad"));
     out.push(schemeFrom(`${an}_5`, `Прозрачный градиентный диапазон — акцент ${k + 1}`, G, `${an}_5`, () => ac, "transp"));
   });
+  const T = "Авторские палитры";
+  const themes: [string, string, string[]][] = [
+    ["pal_ocean", "Океан", ["#0f4c81", "#185abd", "#0ea5e9", "#38bdf8", "#0284c7"]],
+    ["pal_sunset", "Закат", ["#9f1239", "#e11d48", "#f97316", "#f59e0b", "#fbbf24"]],
+    ["pal_forest", "Изумрудный лес", ["#064e3b", "#0f766e", "#059669", "#10b981", "#34d399"]],
+    ["pal_lavender", "Лаванда и индиго", ["#312e81", "#4338ca", "#6366f1", "#8b5cf6", "#a78bfa"]],
+    ["pal_slate", "Графит и сталь", ["#0f172a", "#334155", "#475569", "#64748b", "#94a3b8"]],
+    ["pal_amber", "Тёплый янтарь", ["#78350f", "#b45309", "#d97706", "#f59e0b", "#fcd34d"]],
+    ["pal_coral", "Коралл и мята", ["#be123c", "#f43f5e", "#fb7185", "#14b8a6", "#0d9488"]],
+    ["pal_aurora", "Северное сияние", ["#1e3a8a", "#0284c7", "#0d9488", "#059669", "#65a30d"]],
+  ];
+  themes.forEach(([id, name, cols]) => {
+    out.push(schemeFrom(id, name, T, "colorful1", (i) => cols[i % cols.length], "fill"));
+  });
   return out;
 }
 export const COLOR_SCHEMES = buildSchemes();
@@ -397,6 +411,10 @@ export const WORDART: WAStyle[] = [
   { id: "wa10", name: "Заливка — акцент 4", fill: THEME.accent4, bold: true },
   { id: "wa11", name: "Заливка — акцент 5, курсив", fill: THEME.accent5, italic: true, bold: true },
   { id: "wa12", name: "Градиент — радуга", fill: [THEME.accent2, THEME.accent5, THEME.accent4], bold: true },
+  { id: "wa13", name: "Изумрудный акцент, тень", fill: "#0f766e", shadow: true, bold: true },
+  { id: "wa14", name: "Градиент — закат", fill: ["#e11d48", "#f97316", "#fbbf24"], bold: true },
+  { id: "wa15", name: "Неоновое свечение", fill: "#0ea5e9", glow: "#38bdf8", bold: true },
+  { id: "wa16", name: "Графит — контур", fill: "#ffffff", stroke: "#334155", sw: 1.1, bold: true },
 ];
 export const waById = (id?: string) => WORDART.find((w) => w.id === id);
 

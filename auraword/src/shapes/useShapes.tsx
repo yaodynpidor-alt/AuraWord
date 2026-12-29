@@ -30,6 +30,8 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
 
   const mark = (els: HTMLElement[]) => { root()?.querySelectorAll(".aw-shape.sel,.aw-shape.ed").forEach((e) => e.classList.remove("sel", "ed")); els.forEach((e) => e.classList.add("sel")); };
   const select = useCallback((els: HTMLElement[]) => {
+    const ae = document.activeElement as HTMLElement | null;
+    if (ae?.closest?.(".aw-st")) ae.blur();
     S.current.editing?.classList.remove("ed");
     setEditing(null); setSel(els); mark(els); S.current.onSelect(els.length);
     if (els.length) { document.getSelection()?.removeAllRanges(); }
@@ -39,7 +41,7 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
 
   /* ---------------- operations ---------------- */
   const patch = (p: Partial<ShapeProps>) => {
-    sel.forEach((e) => {
+    S.current.sel.forEach((e) => {
       const g = e.classList.contains("aw-group");
       if (g) { const own: Partial<ShapeProps> = {}, kids: Partial<ShapeProps> = {}; (Object.keys(p) as (keyof ShapeProps)[]).forEach((k) => ((FILL_KEYS.includes(k) ? kids : own) as Record<string, unknown>)[k] = p[k]); writeShape(e, own); e.querySelectorAll<HTMLElement>(":scope > .aw-shape").forEach((c) => { writeShape(c, kids); renderShape(c); }); }
       else writeShape(e, p);
@@ -47,9 +49,9 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
     });
     commit();
   };
-  const sorted = () => allShapes(root()!).sort((a, b) => readShape(a).z - readShape(b).z);
+  const sorted = () => { const r = root(); return r ? allShapes(r).sort((a, b) => readShape(a).z - readShape(b).z) : []; };
   const order = (k: "front" | "back" | "forward" | "backward") => {
-    const list = sorted(); const chosen = sel.filter((e) => list.includes(e));
+    const list = sorted(); const chosen = S.current.sel.filter((e) => list.includes(e));
     let next = list.slice();
     if (k === "front") next = [...list.filter((e) => !chosen.includes(e)), ...chosen];
     else if (k === "back") next = [...chosen, ...list.filter((e) => !chosen.includes(e))];
@@ -57,12 +59,25 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
     next.forEach((e, i) => { writeShape(e, { z: i + 1 }); renderShape(e); });
     commit();
   };
-  const doGroup = () => { const r = root(); if (!r) return; const g = groupShapes(r, sel); if (g) { select([g]); commit(); } else S.current.ed.bump(); };
-  const doUngroup = () => { const out = sel.filter((e) => e.classList.contains("aw-group")).flatMap(ungroup); if (out.length) { select(out); commit(); } };
-  const remove = () => { sel.forEach((e) => e.remove()); select([]); S.current.ed.computeStats(); S.current.ed.bump(); };
-  const duplicate = () => { const c = sel.map((e) => clone(e)); select(c); commit(); };
+  const doGroup = () => { const r = root(); if (!r) return; const g = groupShapes(r, S.current.sel); if (g) { select([g]); commit(); } else S.current.ed.bump(); };
+  const doUngroup = () => { const out = S.current.sel.filter((e) => e.classList.contains("aw-group")).flatMap(ungroup); if (out.length) { select(out); commit(); } };
+  const remove = () => {
+    const cur = S.current.sel.filter((e) => e.isConnected);
+    if (!cur.length) return;
+    cur.forEach((e) => e.remove());
+    select([]);
+    S.current.ed.computeStats();
+    S.current.ed.bump();
+  };
+  const duplicate = () => {
+    const cur = S.current.sel.filter((e) => e.isConnected);
+    if (!cur.length) return;
+    const c = cur.map((e) => clone(e));
+    select(c);
+    commit();
+  };
   const align = (k: Parameters<ShapesApi["align"]>[0]) => {
-    const items = sel.map((e) => ({ e, p: readShape(e) })).filter((i) => ["front", "behind"].includes(i.p.wrap));
+    const items = S.current.sel.map((e) => ({ e, p: readShape(e) })).filter((i) => ["front", "behind"].includes(i.p.wrap));
     if (!items.length) return;
     const bb = items.map((i) => ({ ...i, b: bboxRot(i.p) }));
     const page = S.current.content();
@@ -80,12 +95,13 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
     });
     items.forEach((i) => renderShape(i.e)); commit();
   };
-  const flip = (axis: "h" | "v") => { sel.forEach((e) => { const p = readShape(e); writeShape(e, axis === "h" ? { flipH: !p.flipH } : { flipV: !p.flipV }); renderShape(e); }); commit(); };
-  const rotate = (deg: number) => { sel.forEach((e) => { const p = readShape(e); writeShape(e, { rot: (((p.rot + deg) % 360) + 360) % 360 }); renderShape(e); }); commit(); };
+  const flip = (axis: "h" | "v") => { S.current.sel.forEach((e) => { const p = readShape(e); writeShape(e, axis === "h" ? { flipH: !p.flipH } : { flipV: !p.flipV }); renderShape(e); }); commit(); };
+  const rotate = (deg: number) => { S.current.sel.forEach((e) => { const p = readShape(e); writeShape(e, { rot: (((p.rot + deg) % 360) + 360) % 360 }); renderShape(e); }); commit(); };
   const setWrap = (w: Wrap) => {
-    sel.forEach((e) => {
+    const z = S.current.zf;
+    S.current.sel.forEach((e) => {
       const p = readShape(e);
-      if ((w === "front" || w === "behind") && !["front", "behind"].includes(p.wrap)) { const r = root()!.getBoundingClientRect(), b = e.getBoundingClientRect(); writeShape(e, { x: (b.left - r.left) / zf, y: (b.top - r.top) / zf }); }
+      if ((w === "front" || w === "behind") && !["front", "behind"].includes(p.wrap)) { const r = root()!.getBoundingClientRect(), b = e.getBoundingClientRect(); writeShape(e, { x: (b.left - r.left) / z, y: (b.top - r.top) / z }); }
       writeShape(e, { wrap: w }); renderShape(e);
     });
     commit();
@@ -97,9 +113,9 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
 
   const beginResize = (ev: React.PointerEvent, hx: number, hy: number) => {
     ev.preventDefault(); ev.stopPropagation();
-    drag.current = { kind: "resize", sx: ev.clientX, sy: ev.clientY, items: sel.slice(0, 1).map((e) => ({ e, p: readShape(e) })), moved: false, hx, hy };
+    drag.current = { kind: "resize", sx: ev.clientX, sy: ev.clientY, items: S.current.sel.slice(0, 1).map((e) => ({ e, p: readShape(e) })), moved: false, hx, hy };
   };
-  const beginRotate = (ev: React.PointerEvent) => { ev.preventDefault(); ev.stopPropagation(); drag.current = { kind: "rotate", sx: ev.clientX, sy: ev.clientY, items: sel.slice(0, 1).map((e) => ({ e, p: readShape(e) })), moved: false }; };
+  const beginRotate = (ev: React.PointerEvent) => { ev.preventDefault(); ev.stopPropagation(); drag.current = { kind: "rotate", sx: ev.clientX, sy: ev.clientY, items: S.current.sel.slice(0, 1).map((e) => ({ e, p: readShape(e) })), moved: false }; };
 
   useEffect(() => {
     const down = (e: MouseEvent) => {
@@ -200,6 +216,12 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
     const key = (e: KeyboardEvent) => {
       const st = S.current; const a = document.activeElement as HTMLElement | null;
       if (e.key === "Escape") { if (st.tool) { setTool(null); setDraft(null); document.body.classList.remove("aw-drawing"); return; } if (st.editing) { st.editing.classList.remove("ed"); setEditing(null); (a as HTMLElement)?.blur?.(); return; } if (st.sel.length) select([]); return; }
+      if (st.editing && (e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const tx = st.editing.querySelector<HTMLElement>(":scope > .aw-st");
+        const empty = tx ? !tx.textContent?.replace(/\u200b/g, "").trim() : false;
+        if (empty && st.editing.isConnected) { e.preventDefault(); e.stopPropagation(); remove(); return; }
+        return;
+      }
       if (!st.sel.length || st.editing || a?.closest?.("input,textarea,select,.aw-st,.modal")) return;
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); e.stopPropagation(); remove(); }
       else if (e.key.startsWith("Arrow")) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; const dx = e.key === "ArrowLeft" ? -k : e.key === "ArrowRight" ? k : 0, dy = e.key === "ArrowUp" ? -k : e.key === "ArrowDown" ? k : 0; st.sel.forEach((s) => { const p = readShape(s); if (["front", "behind"].includes(p.wrap)) { writeShape(s, { x: p.x + dx, y: p.y + dy }); renderShape(s); } }); commit(); }

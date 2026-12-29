@@ -66,6 +66,28 @@ export function ShapeOverlay({ sh }: { sh: ShapesApi }) {
 /* ============ contextual ribbon tab «Формат фигуры» ============ */
 const WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6];
 const WRAPS: [Wrap, string][] = [["inline", "В тексте"], ["left", "Квадрат, слева"], ["right", "Квадрат, справа"], ["front", "Перед текстом"], ["behind", "За текстом"]];
+const SHAPE_PRESETS: { name: string; fill: string; line: string; lw: number; shadow: boolean; light?: boolean }[] = [
+  { name: "Синий акцент", fill: "#185abd", line: "#0f3f87", lw: 1.5, shadow: true },
+  { name: "Королевский индиго", fill: "#4338ca", line: "#312e81", lw: 1.5, shadow: true },
+  { name: "Изумрудный", fill: "#0f766e", line: "#115e59", lw: 1.5, shadow: true },
+  { name: "Янтарный акцент", fill: "#d97706", line: "#b45309", lw: 1.5, shadow: true },
+  { name: "Коралловый", fill: "#e11d48", line: "#9f1239", lw: 1.5, shadow: true },
+  { name: "Графит", fill: "#334155", line: "#1e293b", lw: 1.5, shadow: true },
+  { name: "Нежно-голубая", fill: "#e8f2fc", line: "#0f6cbd", lw: 1.25, shadow: false, light: true },
+  { name: "Мята", fill: "#ecfdf5", line: "#059669", lw: 1.25, shadow: false, light: true },
+  { name: "Лаванда", fill: "#eef2ff", line: "#4f46e5", lw: 1.25, shadow: false, light: true },
+  { name: "Кремовый", fill: "#fffbeb", line: "#d97706", lw: 1.25, shadow: false, light: true },
+  { name: "Розовый кварц", fill: "#fff1f2", line: "#e11d48", lw: 1.25, shadow: false, light: true },
+  { name: "Прозрачная с рамкой", fill: "none", line: "#334155", lw: 1.25, shadow: false, light: true },
+];
+const SHAPE_THEMES: { name: string; sw: string[]; fill: string; line: string }[] = [
+  { name: "Океан", sw: ["#0f4c81", "#185abd", "#60a5fa"], fill: "#185abd", line: "#0f4c81" },
+  { name: "Закат", sw: ["#b91c1c", "#ea580c", "#fbbf24"], fill: "#ea580c", line: "#9a3412" },
+  { name: "Лес", sw: ["#064e3b", "#0f766e", "#34d399"], fill: "#0f766e", line: "#064e3b" },
+  { name: "Лаванда", sw: ["#3730a3", "#6366f1", "#c4b5fd"], fill: "#6366f1", line: "#3730a3" },
+  { name: "Графит", sw: ["#0f172a", "#334155", "#94a3b8"], fill: "#334155", line: "#0f172a" },
+  { name: "Янтарь", sw: ["#78350f", "#d97706", "#fde68a"], fill: "#d97706", line: "#78350f" },
+];
 export function ShapeFormat({ c }: { c: AppCtx }) {
   const sh = c.sh;
   const first = sh.sel[0]?.isConnected ? readShape(sh.sel[0]) : null;
@@ -98,6 +120,40 @@ export function ShapeFormat({ c }: { c: AppCtx }) {
         <Big icon="textbox" label={"Надпись"} onClick={() => sh.startDraw("rect", { tx: true })} />
       </Group>
       <Group label="Стили фигур">
+        <div className="sh-presets" aria-label="Экспресс-стили фигур">
+          {SHAPE_PRESETS.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              className="sh-preset"
+              title={p.name}
+              disabled={none}
+              style={{
+                background: p.fill === "none" ? "#fff" : p.fill,
+                borderColor: p.line,
+                borderWidth: p.lw,
+                boxShadow: p.shadow ? "0 2px 5px rgba(0,0,0,.22)" : "none",
+              }}
+              onClick={() => sh.patch({ fill: p.fill, line: p.line, lw: p.lw, shadow: p.shadow })}
+            >
+              <span style={{ color: p.light ? "#1e293b" : "#fff" }}>Аб</span>
+            </button>
+          ))}
+        </div>
+        <div className="sh-themes" aria-label="Цветовые темы фигур">
+          {SHAPE_THEMES.map((t) => (
+            <button
+              key={t.name}
+              type="button"
+              className="sh-theme"
+              title={`Тема: ${t.name}`}
+              disabled={none}
+              onClick={() => sh.patch({ fill: t.fill, line: t.line })}
+            >
+              {t.sw.map((col, idx) => <span key={idx} style={{ background: col }} />)}
+            </button>
+          ))}
+        </div>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="paintDrop" label={"Заливка\nфигуры"} chev disabled={none} onClick={toggle} />}>
           {(close) => <ColorGrid close={close} noneLabel="Нет заливки" onPick={(col) => sh.patch({ fill: col ?? "none" })} />}
         </Pop>
@@ -121,11 +177,25 @@ export function ShapeFormat({ c }: { c: AppCtx }) {
             <div style={{ width: 280 }}>
               <MenuItem icon="shadow" label="Тень" checked={!!first?.shadow} onClick={() => { close(); sh.patch({ shadow: !first?.shadow }); }} />
               <MenuSep />
+              <div className="px-2 pb-1 text-[12px] text-[#616161]">Прозрачность</div>
+              <div className="flex gap-1 px-2 pb-1.5 flex-wrap">
+                {[100, 85, 70, 50, 30].map((op) => (
+                  <button
+                    key={op}
+                    type="button"
+                    className={"px-2 py-0.5 text-[11px] rounded border cursor-pointer " + (first?.opacity === op ? "border-[#0f6cbd] bg-[#e5f1fb] font-semibold" : "border-[#d4d4d4] bg-white hover:bg-[#f2f2f2]")}
+                    onClick={() => { close(); sh.patch({ opacity: op }); }}
+                  >
+                    {op}%
+                  </button>
+                ))}
+              </div>
+              <MenuSep />
               <div className="px-2 pb-1 text-[12px] text-[#616161]">Поворот объёмной фигуры</div>
               {D3_PRESETS.map((p) => <MenuItem key={p.name} icon="cube3d" label={p.name} onClick={() => { close(); sh.patch({ d3: { ...(first?.d3 ?? DEFAULT_D3), rx: p.rx, ry: p.ry, rz: p.rz, persp: p.persp, depth: first?.d3?.depth || (p.rx || p.ry ? 30 : 0) } }); }} />)}
               <MenuSep />
               <MenuItem icon="cube3d" label="Параметры объёмной фигуры…" onClick={() => { close(); d3Dialog(); }} />
-              <MenuItem icon="close" label="Убрать объёмные эффекты" disabled={!first?.d3} onClick={() => { close(); sh.patch({ d3: undefined }); }} />
+              <MenuItem icon="close" label="Сбросить эффекты" disabled={!first?.shadow && !first?.d3 && first?.opacity === 100} onClick={() => { close(); sh.patch({ shadow: false, opacity: 100, d3: undefined }); }} />
               <div className="px-2 pt-1 pb-2 text-[11px] text-[#616161]">В файл записываются настоящие DrawingML scene3d / sp3d; окончательный рендер выполняет Word или LibreOffice.</div>
             </div>
           )}

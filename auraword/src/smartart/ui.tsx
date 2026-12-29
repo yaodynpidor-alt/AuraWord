@@ -204,7 +204,7 @@ export function SAOverlays({ c }: { c: AppCtx }) {
   return (
     <>
       {edit && box && <textarea autoFocus className="sa-inline" style={{ left: box.left, top: box.top, width: Math.max(box.width, 80), height: Math.max(box.height, 28) }} value={val} onChange={(e) => setVal(e.target.value)} onBlur={() => done(true)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); done(false); } if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); done(true); } }} onMouseDown={(e) => e.stopPropagation()} />}
-      {sa.el && <Handles el={sa.el} zoom={c.zoom} onResize={(w, h) => sa.setSize(w, h)} root={c.ed.ref.current} />}
+      {sa.el && <Handles el={sa.el} zoom={c.zoom} onResize={(w, h) => sa.setSize(w, h)} onSelectWhole={() => sa.selectNode(null)} root={c.ed.ref.current} />}
     </>
   );
 }
@@ -218,7 +218,7 @@ export function moveElement(el: HTMLElement, x: number, y: number, root: HTMLEle
   const b = (blk as HTMLElement).getBoundingClientRect?.();
   if (b && y > b.top + b.height / 2) (blk as HTMLElement).after(el); else (blk as HTMLElement).before(el);
 }
-export function Handles({ el, zoom, onResize, root, lock }: { el: HTMLElement; zoom: number; onResize: (w: number, h: number) => void; root: HTMLElement | null; lock?: boolean }) {
+export function Handles({ el, zoom, onResize, onSelectWhole, root, lock }: { el: HTMLElement; zoom: number; onResize: (w: number, h: number) => void; onSelectWhole?: () => void; root: HTMLElement | null; lock?: boolean }) {
   const [, f] = useState(0);
   useEffect(() => { const h = () => f((n) => n + 1); window.addEventListener("resize", h); document.addEventListener("scroll", h, true); return () => { window.removeEventListener("resize", h); document.removeEventListener("scroll", h, true); }; }, []);
   useLayoutEffect(() => { f((n) => n + 1); }, [el, zoom]);
@@ -247,7 +247,7 @@ export function Handles({ el, zoom, onResize, root, lock }: { el: HTMLElement; z
   const pts: [number, number, -1 | 0 | 1, -1 | 0 | 1, string][] = [[0, 0, -1, -1, "nwse"], [0.5, 0, 0, -1, "ns"], [1, 0, 1, -1, "nesw"], [1, 0.5, 1, 0, "ew"], [1, 1, 1, 1, "nwse"], [0.5, 1, 0, 1, "ns"], [0, 1, -1, 1, "nesw"], [0, 0.5, -1, 0, "ew"]];
   return (
     <div className="obj-frame no-print" style={{ left: r.left - 1, top: r.top - 1, width: r.width + 2, height: r.height + 2 }} onMouseDown={(e) => e.stopPropagation()}>
-      <div className="obj-move" title="Перетащите, чтобы переместить" onMouseDown={drag} />
+      <div className="obj-move" title="Нажмите, чтобы выделить объект целиком, или перетащите" onMouseDown={(e) => { onSelectWhole?.(); drag(e); }} />
       {pts.map(([px, py, dx, dy, cur], i) => <span key={i} className="obj-h" style={{ left: `${px * 100}%`, top: `${py * 100}%`, cursor: cur + "-resize" }} onMouseDown={start(dx, dy)} />)}
     </div>
   );
@@ -347,6 +347,7 @@ export function SADesign({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Сброс">
         <Big icon="history" label={"Сбросить\nрисунок"} onClick={sa.reset} />
+        <Big icon="trash" label="Удалить" onClick={sa.deleteObject} />
       </Group>
     </>
   );
