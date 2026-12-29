@@ -193,19 +193,25 @@ function FontCombo({ c }: { c: AppCtx }) {
     </Pop>
   );
 }
-/** one long horizontal row of standard sizes (no scrolling): every size is its own button */
+/** vertical scrollable list of standard font sizes */
 function SizeStrip({ cur, onPick }: { cur: number; onPick: (v: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { (ref.current?.querySelector(".size-opt.sel") as HTMLElement | null)?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const sel = ref.current?.querySelector(".size-opt.sel") as HTMLElement | null;
+    sel?.scrollIntoView({ block: "nearest" });
+    sel?.focus({ preventScroll: true });
+  }, []);
   const move = (e: React.KeyboardEvent, d: number) => {
     const all = [...(ref.current?.querySelectorAll<HTMLElement>(".size-opt") ?? [])];
     const i = all.indexOf(document.activeElement as HTMLElement);
     if (i < 0) return;
     e.preventDefault();
-    all[Math.max(0, Math.min(all.length - 1, i + d))]?.focus();
+    const next = all[Math.max(0, Math.min(all.length - 1, i + d))];
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: "nearest" });
   };
   return (
-    <div className="size-strip" ref={ref} role="listbox" aria-label="Размеры шрифта" onKeyDown={(e) => { if (e.key === "ArrowRight") move(e, 1); else if (e.key === "ArrowLeft") move(e, -1); }}>
+    <div className="size-strip" ref={ref} role="listbox" aria-label="Размеры шрифта" onKeyDown={(e) => { if (e.key === "ArrowDown") move(e, 1); else if (e.key === "ArrowUp") move(e, -1); }}>
       {SIZES.map((v) => (
         <button key={v} role="option" aria-selected={cur === v} className={"size-opt" + (cur === v ? " sel" : "")} onClick={() => onPick(v)} title={String(v).replace(".", ",") + " пт"}>
           {String(v).replace(".", ",")}

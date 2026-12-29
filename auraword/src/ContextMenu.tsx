@@ -58,7 +58,7 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPl
           if (it.header) return <div key={i} className="ctx-head">{it.label}</div>;
           if (it.swatches) return <div key={i} className="ctx-swatches" role="group">{it.swatches.map((s) => <button key={s.color + s.title} className="color-cell" title={s.title} aria-label={s.title} style={{ background: s.color }} onClick={() => { (closeAll ?? onClose)(); s.onPick(); }} />)}</div>;
           return (
-            <div key={i} role="menuitem" aria-disabled={it.disabled} aria-haspopup={it.sub ? "menu" : undefined} className={"ctx-item" + (active === i ? " active" : "") + (it.disabled ? " disabled" : "") + (it.danger ? " danger" : "")}
+            <div key={i} role="menuitem" title={typeof it.label === "string" ? it.label : undefined} aria-disabled={it.disabled} aria-haspopup={it.sub ? "menu" : undefined} className={"ctx-item" + (active === i ? " active" : "") + (it.disabled ? " disabled" : "") + (it.danger ? " danger" : "")}
               onMouseEnter={() => { if (!it.disabled) { setActive(i); setOpen(it.sub ? i : null); ref.current?.focus({ preventScroll: true }); } }} onClick={() => act(i)}>
               <span className="ci">{it.icon ? <Icon name={it.icon} size={16} color={it.danger ? "#c4314b" : "#424242"} /> : it.checked ? <Icon name="check" size={14} /> : null}</span>
               <span className="cl">{it.label}</span>
