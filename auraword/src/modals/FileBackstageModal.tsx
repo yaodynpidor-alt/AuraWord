@@ -176,22 +176,27 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
     c.toast(`Шаблон «${tplName.trim() || "Новый шаблон"}» сохранён`);
   };
 
-  const navBtn = (id: BackstageTab, label: string, icon: string): ReactNode => (
-    <button
-      key={id}
-      type="button"
-      onClick={() => setTab(id)}
-      style={{
-        display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
-        padding: "10px 16px", border: "none", cursor: "pointer", fontSize: 13,
-        background: tab === id ? "rgba(255,255,255,0.18)" : "transparent",
-        color: "#fff", fontWeight: tab === id ? 600 : 400,
-      }}
-    >
-      <Icon name={icon} size={16} />
-      <span>{label}</span>
-    </button>
-  );
+  const navBtn = (id: BackstageTab, label: string, icon: string): ReactNode => {
+    const active = tab === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => setTab(id)}
+        style={{
+          display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
+          padding: "9px 14px", border: "none", borderLeft: active ? "3px solid var(--accent)" : "3px solid transparent",
+          cursor: "pointer", fontSize: 13, borderRadius: "0 4px 4px 0",
+          background: active ? "#e6e6e6" : "transparent",
+          color: active ? "var(--ink)" : "#424242", fontWeight: active ? 600 : 400,
+          transition: "background 100ms ease",
+        }}
+      >
+        <Icon name={icon} size={16} color={active ? "var(--accent)" : "#505050"} />
+        <span>{label}</span>
+      </button>
+    );
+  };
 
   const cats = ["Все", "Базовые", "Работа", "Учёба", "Личные", "Пользовательские"];
   const visibleTpls = tplFilter === "Все" ? templates : templates.filter((t) => t.category === tplFilter);
@@ -200,13 +205,17 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
     <div className="modal-bg" onMouseDown={a.onClose}>
       <div
         className="modal"
-        style={{ width: "min(1040px, 96vw)", height: "min(700px, 90vh)", display: "flex", flexDirection: "row", padding: 0, overflow: "hidden" }}
+        style={{ width: "min(1040px, 96vw)", height: "min(700px, 90vh)", display: "flex", flexDirection: "row", padding: 0, overflow: "hidden", border: "1px solid var(--line)" }}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        {/* Left Word Backstage Rail */}
-        <div style={{ width: 210, flexShrink: 0, background: "#185abd", color: "#fff", display: "flex", flexDirection: "column", padding: "12px 0" }}>
-          <button type="button" onClick={a.onClose} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 16px", border: "none", background: "transparent", color: "#fff", cursor: "pointer", marginBottom: 8 }}>
-            <Icon name="undo" size={16} /> <span style={{ fontWeight: 600 }}>Назад</span>
+        {/* Left Word Backstage Rail — Fluent Light Chrome */}
+        <div style={{ width: 212, flexShrink: 0, background: "#f3f3f3", borderRight: "1px solid var(--line)", color: "var(--ink)", display: "flex", flexDirection: "column", padding: "10px 6px 10px 0" }}>
+          <button
+            type="button"
+            onClick={a.onClose}
+            style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "none", borderLeft: "3px solid transparent", background: "transparent", color: "var(--ink)", cursor: "pointer", marginBottom: 6, borderRadius: "0 4px 4px 0" }}
+          >
+            <Icon name="undo" size={16} color="var(--accent)" /> <span style={{ fontWeight: 600 }}>Назад</span>
           </button>
           {navBtn("info", "Сведения", "info")}
           {navBtn("new", "Создать", "newDoc")}
@@ -214,14 +223,14 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
           {navBtn("save", "Сохранить как", "save")}
           {navBtn("print", "Печать", "print")}
           <div style={{ flex: 1 }} />
-          <div style={{ borderTop: "1px solid rgba(255,255,255,0.2)", margin: "6px 0" }} />
+          <div style={{ borderTop: "1px solid var(--line)", margin: "6px 8px 6px 12px" }} />
           {navBtn("options", "Параметры", "settings")}
         </div>
 
         {/* Right Content Area */}
-        <div style={{ flex: 1, background: "#f7f8fa", display: "flex", flexDirection: "column", minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", borderBottom: "1px solid #e1e4e8", background: "#fff" }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
+        <div style={{ flex: 1, background: "var(--chrome)", display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "13px 20px", borderBottom: "1px solid var(--line)", background: "#fff" }}>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, color: "var(--ink)" }}>
               {tab === "new" && "Создание документа и шаблоны"}
               {tab === "open" && "Открытие и восстановление"}
               {tab === "save" && "Сохранить как и экспорт"}
@@ -246,7 +255,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 12 }}>
                   {visibleTpls.map((t) => (
-                    <div key={t.id} style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div key={t.id} style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
                       <div style={{ fontWeight: 600, fontSize: 13 }}>{t.name}</div>
                       <div style={{ fontSize: 11, color: "#666", flex: 1 }}>{t.description}</div>
                       <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
@@ -263,14 +272,14 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                  <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 12 }}>
+                  <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12 }}>
                     <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Сохранить текущий документ как шаблон</div>
                     <div style={{ display: "flex", gap: 8 }}>
                       <input className="inp" style={{ flex: 1 }} value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Название шаблона" />
                       <button className="btn primary" onClick={saveCurrentAsTemplate}>Сохранить</button>
                     </div>
                   </div>
-                  <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 12 }}>
+                  <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12 }}>
                     <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Параметры по умолчанию (Normal.dotm)</div>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12 }}>
                       <input className="inp" style={{ width: 130 }} value={normal.fontFamily} onChange={(e) => setNormal({ ...normal, fontFamily: e.target.value })} placeholder="Шрифт" />
@@ -293,7 +302,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                   <span style={{ fontSize: 12, color: "#666", alignSelf: "center" }}>Поддерживаются: .docx, .dotx, .dotm, .doc, .rtf, .odt, .html, .txt, .md, .pdf, .awenc</span>
                 </div>
 
-                <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 12 }}>
+                <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
                     <span style={{ fontWeight: 600, fontSize: 13 }}>Недавние документы</span>
                     <button className="btn" style={{ fontSize: 11, padding: "2px 8px" }} onClick={() => { import("../session").then(({ recents }) => { recents.clearUnpinned(); a.onRefreshRecent(); }); }}>Очистить незакреплённые</button>
@@ -334,7 +343,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                     ["html-filtered", "Веб-страница с фильтром (.html)", "Очищенный HTML без служебных атрибутов"],
                     ["txt", "Обычный текст (.txt)", "Только текст с выбором кодировки"],
                   ] as const).map(([id, label, desc]) => (
-                    <button key={id} type="button" onClick={() => setFmt(id)} style={{ textAlign: "left", padding: 10, borderRadius: 6, border: fmt === id ? "2px solid #185abd" : "1px solid #d5dbe3", background: "#fff", cursor: "pointer" }}>
+                    <button key={id} type="button" onClick={() => setFmt(id)} style={{ textAlign: "left", padding: 10, borderRadius: 6, border: fmt === id ? "2px solid var(--accent)" : "1px solid var(--line)", background: fmt === id ? "#f0f6fc" : "#fff", cursor: "pointer" }}>
                       <div style={{ fontWeight: 600, fontSize: 13 }}>{label}</div>
                       <div style={{ fontSize: 11, color: "#666" }}>{desc}</div>
                     </button>
@@ -342,7 +351,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 </div>
 
                 {fmt === "docx" && (
-                  <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 12 }}>
+                  <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12 }}>
                     <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Режим экспорта SmartArt в DOCX</div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
                       <label><input type="radio" checked={a.docxMode === "office"} onChange={() => a.onSetDocxMode("office")} /> Office SmartArt (нативные части OOXML)</label>
@@ -353,7 +362,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 )}
 
                 {fmt === "pdf" && (
-                  <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 12 }}>
+                  <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 12 }}>
                     <div style={{ fontWeight: 600, fontSize: 13 }}>Параметры PDF</div>
                     <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
                       <label><input type="radio" checked={pdfRange === "all"} onChange={() => setPdfRange("all")} /> Все страницы ({c.pages})</label>
@@ -368,7 +377,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 )}
 
                 {(fmt === "html" || fmt === "html-filtered" || fmt === "txt") && (
-                  <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 12, display: "flex", gap: 14, alignItems: "center", fontSize: 12 }}>
+                  <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12, display: "flex", gap: 14, alignItems: "center", fontSize: 12 }}>
                     <label>Кодировка: <select className="sel" value={encoding} onChange={(e) => setEncoding(e.target.value as TextEncoding)}>
                       <option value="utf-8">UTF-8</option>
                       <option value="utf-8-bom">UTF-8 с BOM</option>
@@ -395,7 +404,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
             {/* ==================== PRINT BACKSTAGE ==================== */}
             {tab === "print" && (
               <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 16, height: "100%" }}>
-                <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 14, display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
+                <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 14, display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
                   <button className="btn primary" style={{ padding: "10px 12px", fontSize: 14 }} onClick={() => { a.onClose(); a.onPrint(); }}>Печать ({copies} экз.)</button>
                   <button className="btn" onClick={() => { a.onClose(); a.onExportFormat("pdf", { encoding, crlf, pdfRange, pdfCustom, pdfBookmarks, pdfTagged, pdfPageNums }); }}>Сохранить как PDF…</button>
                   <label>Копий: <input className="inp" type="number" min={1} max={99} value={copies} onChange={(e) => setCopies(Math.max(1, +e.target.value || 1))} style={{ width: 64, marginLeft: 6 }} /></label>
@@ -447,7 +456,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
 
                 {infoSub === "props" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, background: "#fff", padding: 14, borderRadius: 6, border: "1px solid #d9dee5", fontSize: 12 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, background: "#fff", padding: 14, borderRadius: 6, border: "1px solid var(--line)", fontSize: 12 }}>
                       {([
                         ["title", "Название"], ["subject", "Тема"], ["author", "Автор"], ["manager", "Руководитель (Manager)"],
                         ["company", "Организация"], ["category", "Категория"], ["keywords", "Ключевые слова"], ["hyperlinkBase", "База гиперссылок"], ["status", "Статус документа"],
@@ -462,7 +471,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                         <textarea className="inp" rows={2} value={draftProps.comments || ""} onChange={(e) => setDraftProps({ ...draftProps, comments: e.target.value })} />
                       </label>
                     </div>
-                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid #d9dee5", fontSize: 12 }}>
+                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid var(--line)", fontSize: 12 }}>
                       <div style={{ fontWeight: 600, marginBottom: 8 }}>Пользовательские свойства (custom.xml)</div>
                       {Object.entries(draftProps.customProps ?? {}).map(([k, v]) => (
                         <div key={k} style={{ display: "flex", gap: 6, marginBottom: 4, alignItems: "center" }}>
@@ -484,7 +493,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 )}
 
                 {infoSub === "inspect" && inspectReport && (
-                  <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid #d9dee5", display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
+                  <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
                     {([
                       ["comments", `Примечания и комментарии: ${inspectReport.comments}`, inspectReport.comments > 0],
                       ["revisions", `Исправления (Track Changes): ${inspectReport.revisions}`, inspectReport.revisions > 0],
@@ -502,9 +511,9 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 )}
 
                 {infoSub === "compat" && compatIssues && (
-                  <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid #d9dee5", display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
+                  <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
                     {compatIssues.map((it, i) => (
-                      <div key={i} style={{ padding: "8px 10px", borderLeft: `4px solid ${it.severity === "high" ? "#c4314b" : it.severity === "med" ? "#d97706" : "#185abd"}`, background: "#fafbfc" }}>
+                      <div key={i} style={{ padding: "8px 10px", borderLeft: `4px solid ${it.severity === "high" ? "#c4314b" : it.severity === "med" ? "#d97706" : "var(--accent)"}`, background: "#f5f5f5" }}>
                         {it.msg}
                       </div>
                     ))}
@@ -513,11 +522,11 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
 
                 {infoSub === "protect" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 13 }}>
-                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid #d9dee5", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8 }}>
                       <label><input type="checkbox" checked={a.protection.finalized} onChange={(e) => a.onUpdateProtection({ ...a.protection, finalized: e.target.checked, readOnly: e.target.checked || a.protection.readOnly })} /> Пометить как окончательный (только чтение)</label>
                       <label><input type="checkbox" checked={a.protection.readOnly} onChange={(e) => a.onUpdateProtection({ ...a.protection, readOnly: e.target.checked })} /> Режим «Только чтение»</label>
                     </div>
-                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid #d9dee5", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8 }}>
                       <div style={{ fontWeight: 600 }}>Ограничить редактирование паролем (SHA-256)</div>
                       <div style={{ display: "flex", gap: 8 }}>
                         <input className="inp" type="password" placeholder="Пароль" value={pwInput} onChange={(e) => setPwInput(e.target.value)} />
@@ -540,7 +549,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                         )}
                       </div>
                     </div>
-                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid #d9dee5", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ background: "#fff", padding: 14, borderRadius: 6, border: "1px solid var(--line)", display: "flex", flexDirection: "column", gap: 8 }}>
                       <div style={{ fontWeight: 600 }}>Шифрование документа паролем (AES-256-GCM, файл .awenc)</div>
                       <div style={{ display: "flex", gap: 8 }}>
                         <input className="inp" type="password" placeholder="Пароль на открытие" value={encPw} onChange={(e) => setEncPw(e.target.value)} />
@@ -555,14 +564,14 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
             {/* ==================== WORD OPTIONS (10 TABS) ==================== */}
             {tab === "options" && (
               <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 14, height: "100%" }}>
-                <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 6, display: "flex", flexDirection: "column", gap: 2 }}>
+                <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 6, display: "flex", flexDirection: "column", gap: 2 }}>
                   {OPT_TABS.map((ot) => (
-                    <button key={ot.id} type="button" onClick={() => setOptTab(ot.id)} style={{ textAlign: "left", padding: "7px 10px", fontSize: 12, border: "none", borderRadius: 4, cursor: "pointer", background: optTab === ot.id ? "#e8f0fe" : "transparent", fontWeight: optTab === ot.id ? 600 : 400 }}>
+                    <button key={ot.id} type="button" onClick={() => setOptTab(ot.id)} style={{ textAlign: "left", padding: "7px 10px", fontSize: 12, border: "none", borderLeft: optTab === ot.id ? "2px solid var(--accent)" : "2px solid transparent", borderRadius: 4, cursor: "pointer", background: optTab === ot.id ? "#ebebeb" : "transparent", color: "var(--ink)", fontWeight: optTab === ot.id ? 600 : 400 }}>
                       {ot.label}
                     </button>
                   ))}
                 </div>
-                <div style={{ background: "#fff", border: "1px solid #d9dee5", borderRadius: 6, padding: 16, display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
+                <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 16, display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
                   {optTab === "general" && (
                     <>
                       <label>Имя пользователя: <input className="inp" value={draftOpts.general.userName} onChange={(e) => setDraftOpts({ ...draftOpts, general: { ...draftOpts.general, userName: e.target.value } })} /></label>

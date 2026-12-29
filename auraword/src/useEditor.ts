@@ -912,7 +912,12 @@ export function useEditor(toast: (m: string) => void) {
 
   /* ---------- track changes ---------- */
   /** REV-01: a NEW revision is stamped when the edit happens (not when the file is saved); imported ones keep their own data-rev-* */
-  const tcStamp = () => ` data-rev-author="AuraWord" data-rev-date="${new Date().toISOString().replace(/\.\d+Z$/, "Z")}"`;
+  const tcStamp = () => {
+    let author = "Автор";
+    try { const o = JSON.parse(localStorage.getItem("auraword.options.v1") || "null"); if (o?.general?.userName) author = String(o.general.userName); } catch { /* ignore */ }
+    const safe = author.replace(/"/g, "&quot;");
+    return ` data-rev-author="${safe}" data-rev-date="${new Date().toISOString().replace(/\.\d+Z$/, "Z")}"`;
+  };
   const setTracking = (on: boolean) => {
     tracking.current = on;
   };

@@ -133,6 +133,7 @@ export interface WordOptions {
   qat: { buttons: string[] };
   addins: { markdownShortcuts: boolean; autoTypography: boolean; mathLatexMode: boolean };
   trust: { protectedViewExternal: boolean; blockExternalImages: boolean; disableActiveContent: boolean; warnBeforeSaveLoss: boolean };
+  statusBar?: { showPage: boolean; showWords: boolean; showChars: boolean; showLines: boolean; showLang: boolean; showSpell: boolean; showViewMode: boolean; showReadability: boolean };
 }
 
 const LS_OPTS = "auraword.options.v1";
@@ -148,6 +149,7 @@ export const DEFAULT_OPTIONS: WordOptions = {
   qat: { buttons: ["save", "undo", "redo", "print"] },
   addins: { markdownShortcuts: true, autoTypography: true, mathLatexMode: true },
   trust: { protectedViewExternal: true, blockExternalImages: true, disableActiveContent: true, warnBeforeSaveLoss: true },
+  statusBar: { showPage: true, showWords: true, showChars: false, showLines: false, showLang: true, showSpell: true, showViewMode: true, showReadability: false },
 };
 
 export const optionsStore = {
@@ -166,12 +168,15 @@ export const optionsStore = {
         qat: { ...DEFAULT_OPTIONS.qat, ...(o.qat ?? {}) },
         addins: { ...DEFAULT_OPTIONS.addins, ...(o.addins ?? {}) },
         trust: { ...DEFAULT_OPTIONS.trust, ...(o.trust ?? {}) },
+        statusBar: { ...DEFAULT_OPTIONS.statusBar!, ...(o.statusBar ?? {}) },
       };
     } catch { return DEFAULT_OPTIONS; }
   },
   save(opts: WordOptions) { try { localStorage.setItem(LS_OPTS, JSON.stringify(opts)); } catch { /* ignore */ } },
   reset(): WordOptions { try { localStorage.removeItem(LS_OPTS); } catch { /* ignore */ } return DEFAULT_OPTIONS; },
 };
+
+export type RestrictMode = "none" | "readonly" | "comments" | "forms" | "tracking";
 
 export interface ProtectionState {
   readOnly: boolean;
@@ -180,6 +185,10 @@ export interface ProtectionState {
   protectedReason?: string;
   editPasswordHash?: string;
   editSalt?: string;
+  restrictMode?: RestrictMode;
+  lockTracking?: boolean;
+  lockTrackingHash?: string;
+  lockTrackingSalt?: string;
 }
 
 const bytesToHex = (buf: ArrayBuffer) =>

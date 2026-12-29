@@ -103,8 +103,14 @@ export function matchPageSize(wCm: number, hCm: number, explicitLandscape?: bool
   return { size: "A4", landscape, customCm: [+pW.toFixed(2), +pH.toFixed(2)] };
 }
 
+export type DocViewMode = "print" | "web" | "outline" | "draft" | "read";
+
 export interface ViewState {
   ruler: boolean;
+  vRuler?: boolean;
+  gridlines?: boolean;
+  sideToSide?: boolean;
+  viewMode?: DocViewMode;
   nav: boolean;
   headers: boolean;
   footnotes: boolean;
@@ -117,8 +123,11 @@ export interface Comment {
   text: string;
   quote: string;
   author: string;
+  initials?: string;
   time: string;
   resolved?: boolean;
+  assignee?: string;
+  reactions?: Record<string, number>;
   /** ISO 8601 timestamp (written to w:date); `time` is the localized display string */
   iso?: string;
   replies: { text: string; time: string; author?: string; iso?: string }[];
@@ -245,6 +254,54 @@ export interface AppCtx {
   openDocsCount: number;
   readOnly: boolean;
   setReadOnly: (b: boolean) => void;
+  // Section 8: Review, Proofing, Accessibility & Protection
+  reviewerName: string;
+  reviewerInitials: string;
+  reviewPane: boolean;
+  setReviewPane: (b: boolean) => void;
+  openCompareModal: () => void;
+  openRestrictModal: () => void;
+  openLockTrackingModal: () => void;
+  openEditorPane: () => void;
+  openThesaurusModal: () => void;
+  openAccessibilityModal: () => void;
+  readAloudActive: boolean;
+  toggleReadAloud: () => void;
+  trackingLocked: boolean;
+  restrictMode: import("./docStore").RestrictMode;
+  // Section 9: Mailings
+  mailPreview: boolean;
+  setMailPreview: (b: boolean) => void;
+  mailIndex: number;
+  setMailIndex: (n: number) => void;
+  mailCount: number;
+  openMailRecipientsModal: () => void;
+  openMailRulesModal: () => void;
+  openMailFinishModal: () => void;
+  openEnvelopesModal: (tab?: "envelope" | "label") => void;
+  insertMailField: (kind: "address" | "greeting" | "field", fieldName?: string) => void;
+  mailFields: string[];
+  // Section 10: Developer
+  designMode: boolean;
+  setDesignMode: (b: boolean) => void;
+  xmlPane: boolean;
+  setXmlPane: (b: boolean) => void;
+  insertContentControl: (kind: import("./developer").ControlKind) => void;
+  openControlPropsModal: () => void;
+  openMacrosModal: () => void;
+  openAddinsModal: () => void;
+  // Section 11: View & Workspace
+  setViewMode: (m: DocViewMode) => void;
+  openZoomModal: () => void;
+  openHelpModal: () => void;
+  openTellMe: () => void;
+  // Section 12: Design & Themes
+  activeThemeId: string;
+  activeStyleSetId: string;
+  applyTheme: (themeId: string) => void;
+  applyStyleSet: (setId: string) => void;
+  openThemeEditorModal: (tab?: "colors" | "fonts" | "effects") => void;
+  setDefaultTheme: () => void;
 }
 export type DocxSmartArtMode = "office" | "compat" | "visual";
 

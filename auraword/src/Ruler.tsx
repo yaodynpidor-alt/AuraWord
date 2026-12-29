@@ -338,3 +338,36 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
     </div>
   );
 }
+
+export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
+  const { page, zoom, pageDims } = c;
+  const z = zoom / 100;
+  const m = page.margins;
+  const topM = Math.max(0, Math.min(height, m.t * CM * z));
+  const botM = Math.max(0, Math.min(height, m.b * CM * z));
+  const botSeam = Math.max(topM, height - botM);
+  const maxCm = Math.floor(pageDims.h / CM);
+  const ticks: ReactNode[] = [];
+  for (let cm = 1; cm < maxCm; cm++) {
+    const y = cm * CM * z;
+    if (y > height - 6) break;
+    ticks.push(
+      <g key={cm}>
+        <line x1={12} y1={y} x2={19} y2={y} stroke="#888" strokeWidth="1" />
+        <text x={7} y={y + 3} fontSize="8" fill="#505050" textAnchor="middle">{cm}</text>
+      </g>
+    );
+  }
+  return (
+    <div className="vruler no-print" style={{ width: 20, height, flex: "none", position: "relative" }} aria-hidden>
+      <svg width={20} height={height} viewBox={`0 0 20 ${height}`}>
+        <rect x="0.5" y="0.5" width="19" height={Math.max(0, height - 1)} fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" />
+        <rect x="1" y={topM} width="18" height={Math.max(0, botSeam - topM)} fill="#ffffff" />
+        <line x1="1" y1={topM} x2="19" y2={topM} stroke="#b3b3b3" strokeWidth="1" />
+        <line x1="1" y1={botSeam} x2="19" y2={botSeam} stroke="#b3b3b3" strokeWidth="1" />
+        {ticks}
+      </svg>
+    </div>
+  );
+}
+

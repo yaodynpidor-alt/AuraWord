@@ -7,7 +7,7 @@ import { Ribbon, TABS, addNote, insertToc, statsInfo, tableHTML } from "./Ribbon
 import { CtxMenuHost, MiniToolbar, buildMenu, fontDialog, markerMenu, markerTarget } from "./ContextMenu";
 import { buildDocx, readDocx } from "./docx";
 import { useSmartArt } from "./smartart/useSmartArt";
-import { Ruler } from "./Ruler";
+import { Ruler, VerticalRuler } from "./Ruler";
 import { WindowControls } from "./WindowControls";
 import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopPaginateDocument, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
 import { sanitizeExternal, sanitizeInternal, linkHref } from "./sanitize";
@@ -38,6 +38,14 @@ import { InsertTableModal, ConvertTextTableModal, TablePropsModal, TableSortModa
 import { FileBackstageModal, type BackstageTab } from "./modals/FileBackstageModal";
 import { ImageFormatModal, SelectionPane, ChartModal, InkCanvasModal, IconsGalleryModal } from "./modals/ObjectsModals";
 import { TocOptionsModal, CrossRefModal, CaptionModal, SourceManagerModal, InsertFieldModal, IndexEntryModal, ToaModal, FootnoteOptionsModal, BookmarksModal } from "./modals/ReferencesModals";
+import { ReviewPane, CompareModal, LockTrackingModal, RestrictEditingModal, EditorProofPane, ThesaurusModal, AccessibilityModal, ReadAloudBar } from "./modals/ReviewModals";
+import { MailRecipientsModal, MailRulesModal, MailFinishModal, EnvelopesLabelsModal } from "./modals/MailingsModals";
+import { ControlPropsModal, XmlMappingPane, MacrosModal, AddinsModal } from "./modals/DeveloperModals";
+import { ThemeEditorModal } from "./modals/DesignModals";
+import { ZoomModal, HelpModal } from "./modals/ViewModals";
+import { mailStore, renderMergeHtml, type MailDataset } from "./mailings";
+import { buildControlHtml, syncXmlToEditor, xmlStore, type ControlKind } from "./developer";
+import { applyFullTheme, designStore, injectDocStyleSet } from "./designThemes";
 import { normalStore, optionsStore, encryptDocumentJson, decryptDocumentJson, type DocTemplate, type ProtectionState, type WordOptions } from "./docStore";
 import { exportHtmlBlob, exportTxtBlob, htmlToRtf, rtfToHtml, htmlToOdtBlob, odtToHtml, docBufferToHtml, pdfBufferToHtml, exportNativePdf, type TextEncoding } from "./converters";
 import { DEFAULT_NOTE_OPTS, updateAllDocumentFields, type CiteStyle, type NoteOptions } from "./references";
@@ -46,7 +54,7 @@ import { applyDocTheme, applyThemeFontsCss, loadDocThemeId } from "./fonts";
 import { injectStyleSheet, type DocStyle } from "./stylesStore";
 import { FormattingMarks } from "./FormattingMarks";
 import { TableTools } from "./TableTools";
-import { CM, matchPageSize, pageCmOf, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
+import { CM, matchPageSize, pageCmOf, type DocViewMode, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 
 const LS_DOC = "auraword.doc";
 const DEFAULT_PAGE: PageSettings = { size: "A4", landscape: false, margins: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, columns: 1, color: "#ffffff", borders: false, lineNumbers: false };
@@ -230,7 +238,7 @@ export default function App() {
   const [title, setTitle] = useState("Документ 1");
   const [page, setPageState] = useState<PageSettings>(DEFAULT_PAGE);
   const setPage = (p: Partial<PageSettings>) => setPageState((s) => ({ ...s, ...p }));
-  const [view, setView] = useState<ViewState>({ ruler: false, nav: false, headers: false, footnotes: false, marks: false, comments: false, immersive: false });
+  const [view, setView] = useState<ViewState>({ ruler: false, vRuler: false, gridlines: false, sideToSide: false, viewMode: "print", nav: false, headers: false, footnotes: false, marks: false, comments: false, immersive: false });
   const toggleView = (k: keyof ViewState) => {
     if (k === "nav") {
       setLeftPane((p) => (p === "nav" ? null : "nav"));
@@ -371,6 +379,42 @@ export default function App() {
   const [compareView, setCompareView] = useState(false);
   const [syncScroll, setSyncScroll] = useState(true);
   const [openDocs, setOpenDocs] = useState<{ id: string; title: string; html: string; page: Partial<PageSettings>; hf: HFState; props: DocProps; comments: Comment[]; path: string | null }[]>([]);
+  // Section 8: Review, Proofing, Accessibility & Protection
+  const [reviewPane, setReviewPane] = useState(false);
+  const [editorPane, setEditorPane] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [restrictOpen, setRestrictOpen] = useState(false);
+  const [lockTrackOpen, setLockTrackOpen] = useState(false);
+  const [thesaurusOpen, setThesaurusOpen] = useState(false);
+  const [a11yOpen, setA11yOpen] = useState(false);
+  const [readAloud, setReadAloud] = useState(false);
+  // Section 9: Mailings
+  const [mailDs, setMailDsState] = useState<MailDataset>(() => mailStore.load());
+  const setMailDs = (d: MailDataset) => { setMailDsState(d); mailStore.save(d); };
+  const [mailPreview, setMailPreview] = useState(false);
+  const [mailIndex, setMailIndex] = useState(0);
+  const [mailRecipOpen, setMailRecipOpen] = useState(false);
+  const [mailRulesOpen, setMailRulesOpen] = useState(false);
+  const [mailFinishOpen, setMailFinishOpen] = useState(false);
+  const [envelopesTab, setEnvelopesTab] = useState<null | "envelope" | "label">(null);
+  // Section 10: Developer
+  const [designMode, setDesignMode] = useState(false);
+  const [xmlPane, setXmlPane] = useState(false);
+  const [selSdtEl, setSelSdtEl] = useState<HTMLElement | null>(null);
+  const [ctrlPropsOpen, setCtrlPropsOpen] = useState(false);
+  const [macrosOpen, setMacrosOpen] = useState(false);
+  const [addinsOpen, setAddinsOpen] = useState(false);
+  // Section 11: View & Workspace
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [navSubTab, setNavSubTab] = useState<"headings" | "pages" | "results">("headings");
+  const [navQuery, setNavQuery] = useState("");
+  const [keyTipsOn, setKeyTipsOn] = useState(false);
+  // Section 12: Design & Themes
+  const [activeThemeId, setActiveThemeId] = useState<string>(() => designStore.getActiveThemeId() || loadDocThemeId());
+  const [activeStyleSetId, setActiveStyleSetId] = useState<string>(() => designStore.getActiveStyleSetId() || "default");
+  const [themeEditorTab, setThemeEditorTab] = useState<null | "colors" | "fonts" | "effects">(null);
+
   const compareScrollRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<LayoutResult | null>(null);
   const [caretLoc, setCaretLoc] = useState({ pageNumber: 1, sectionIndex: 0, lineNumber: 1 });
@@ -383,6 +427,8 @@ export default function App() {
   /* ---- start-up: blank document, AutoRecover check, file passed by Windows ("Open with" / double click) ---- */
   useEffect(() => {
     applyDocTheme(loadDocThemeId());
+    applyFullTheme(activeThemeId);
+    injectDocStyleSet(activeStyleSetId);
     applyThemeFontsCss();
     injectStyleSheet();
     ed.setHTML("<p><br></p>", true);
@@ -610,10 +656,60 @@ export default function App() {
       setView((v) => ({ ...v, comments: true }));
       setActiveComment(cm.dataset.cid || null);
     }
+    const repAdd = t.closest(".aw-sdt-rep-add") as HTMLElement | null;
+    if (repAdd) {
+      const repHost = repAdd.closest<HTMLElement>(".aw-sdt[data-sdt-kind='repeating']");
+      if (repHost) {
+        const items = repHost.querySelectorAll<HTMLElement>(".aw-sdt-rep-item");
+        const last = items[items.length - 1];
+        if (last) {
+          const clone = last.cloneNode(true) as HTMLElement;
+          clone.textContent = "Новый элемент";
+          repHost.insertBefore(clone, repAdd);
+          ed.bump();
+        }
+      }
+      return;
+    }
+    const sdt = t.closest<HTMLElement>(".aw-sdt");
+    root?.querySelectorAll(".aw-sdt.sel").forEach((el) => el.classList.remove("sel"));
+    if (sdt) {
+      sdt.classList.add("sel");
+      setSelSdtEl(sdt);
+      const kind = sdt.getAttribute("data-sdt-kind");
+      if (kind === "checkBox" && !designMode) {
+        const cur = sdt.textContent?.trim();
+        sdt.textContent = cur === "☑" ? "☐" : "☑";
+        sdt.setAttribute("data-sdt-checked", cur === "☑" ? "0" : "1");
+        ed.bump();
+      } else if (kind === "picture" && !designMode) {
+        const inp = document.createElement("input");
+        inp.type = "file";
+        inp.accept = "image/*";
+        inp.onchange = () => {
+          const f = inp.files?.[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            sdt.innerHTML = `<img src="${reader.result}" alt="Изображение" style="max-width:100%;max-height:240px;display:inline-block" />`;
+            ed.bump();
+          };
+          reader.readAsDataURL(f);
+        };
+        inp.click();
+      }
+    } else {
+      setSelSdtEl(null);
+    }
   };
 
   /* ---- tracking / mode ---- */
   const setTracking = (b: boolean) => {
+    if (protection.lockTracking && !b) {
+      setLockTrackOpen(true);
+      toast("Отслеживание заблокировано паролем");
+      return;
+    }
     setTrackingState(b);
     ed.setTracking(b);
     toast(b ? "Отслеживание изменений включено" : "Отслеживание изменений выключено");
@@ -657,7 +753,7 @@ export default function App() {
       } catch {
         ed.insertHTML(`<span class="cm" data-cid="${id}">${esc(quote)}</span>`);
       }
-      setComments((l) => [...l, { id, text: r.t, quote, author: props.author || "Пользователь", iso: new Date().toISOString().replace(/\.\d+Z$/, "Z"), time: new Date().toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }), replies: [] }]);
+      setComments((l) => [...l, { id, text: r.t, quote, author: wordOptions.general.userName || props.author || "Автор", initials: wordOptions.general.initials || "А", iso: new Date().toISOString().replace(/\.\d+Z$/, "Z"), time: new Date().toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }), replies: [] }]);
       setView((v) => ({ ...v, comments: true }));
       setActiveComment(id);
       ed.bump();
@@ -1165,9 +1261,21 @@ export default function App() {
       }
       if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "=" || e.code === "Equal")) { e.preventDefault(); if (!askState) openEquation(null); }
       if (e.key === "F9" && !e.ctrlKey && !e.altKey) { e.preventDefault(); updateAllFieldsNow(); }
-      if (e.key === "Escape") { setMini(null); if (ed.painterOn) ed.stopPainter(); }
-      if (e.altKey && (k === "q" || k === "й" || k === "ы")) { e.preventDefault(); document.getElementById("cmd-search")?.focus(); }
+      if (e.key === "Escape") { setMini(null); setKeyTipsOn(false); if (ed.painterOn) ed.stopPainter(); }
+      if (e.altKey && (k === "q" || k === "й" || k === "ы")) { e.preventDefault(); setKeyTipsOn(false); document.getElementById("cmd-search")?.focus(); }
       if (e.key === "Escape" && view.immersive) toggleView("immersive");
+      if (e.key === "Alt" && !e.ctrlKey && !e.shiftKey && !e.metaKey && !e.repeat && !inField) {
+        setKeyTipsOn((prev) => !prev);
+      } else if (keyTipsOn && !e.ctrlKey && !e.metaKey && !inField) {
+        const ktMap: Record<string, string> = { f: "Файл", h: "Главная", n: "Вставка", g: "Конструктор", p: "Макет", s: "Ссылки", m: "Рассылки", r: "Рецензирование", w: "Вид", l: "Разработчик", y: "Справка" };
+        const hit = ktMap[k];
+        if (hit) {
+          e.preventDefault();
+          setKeyTipsOn(false);
+          if (hit === "Файл") setBackstageTab("info");
+          else setTab(hit);
+        }
+      }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
@@ -1314,6 +1422,92 @@ export default function App() {
     openDocsCount: Math.max(1, openDocs.length),
     readOnly: protection.readOnly,
     setReadOnly: (b: boolean) => setProtection((p) => ({ ...p, readOnly: b, finalized: b ? p.finalized : false })),
+    // Section 8: Review, Proofing, Accessibility & Protection
+    reviewerName: wordOptions.general.userName || props.author || "Автор",
+    reviewerInitials: wordOptions.general.initials || "А",
+    reviewPane,
+    setReviewPane,
+    openCompareModal: () => setCompareOpen(true),
+    openRestrictModal: () => setRestrictOpen(true),
+    openLockTrackingModal: () => setLockTrackOpen(true),
+    openEditorPane: () => setEditorPane(true),
+    openThesaurusModal: () => setThesaurusOpen(true),
+    openAccessibilityModal: () => setA11yOpen(true),
+    readAloudActive: readAloud,
+    toggleReadAloud: () => setReadAloud((v) => !v),
+    trackingLocked: !!protection.lockTracking,
+    restrictMode: protection.restrictMode ?? "none",
+    // Section 9: Mailings
+    mailPreview,
+    setMailPreview,
+    mailIndex,
+    setMailIndex,
+    mailCount: mailDs.records.filter((r) => r.selected).length,
+    openMailRecipientsModal: () => setMailRecipOpen(true),
+    openMailRulesModal: () => setMailRulesOpen(true),
+    openMailFinishModal: () => setMailFinishOpen(true),
+    openEnvelopesModal: (t = "envelope") => setEnvelopesTab(t),
+    insertMailField: (kind, fieldName) => {
+      if (kind === "address") {
+        ed.insertHTML(`<span class="aw-merge-field" contenteditable="false" data-merge-block="address">«Блок_адреса»</span>&nbsp;`);
+      } else if (kind === "greeting") {
+        ed.insertHTML(`<span class="aw-merge-field" contenteditable="false" data-merge-block="greeting">«Строка_приветствия»</span>&nbsp;`);
+      } else if (fieldName) {
+        ed.insertHTML(`<span class="aw-merge-field" contenteditable="false" data-merge-field="${esc(fieldName)}">«${esc(fieldName)}»</span>&nbsp;`);
+      }
+      ed.bump();
+    },
+    mailFields: mailDs.columns,
+    // Section 10: Developer
+    designMode,
+    setDesignMode,
+    xmlPane,
+    setXmlPane,
+    insertContentControl: (kind: ControlKind) => {
+      ed.insertHTML(buildControlHtml(kind) + "&nbsp;");
+      ed.bump();
+      if (xmlPane && ed.ref.current) {
+        syncXmlToEditor(ed.ref.current, xmlStore.load());
+      }
+    },
+    openControlPropsModal: () => {
+      if (!selSdtEl || !selSdtEl.isConnected) {
+        toast("Сначала выберите элемент управления в документе");
+        return;
+      }
+      setCtrlPropsOpen(true);
+    },
+    openMacrosModal: () => setMacrosOpen(true),
+    openAddinsModal: () => setAddinsOpen(true),
+    // Section 11: View & Workspace
+    setViewMode: (m: DocViewMode) => {
+      if (m === "read") {
+        setView((v) => ({ ...v, immersive: true, viewMode: "print" }));
+        return;
+      }
+      setView((v) => ({ ...v, viewMode: m, immersive: false }));
+    },
+    openZoomModal: () => setZoomOpen(true),
+    openHelpModal: () => setHelpOpen(true),
+    openTellMe: () => document.getElementById("cmd-search")?.focus(),
+    // Section 12: Design & Themes
+    activeThemeId,
+    activeStyleSetId,
+    applyTheme: (themeId: string) => {
+      setActiveThemeId(themeId);
+      applyFullTheme(themeId);
+      toast("Тема документа применена");
+    },
+    applyStyleSet: (setId: string) => {
+      setActiveStyleSetId(setId);
+      injectDocStyleSet(setId);
+      toast("Набор стилей применён");
+    },
+    openThemeEditorModal: (t = "colors") => setThemeEditorTab(t),
+    setDefaultTheme: () => {
+      designStore.setDefaultTheme(activeThemeId, activeStyleSetId);
+      toast("Текущая тема сохранена как тема по умолчанию");
+    },
   };
   function updateAllFieldsNow() {
     const root = ed.ref.current;
@@ -1429,7 +1623,9 @@ export default function App() {
     return () => document.removeEventListener("selectionchange", onSel);
   }, [ed.ref]);
 
-  const tabsToShow = [...TABS, ...(view.headers ? ["Колонтитулы"] : []), ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
+  const hiddenTabs = new Set(wordOptions.ribbon.hiddenTabs ?? []);
+  const tabsToShow = [...TABS.filter((t) => t === "Файл" || !hiddenTabs.has(t)), ...(view.headers ? ["Колонтитулы"] : []), ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
+  const KEYTIP_LABELS: Record<string, string> = { "Файл": "F", "Главная": "H", "Вставка": "N", "Конструктор": "G", "Макет": "P", "Ссылки": "S", "Рассылки": "M", "Рецензирование": "R", "Вид": "W", "Разработчик": "L", "Справка": "Y" };
   const dictLabel: Record<DictState, string> = { ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" };
   const langLabel = { "ru-RU": "Русский", "de-DE": "Deutsch", "en-US": "English" }[dict.lang];
 
@@ -1514,9 +1710,15 @@ export default function App() {
         <div className="tabs-l">
           {tabsToShow.map((t) =>
             t === "Файл" ? (
-              <button key={t} className="tab" onClick={() => setBackstageTab("info")}>{t}</button>
+              <button key={t} className="tab" style={{ position: "relative" }} onClick={() => setBackstageTab("info")}>
+                {t}
+                {keyTipsOn && KEYTIP_LABELS[t] && <span className="keytip-badge">{KEYTIP_LABELS[t]}</span>}
+              </button>
             ) : (
-              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" || t === "Формат фигуры" || t === "Колонтитулы" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
+              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" || t === "Формат фигуры" || t === "Колонтитулы" ? " ctx" : "")} style={{ position: "relative" }} onClick={() => setTab(t)}>
+                {t}
+                {keyTipsOn && KEYTIP_LABELS[t] && <span className="keytip-badge">{KEYTIP_LABELS[t]}</span>}
+              </button>
             )
           )}
         </div>
@@ -1570,10 +1772,62 @@ export default function App() {
           <aside className="pane pane-left no-print">
             <div className="pane-head"><b>{leftPane === "nav" ? "Навигация" : "Поиск и замена"}</b><button className="x" onClick={() => setLeftPane(null)}><Icon name="close" size={14} /></button></div>
             {leftPane === "nav" ? (
-              <div className="pane-body">
-                {headings.length ? headings.map((h, i) => (
-                  <button key={i} className="nav-item" style={{ paddingLeft: 8 + (Number(h.tagName[1]) - 1) * 14 }} onClick={() => h.scrollIntoView({ block: "start", behavior: "smooth" })}>{h.textContent || "(пустой заголовок)"}</button>
-                )) : <p className="text-[12px] text-[#616161] p-2">Заголовки появятся здесь. Примените стиль «Заголовок 1–3» на вкладке «Главная».</p>}
+              <div className="pane-body" style={{ display: "flex", flexDirection: "column" }}>
+                <div className="nav-tabs">
+                  <button type="button" className={navSubTab === "headings" ? "active" : ""} onClick={() => setNavSubTab("headings")}>Заголовки</button>
+                  <button type="button" className={navSubTab === "pages" ? "active" : ""} onClick={() => setNavSubTab("pages")}>Страницы</button>
+                  <button type="button" className={navSubTab === "results" ? "active" : ""} onClick={() => setNavSubTab("results")}>Результаты</button>
+                </div>
+                {navSubTab === "headings" && (
+                  <div style={{ flex: 1, overflowY: "auto" }}>
+                    {headings.length ? headings.map((h, i) => (
+                      <button key={i} className="nav-item" style={{ paddingLeft: 8 + (Number(h.tagName[1]) - 1) * 14 }} onClick={() => h.scrollIntoView({ block: "start", behavior: "smooth" })}>{h.textContent || "(пустой заголовок)"}</button>
+                    )) : <p className="text-[12px] text-[#616161] p-2">Заголовки появятся здесь. Примените стиль «Заголовок 1–3» на вкладке «Главная».</p>}
+                  </div>
+                )}
+                {navSubTab === "pages" && (
+                  <div style={{ flex: 1, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+                    {Array.from({ length: pages }, (_, pi) => (
+                      <button
+                        key={pi}
+                        type="button"
+                        className={"nav-page-card" + (pageNum === pi + 1 ? " active" : "")}
+                        onClick={() => {
+                          if (canvasRef.current) canvasRef.current.scrollTo({ top: pi * pageDims.h * zoomF, behavior: "smooth" });
+                        }}
+                      >
+                        <div className="nav-page-thumb">Стр. {pi + 1}</div>
+                        <span className="text-[11px] text-[#616161]">Страница {pi + 1}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {navSubTab === "results" && (
+                  <div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
+                    <input className="inp" placeholder="Поиск в документе…" value={navQuery} onChange={(e) => setNavQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && navQuery && ed.findNext(navQuery, false, e.shiftKey)} />
+                    {navQuery.trim() ? (() => {
+                      const txt = ed.ref.current?.textContent || "";
+                      const q = navQuery.toLowerCase();
+                      const low = txt.toLowerCase();
+                      const hits: string[] = [];
+                      let pos = 0;
+                      while (hits.length < 30 && (pos = low.indexOf(q, pos)) !== -1) {
+                        const s = Math.max(0, pos - 24);
+                        const e2 = Math.min(txt.length, pos + q.length + 28);
+                        hits.push((s > 0 ? "…" : "") + txt.slice(s, e2).replace(/\s+/g, " ") + (e2 < txt.length ? "…" : ""));
+                        pos += q.length;
+                      }
+                      return (
+                        <div className="mt-2 flex flex-col gap-1">
+                          <div className="text-[11px] text-[#616161]">Найдено: {ed.countMatches(navQuery, false)}</div>
+                          {hits.map((sn, idx) => (
+                            <button key={idx} type="button" className="nav-item" style={{ fontSize: 11, textAlign: "left" }} onClick={() => ed.findNext(navQuery, false)}>{sn}</button>
+                          ))}
+                        </div>
+                      );
+                    })() : <p className="text-[12px] text-[#616161] mt-2">Введите текст для быстрого перехода по результатам.</p>}
+                  </div>
+                )}
               </div>
             ) : (
               <FindPane ed={ed} replaceMode={replaceMode} setReplaceMode={setReplaceMode} toast={toast} />
@@ -1582,13 +1836,25 @@ export default function App() {
         )}
         <button className="nav-toggle no-print" onClick={() => setLeftPane(leftPane === "nav" ? null : "nav")} title="Навигация по документу"><Icon name="sidebarLeft" size={18} color="#242424" /></button>
 
-        <div className="canvas" ref={canvasRef} onScroll={() => { force((n) => n + 1); setMini(null); }}>
+        <div className={`canvas${view.viewMode && view.viewMode !== "print" ? ` view-${view.viewMode}` : ""}`} ref={canvasRef} onScroll={() => { force((n) => n + 1); setMini(null); }}>
           {view.ruler && <Ruler c={ctx} width={pageDims.w * zoomF} />}
+          {mailPreview && (() => {
+            const inc = mailDs.records.filter((r) => r.selected);
+            const rec = inc[Math.min(mailIndex, Math.max(0, inc.length - 1))];
+            return (
+              <div className="no-print" style={{ margin: "6px auto", padding: "6px 12px", maxWidth: pageDims.w * zoomF, background: "#f0f6fc", border: "1px solid var(--accent)", borderRadius: 4, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <span>{rec ? `Предпросмотр слияния — запись ${Math.min(mailIndex + 1, inc.length)} из ${inc.length}` : "Предпросмотр слияния: нет подключённых получателей"}</span>
+                <button type="button" className="btn" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setMailPreview(false)}>Закрыть предпросмотр</button>
+              </div>
+            );
+          })()}
+          <div className="canvas-row">
+          {view.vRuler && <VerticalRuler c={ctx} height={pages * pageDims.h * zoomF} />}
           <div className="page-outer" style={{ width: pageDims.w * zoomF, height: pages * pageDims.h * zoomF }}>
             <div className="page-scale" style={{ width: pageDims.w, transform: `scale(${zoomF})` }}>
               <div
                 ref={pageRef}
-                className={"page" + (page.borders && !page.pageBorderCfg ? " bordered" : "")}
+                className={"page" + (page.borders && !page.pageBorderCfg ? " bordered" : "") + (view.gridlines ? " gridlines" : "")}
                 style={{
                   width: pageDims.w,
                   minHeight: pages * pageDims.h,
@@ -1638,16 +1904,35 @@ export default function App() {
                 ))}
                 <FormattingMarks editorRef={ed.ref} pageRef={pageRef} active={view.marks} zoom={zoomF} version={ed.version} />
                 <div ref={innerRef} className="page-inner" style={{ position: "relative", zIndex: 1, padding: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${(m.l + (page.gutter ?? 0)) * CM}px` }}>
+                  {mailPreview && (() => {
+                    const inc = mailDs.records.filter((r) => r.selected);
+                    const rec = inc[Math.min(mailIndex, Math.max(0, inc.length - 1))];
+                    if (!rec) return null;
+                    return (
+                      <div
+                        className="editor"
+                        style={{
+                          position: "absolute",
+                          inset: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${(m.l + (page.gutter ?? 0)) * CM}px`,
+                          background: pageBgCss(page),
+                          zIndex: 5,
+                          pointerEvents: "auto",
+                        }}
+                        dangerouslySetInnerHTML={{ __html: renderMergeHtml(ed.ref.current?.innerHTML || "", mailDs, rec) }}
+                      />
+                    );
+                  })()}
                   <div
                     ref={ed.ref}
-                    className={`editor ${page.lineNumbers ? "ln" : ""} ${view.marks ? "marks" : ""} mk-${markup}`}
+                    className={`editor ${page.lineNumbers ? "ln" : ""} ${view.marks ? "marks" : ""} mk-${markup}${designMode ? " design-mode" : ""}`}
                     style={{
                       columnCount: page.columns,
                       columnGap: `${page.colSpacingCm ?? 1}cm`,
                       columnRule: page.colSep && page.columns > 1 ? "1px solid #cbd5e1" : undefined,
                       hyphens: page.hyphens === "auto" ? "auto" : "none",
+                      visibility: mailPreview && mailDs.records.some((r) => r.selected) ? "hidden" : undefined,
                     }}
-                    contentEditable={mode !== "view" && !protection.readOnly}
+                    contentEditable={mode !== "view" && !protection.readOnly && protection.restrictMode !== "readonly" && protection.restrictMode !== "comments"}
                     suppressContentEditableWarning
                     spellCheck={spell}
                     onClick={onEditorClick}
@@ -1695,6 +1980,7 @@ export default function App() {
               </div>
             </div>
           </div>
+          </div>
         </div>
 
         {view.comments && (
@@ -1704,12 +1990,33 @@ export default function App() {
               {!comments.length && <p className="text-[12px] text-[#616161] p-2">Нет примечаний. Выделите текст и нажмите «Создать примечание».</p>}
               {comments.map((c) => (
                 <div key={c.id} className={"cm-card" + (activeComment === c.id ? " active" : "") + (c.resolved ? " resolved" : "")} onClick={() => gotoComment(c.id)}>
-                  <div className="cm-head"><span className="cm-av">1M</span><div><b>{c.author}</b><div className="cm-time">{c.time}</div></div></div>
+                  <div className="cm-head">
+                    <span className="cm-av">{c.initials || c.author.slice(0, 2).toUpperCase()}</span>
+                    <div>
+                      <b>{c.author}</b>
+                      <div className="cm-time">{c.time}</div>
+                    </div>
+                  </div>
+                  {c.assignee && <div className="text-[11px] text-[#0f6cbd] mt-1">Назначено: @{c.assignee}</div>}
                   <div className="cm-quote">«{c.quote}»</div>
                   <div className="cm-text">{c.text}</div>
-                  {c.replies.map((r, i) => <div key={i} className="cm-reply"><b>Вы:</b> {r.text}</div>)}
+                  {c.replies.map((r, i) => <div key={i} className="cm-reply"><b>{r.author || wordOptions.general.userName || "Вы"}:</b> {r.text}</div>)}
+                  <div className="flex items-center gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
+                    {["👍", "✅", "❓"].map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        className="btn"
+                        style={{ padding: "1px 6px", fontSize: 11 }}
+                        onClick={() => setComments((l) => l.map((x) => (x.id === c.id ? { ...x, reactions: { ...(x.reactions ?? {}), [em]: ((x.reactions ?? {})[em] ?? 0) + 1 } } : x)))}
+                      >
+                        {em}{c.reactions?.[em] ? ` ${c.reactions[em]}` : ""}
+                      </button>
+                    ))}
+                  </div>
                   <div className="cm-actions">
-                    <button onClick={(e) => { e.stopPropagation(); ask("Ответ", [{ key: "t", label: "Ваш ответ", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, replies: [...x.replies, { text: r.t, time: replyNow() }] } : x)))); }}>Ответить</button>
+                    <button onClick={(e) => { e.stopPropagation(); ask("Ответ", [{ key: "t", label: "Ваш ответ (поддерживаются @упоминания)", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, replies: [...x.replies, { text: r.t, time: replyNow(), author: wordOptions.general.userName || "Автор" }] } : x)))); }}>Ответить</button>
+                    <button onClick={(e) => { e.stopPropagation(); ask("Назначить примечание", [{ key: "u", label: "Имя или @упоминание", value: c.assignee || "" }], "Назначить").then((r) => r && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, assignee: r.u.replace(/^@/, "").trim() || undefined } : x)))); }}>@</button>
                     <button onClick={(e) => { e.stopPropagation(); setComments((l) => l.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x))); }}>{c.resolved ? "Открыть" : "Решить"}</button>
                     <button onClick={(e) => { e.stopPropagation(); deleteComment(c.id); }}>Удалить</button>
                   </div>
@@ -1718,6 +2025,9 @@ export default function App() {
             </div>
           </aside>
         )}
+        {reviewPane && <ReviewPane c={ctx} onClose={() => setReviewPane(false)} />}
+        {editorPane && <EditorProofPane c={ctx} onClose={() => setEditorPane(false)} />}
+        {xmlPane && <XmlMappingPane c={ctx} onClose={() => setXmlPane(false)} />}
         {stylesPane && (
           <StylesPane
             ctx={ctx}
@@ -1730,18 +2040,18 @@ export default function App() {
         {selectionPane && <SelectionPane c={ctx} onClose={() => setSelectionPane(false)} />}
         <FormatPane c={ctx} />
       </div>
-      {(protection.protectedView || protection.finalized || (protection.readOnly && !protection.protectedView)) && (
-        <div className="no-print" style={{ position: "fixed", bottom: 32, left: "50%", transform: "translateX(-50%)", zIndex: 900, background: protection.protectedView ? "#fff4ce" : "#e8f0fe", border: `1px solid ${protection.protectedView ? "#d97706" : "#185abd"}`, borderRadius: 6, padding: "6px 14px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.12)" }}>
-          <span>{protection.protectedView ? `Защищённый просмотр: ${protection.protectedReason || "внешний файл"}` : protection.finalized ? "Документ помечен как окончательный (только чтение)." : "Документ открыт только для чтения."}</span>
+      {(protection.protectedView || protection.finalized || (protection.readOnly && !protection.protectedView) || (protection.restrictMode && protection.restrictMode !== "none")) && (
+        <div className="no-print" style={{ position: "fixed", bottom: 32, left: "50%", transform: "translateX(-50%)", zIndex: 900, background: protection.protectedView ? "#fff4ce" : "#f0f6fc", border: `1px solid ${protection.protectedView ? "#d97706" : "var(--accent)"}`, borderRadius: 6, padding: "6px 14px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.12)" }}>
+          <span>{protection.protectedView ? `Защищённый просмотр: ${protection.protectedReason || "внешний файл"}` : protection.finalized ? "Документ помечен как окончательный (только чтение)." : protection.restrictMode && protection.restrictMode !== "none" ? `Ограничение редактирования: ${protection.restrictMode === "readonly" ? "только чтение" : protection.restrictMode === "comments" ? "только примечания" : protection.restrictMode === "forms" ? "заполнение форм" : "отслеживание изменений"}.` : "Документ открыт только для чтения."}</span>
           {!protection.editPasswordHash && (
-            <button className="btn primary" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setProtection({ readOnly: false, finalized: false, protectedView: false })}>Разрешить редактирование</button>
+            <button className="btn primary" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setProtection({ readOnly: false, finalized: false, protectedView: false, restrictMode: "none" })}>Разрешить редактирование</button>
           )}
         </div>
       )}
       {openDocs.length > 1 && (
-        <div className="no-print" style={{ position: "fixed", top: 38, right: 180, zIndex: 800, display: "flex", gap: 4, background: "rgba(255,255,255,0.92)", padding: "2px 6px", borderRadius: 4, border: "1px solid #d9dee5", fontSize: 11 }}>
+        <div className="no-print" style={{ position: "fixed", top: 38, right: 180, zIndex: 800, display: "flex", gap: 4, background: "rgba(255,255,255,0.92)", padding: "2px 6px", borderRadius: 4, border: "1px solid var(--line)", fontSize: 11 }}>
           {openDocs.map((d) => (
-            <span key={d.id} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "1px 6px", borderRadius: 3, background: d.id === docId.current ? "#185abd" : "#eef0f3", color: d.id === docId.current ? "#fff" : "#222", cursor: "pointer" }} onClick={() => switchToDocTab(d.id)}>
+            <span key={d.id} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "1px 6px", borderRadius: 3, background: d.id === docId.current ? "var(--accent)" : "#eef0f3", color: d.id === docId.current ? "#fff" : "#242424", cursor: "pointer" }} onClick={() => switchToDocTab(d.id)}>
               <span>{d.title}</span>
               <button type="button" style={{ border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: 0 }} onClick={(e) => { e.stopPropagation(); closeDocTab(d.id); }}>×</button>
             </span>
@@ -1749,8 +2059,8 @@ export default function App() {
         </div>
       )}
       {(splitView || (compareView && openDocs.length > 1)) && (
-        <div className="no-print" ref={compareScrollRef} style={{ position: "fixed", right: 12, bottom: 42, width: "min(440px, 42vw)", height: "38vh", background: "#fff", border: "2px solid #185abd", borderRadius: 6, boxShadow: "0 4px 18px rgba(0,0,0,0.2)", zIndex: 850, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          <div style={{ background: "#185abd", color: "#fff", padding: "4px 10px", fontSize: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="no-print" ref={compareScrollRef} style={{ position: "fixed", right: 12, bottom: 42, width: "min(440px, 42vw)", height: "38vh", background: "#fff", border: "1px solid var(--accent)", borderRadius: 6, boxShadow: "0 4px 18px rgba(0,0,0,0.16)", zIndex: 850, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          <div style={{ background: "var(--accent)", color: "#fff", padding: "4px 10px", fontSize: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span>{compareView && openDocs.length > 1 ? `Сравнение: ${(openDocs.find((d) => d.id !== docId.current) ?? openDocs[0]).title}` : "Разделённое окно"}</span>
             <button type="button" style={{ border: "none", background: "transparent", color: "#fff", cursor: "pointer" }} onClick={() => { setSplitView(false); setCompareView(false); }}>×</button>
           </div>
@@ -1761,20 +2071,50 @@ export default function App() {
       {/* ===== status bar ===== */}
       <footer className="statusbar no-print">
         <div className="sb-left">
-          <span style={{ cursor: "pointer" }} onClick={() => setGoToModalOpen(true)} title="Нажмите для перехода (Ctrl+G)">
-            Страница {pageNum} из {pages} · Раздел {caretLoc.sectionIndex + 1} · Строка {caretLoc.lineNumber}
-          </span>
-          <span>Число слов: {ed.stats.words}</span>
-          <span>{langLabel}</span>
-          <span>{spell ? "Орфография: браузер" : "Орфография: выкл."}</span>
+          {wordOptions.statusBar?.showPage !== false && (
+            <span style={{ cursor: "pointer" }} onClick={() => setGoToModalOpen(true)} title="Нажмите для перехода (Ctrl+G)">
+              Страница {pageNum} из {pages} · Раздел {caretLoc.sectionIndex + 1} · Строка {caretLoc.lineNumber}
+            </span>
+          )}
+          {wordOptions.statusBar?.showWords !== false && <span>Число слов: {ed.stats.words}</span>}
+          {wordOptions.statusBar?.showChars && <span>Знаков: {ed.stats.chars}</span>}
+          {wordOptions.statusBar?.showLines && <span>Абзацев: {ed.stats.paras}</span>}
+          {wordOptions.statusBar?.showLang !== false && <span>{langLabel}</span>}
+          {wordOptions.statusBar?.showSpell !== false && <span>{spell ? "Орфография: браузер" : "Орфография: выкл."}</span>}
+          {wordOptions.statusBar?.showReadability && <span>Читаемость: {ed.stats.words ? Math.max(10, Math.min(100, Math.round(100 - ed.stats.charsNoSpace / Math.max(1, ed.stats.words) * 6))) : 100}%</span>}
+          <Pop trigger={({ toggle }) => <button type="button" className="sb-btn" title="Настроить строку состояния" onClick={toggle} style={{ padding: "0 4px", fontSize: 11 }}>⋯</button>}>
+            {() => {
+              const sb = wordOptions.statusBar ?? { showPage: true, showWords: true, showChars: false, showLines: false, showLang: true, showSpell: true, showViewMode: true, showReadability: false };
+              const flip = (k: keyof typeof sb) => {
+                const next = { ...wordOptions, statusBar: { ...sb, [k]: !sb[k] } };
+                optionsStore.save(next);
+                setWordOptions(next);
+              };
+              return (
+                <div style={{ width: 220 }}>
+                  <div className="menu-head">Строка состояния</div>
+                  <MenuItem label="Номер страницы" checked={sb.showPage} onClick={() => flip("showPage")} />
+                  <MenuItem label="Число слов" checked={sb.showWords} onClick={() => flip("showWords")} />
+                  <MenuItem label="Число знаков" checked={sb.showChars} onClick={() => flip("showChars")} />
+                  <MenuItem label="Число абзацев" checked={sb.showLines} onClick={() => flip("showLines")} />
+                  <MenuItem label="Язык" checked={sb.showLang} onClick={() => flip("showLang")} />
+                  <MenuItem label="Орфография" checked={sb.showSpell} onClick={() => flip("showSpell")} />
+                  <MenuItem label="Читаемость" checked={sb.showReadability} onClick={() => flip("showReadability")} />
+                  <MenuItem label="Кнопка режима" checked={sb.showViewMode} onClick={() => flip("showViewMode")} />
+                </div>
+              );
+            }}
+          </Pop>
         </div>
         <div className="flex-1" />
         <div className="sb-right">
-          <span className="sb-view" role="img" aria-label="Режим просмотра: разметка страницы" title="Режим просмотра: разметка страницы"><Icon name="page" size={16} color="#242424" /></span>
+          {wordOptions.statusBar?.showViewMode !== false && (
+            <span className="sb-view" role="img" aria-label="Режим просмотра" title={`Режим: ${{ print: "разметка страницы", web: "веб-документ", outline: "структура", draft: "черновик", read: "чтение" }[view.viewMode ?? "print"]}`}><Icon name="page" size={16} color="#242424" /></span>
+          )}
           <button className="sb-btn" onClick={() => setZoom(Math.max(10, zoom - 10))} title="Уменьшить"><Icon name="minus" size={18} color="#424242" /></button>
           <input type="range" className="sb-slider" min={10} max={400} value={zoom} onChange={(e) => setZoom(+e.target.value)} style={{ ["--p" as string]: `${((zoom - 10) / 390) * 100}%` }} />
           <button className="sb-btn" onClick={() => setZoom(Math.min(400, zoom + 10))} title="Увеличить"><Icon name="plus" size={18} color="#424242" /></button>
-          <button className="sb-zoom" onClick={() => setZoom(100)} title="Масштаб 100%">{zoom}%</button>
+          <button className="sb-zoom" onClick={() => setZoomOpen(true)} title="Открыть окно масштаба">{zoom}%</button>
           <button className="sb-fit" onClick={fitWidth}><Icon name="fitWidth" size={16} color="#424242" />По ширине</button>
           <button className="sb-feedback" onClick={() => ask("Локальный отзыв", [{ key: "t", label: "Текст заметки (сохраняется только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && toast(saveFeedbackLocally(r.t)))}>Локальный отзыв</button>
         </div>
@@ -2012,6 +2352,22 @@ export default function App() {
       {toaOpen && <ToaModal c={ctx} onClose={() => setToaOpen(false)} />}
       {footnoteOptsOpen && <FootnoteOptionsModal c={ctx} opts={noteOpts} setOpts={setNoteOpts} onClose={() => setFootnoteOptsOpen(false)} />}
       {bookmarksOpen && <BookmarksModal c={ctx} onClose={() => setBookmarksOpen(false)} />}
+      {readAloud && <ReadAloudBar text={ed.getText()} onClose={() => setReadAloud(false)} />}
+      {compareOpen && <CompareModal c={ctx} onClose={() => setCompareOpen(false)} />}
+      {lockTrackOpen && <LockTrackingModal c={ctx} protection={protection} setProtection={setProtection} onClose={() => setLockTrackOpen(false)} />}
+      {restrictOpen && <RestrictEditingModal c={ctx} protection={protection} setProtection={setProtection} onClose={() => setRestrictOpen(false)} />}
+      {thesaurusOpen && <ThesaurusModal c={ctx} onClose={() => setThesaurusOpen(false)} />}
+      {a11yOpen && <AccessibilityModal c={ctx} onClose={() => setA11yOpen(false)} />}
+      {mailRecipOpen && <MailRecipientsModal c={ctx} ds={mailDs} setDs={setMailDs} onClose={() => setMailRecipOpen(false)} />}
+      {mailRulesOpen && <MailRulesModal c={ctx} ds={mailDs} onClose={() => setMailRulesOpen(false)} />}
+      {mailFinishOpen && <MailFinishModal c={ctx} ds={mailDs} onClose={() => setMailFinishOpen(false)} />}
+      {envelopesTab && <EnvelopesLabelsModal c={ctx} initialTab={envelopesTab} onClose={() => setEnvelopesTab(null)} />}
+      {ctrlPropsOpen && <ControlPropsModal c={ctx} el={selSdtEl} onClose={() => setCtrlPropsOpen(false)} />}
+      {macrosOpen && <MacrosModal c={ctx} onClose={() => setMacrosOpen(false)} />}
+      {addinsOpen && <AddinsModal c={ctx} onClose={() => setAddinsOpen(false)} />}
+      {themeEditorTab && <ThemeEditorModal c={ctx} initialTab={themeEditorTab} onClose={() => setThemeEditorTab(null)} />}
+      {zoomOpen && <ZoomModal c={ctx} onClose={() => setZoomOpen(false)} />}
+      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
     </div>
   );
 }

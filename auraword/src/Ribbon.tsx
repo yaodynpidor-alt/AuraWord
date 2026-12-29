@@ -12,6 +12,8 @@ import { fontDialog, openParagraphDialog } from "./dialogs";
 import { ShapeGallery, ShapeFormat } from "./shapes/ShapeUI";
 import { PRESETS, eqSpan } from "./math/equation";
 import { buildCellGrid, deleteLogicalColumns, deleteLogicalRows, insertLogicalColumns, insertLogicalRow } from "./tableGrid";
+import { STYLE_SETS, designStore } from "./designThemes";
+import { CONTROL_META } from "./developer";
 export { openParagraphDialog };
 
 /* ============ helpers ============ */
@@ -1133,21 +1135,16 @@ function Review({ c }: { c: AppCtx }) {
   return (
     <>
       <Group label="Проверка правописания">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="editor" label="Редактор" chev onClick={toggle} />}>
-          {(close) => (
-            <div style={{ width: 280 }}>
-              <MenuItem label="Проверка орфографии при вводе" checked={c.spell} onClick={() => { c.setSpell(!c.spell); close(); }} />
-              <MenuItem label="Показать статистику" onClick={() => { statsInfo(c); close(); }} />
-            </div>
-          )}
-        </Pop>
+        <Big icon="editor" label="Редактор" onClick={c.openEditorPane} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="spell" label="Правописание" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 280 }}>
-              <MenuItem label={c.spell ? "Отключить проверку орфографии" : "Включить проверку орфографии"} onClick={() => { c.setSpell(!c.spell); c.toast(c.spell ? "Проверка орфографии выключена" : "Проверка орфографии включена"); close(); }} />
+              <MenuItem label="Проверка орфографии при вводе" checked={c.spell} onClick={() => { c.setSpell(!c.spell); close(); }} />
+              <MenuItem label="Открыть панель «Редактор» и словарь…" onClick={() => { c.openEditorPane(); close(); }} />
             </div>
           )}
         </Pop>
+        <Big icon="thesaurus" label="Тезаурус" onClick={c.openThesaurusModal} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="stats" label="Статистика" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 240 }}>
@@ -1157,8 +1154,10 @@ function Review({ c }: { c: AppCtx }) {
           )}
         </Pop>
       </Group>
-      <Group label="Специальные возможности">
-        <Big icon="readability" label={"Проверка\nчитаемости"} onClick={() => readabilityCheck(c)} />
+      <Group label="Речь и доступность">
+        <Big icon="readAloud" label={"Прочесть\nвслух"} active={c.readAloudActive} onClick={c.toggleReadAloud} />
+        <Big icon="access" label={"Проверка\nдоступности"} onClick={c.openAccessibilityModal} />
+        <Big icon="readability" label="Читаемость" onClick={() => readabilityCheck(c)} />
       </Group>
       <Group label="Перевод">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="translate" label="Перевод" chev onClick={toggle} />}>
@@ -1184,21 +1183,19 @@ function Review({ c }: { c: AppCtx }) {
         </Pop>
         <Big icon="comment" label={"Показать\nпримечания"} active={c.view.comments} onClick={() => c.toggleView("comments")} />
       </Group>
-      <Group label="Разметка">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="filter" label="Фильтр" chev onClick={toggle} />}>
-          {(close) => (
-            <div style={{ width: 230 }}>
-              <MenuItem label="Все исправления" checked={c.markup === "all"} onClick={() => { c.setMarkup("all"); close(); }} />
-              <MenuItem label="Простая разметка" checked={c.markup === "simple"} onClick={() => { c.setMarkup("simple"); close(); }} />
-              <MenuItem label="Без исправлений" checked={c.markup === "none"} onClick={() => { c.setMarkup("none"); close(); }} />
-              <MenuItem label="Исходный документ" checked={c.markup === "orig"} onClick={() => { c.setMarkup("orig"); close(); }} />
-              <MenuSep />
-              <MenuItem icon="comment" label="Показывать примечания" checked={c.view.comments} onClick={() => { c.toggleView("comments"); close(); }} />
-            </div>
-          )}
-        </Pop>
+      <Group label="Отслеживание">
         <div className="rb-fields">
-          <div className="rb-selrow"><Icon name="track" size={16} /><span>Режим исправлений:</span></div>
+          <div className="rb-selrow"><Icon name="track" size={16} /><span>Отслеживать изменения:</span></div>
+          <select className="rb-select" value={c.tracking ? "on" : "off"} onChange={(e) => {
+            if (c.trackingLocked) { c.toast("Отслеживание заблокировано паролем"); c.openLockTrackingModal(); return; }
+            c.setTracking(e.target.value === "on");
+          }} style={{ width: 120 }}>
+            <option value="off">Отключено</option>
+            <option value="on">Включено</option>
+          </select>
+        </div>
+        <div className="rb-fields">
+          <div className="rb-selrow"><Icon name="filter" size={16} /><span>Разметка:</span></div>
           <select className="rb-select" value={c.markup} onChange={(e) => c.setMarkup(e.target.value)} style={{ width: 120 }}>
             <option value="all">Все исправления</option>
             <option value="simple">Простая разметка</option>
@@ -1206,34 +1203,201 @@ function Review({ c }: { c: AppCtx }) {
             <option value="orig">Исходный документ</option>
           </select>
         </div>
+        <Big icon="reviewPane" label={"Область\nрецензирования"} active={c.reviewPane} onClick={() => c.setReviewPane(!c.reviewPane)} />
+        <Big icon="lock" label={c.trackingLocked ? "Снять\nблокировку" : "Блокировать\nисправления"} active={c.trackingLocked} onClick={c.openLockTrackingModal} />
       </Group>
-      <Group label="Отслеживание">
-        <div className="rb-fields">
-          <div className="rb-selrow"><Icon name="track" size={16} /><span>Отслеживать изменения:</span></div>
-          <select className="rb-select" value={c.tracking ? "on" : "off"} onChange={(e) => c.setTracking(e.target.value === "on")} style={{ width: 120 }}>
-            <option value="off">Отключено</option>
-            <option value="on">Включено</option>
-          </select>
-        </div>
+      <Group label="Изменения">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="accept" label="Принять" chev onClick={toggle} />}>
           {(close) => (<div style={{ width: 230 }}>
-            <MenuItem label="Принять и перейти к следующему" onClick={() => { ed.resolve(true, false); ed.goChange(1); close(); }} />
-            <MenuItem label="Принять это изменение" onClick={() => { ed.resolve(true, false); close(); }} />
-            <MenuItem label="Принять все изменения" disabled={!nChanges} onClick={() => { ed.resolve(true, true); close(); }} />
+            <MenuItem label="Принять и перейти к следующему" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(true, false); ed.goChange(1); close(); }} />
+            <MenuItem label="Принять это изменение" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(true, false); close(); }} />
+            <MenuItem label="Принять все изменения" disabled={!nChanges} onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(true, true); close(); }} />
           </div>)}
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="reject" label="Отклонить" chev onClick={toggle} />}>
           {(close) => (<div style={{ width: 230 }}>
-            <MenuItem label="Отклонить и перейти к следующему" onClick={() => { ed.resolve(false, false); ed.goChange(1); close(); }} />
-            <MenuItem label="Отклонить это изменение" onClick={() => { ed.resolve(false, false); close(); }} />
-            <MenuItem label="Отклонить все изменения" disabled={!nChanges} onClick={() => { ed.resolve(false, true); close(); }} />
+            <MenuItem label="Отклонить и перейти к следующему" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(false, false); ed.goChange(1); close(); }} />
+            <MenuItem label="Отклонить это изменение" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(false, false); close(); }} />
+            <MenuItem label="Отклонить все изменения" disabled={!nChanges} onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(false, true); close(); }} />
           </div>)}
         </Pop>
         <Big icon="back" label="Назад" onClick={() => ed.goChange(-1)} />
         <Big icon="next" label="Далее" onClick={() => ed.goChange(1)} />
+        <Big icon="markRead" label={"Пометить\nпрочтенными"} disabled={!nUnread} onClick={() => { const els = ed.ref.current?.querySelectorAll("ins.tc:not([data-read]), del.tc:not([data-read])") ?? []; els.forEach((e) => e.setAttribute("data-read", "1")); ed.bump(); c.toast(`Помечено как прочтённые: ${els.length}`); }} />
       </Group>
-      <Group label="Изменения">
-        <Big icon="markRead" label={"Пометить все как\nпрочтенные"} disabled={!nUnread} onClick={() => { const els = ed.ref.current?.querySelectorAll("ins.tc:not([data-read]), del.tc:not([data-read])") ?? []; els.forEach((e) => e.setAttribute("data-read", "1")); ed.bump(); c.toast(`Помечено как прочтённые: ${els.length}`); }} />
+      <Group label="Сравнить и защита">
+        <Big icon="compare" label={"Сравнить /\nОбъединить"} onClick={c.openCompareModal} />
+        <Big icon="shield" label={"Ограничить\nредактирование"} active={c.restrictMode !== "none"} onClick={c.openRestrictModal} />
+      </Group>
+    </>
+  );
+}
+
+/* ============ DESIGN (КОНСТРУКТОР) ============ */
+function Design({ c }: { c: AppCtx }) {
+  const allThemes = designStore.allThemes();
+  const wmPresets = [
+    ["КОНФИДЕНЦИАЛЬНО", true],
+    ["ЧЕРНОВИК", true],
+    ["ОБРАЗЕЦ", true],
+    ["НЕ КОПИРОВАТЬ", true],
+    ["СРОЧНО", false],
+    ["КОПИЯ", false],
+  ] as const;
+  return (
+    <>
+      <Group label="Форматирование документа">
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="theme" label="Темы" chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 240 }}>
+              {allThemes.map((t) => (
+                <MenuItem key={t.id} icon="theme" label={t.name + (t.custom ? " (польз.)" : "")} checked={c.activeThemeId === t.id} onClick={() => { c.applyTheme(t.id); close(); }} />
+              ))}
+              <MenuSep />
+              <MenuItem icon="settings" label="Настроить и сохранить тему…" onClick={() => { close(); c.openThemeEditorModal("colors"); }} />
+            </div>
+          )}
+        </Pop>
+        <div className="flex items-center gap-1 px-1" style={{ alignSelf: "center" }}>
+          {STYLE_SETS.slice(0, 4).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={"style-card" + (c.activeStyleSetId === s.id ? " sel" : "")}
+              style={{ width: 84, height: 56, padding: "4px 6px", alignItems: "flex-start" }}
+              title={s.description}
+              onClick={() => c.applyStyleSet(s.id)}
+            >
+              <span className="text-[11px] font-semibold truncate w-full text-left" style={{ color: "var(--accent)" }}>Заголовок</span>
+              <span className="text-[9.5px] text-[#616161] truncate w-full text-left">{s.name}</span>
+            </button>
+          ))}
+        </div>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="styleSet" label={"Наборы\nстилей"} chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 250 }}>
+              {STYLE_SETS.map((s) => (
+                <MenuItem key={s.id} label={<span><b>{s.name}</b><br /><span className="text-[11px] text-[#616161]">{s.description}</span></span>} checked={c.activeStyleSetId === s.id} onClick={() => { c.applyStyleSet(s.id); close(); }} />
+              ))}
+            </div>
+          )}
+        </Pop>
+      </Group>
+      <Group label="Параметры темы">
+        <Big icon="colors" label="Цвета" onClick={() => c.openThemeEditorModal("colors")} />
+        <Big icon="fontColor" label="Шрифты" onClick={() => c.openThemeEditorModal("fonts")} />
+        <Big icon="textEffects" label="Эффекты" onClick={() => c.openThemeEditorModal("effects")} />
+        <Big icon="star" label={"По\nумолчанию"} onClick={c.setDefaultTheme} />
+      </Group>
+      <Group label="Фон страницы">
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="watermark" label="Подложка" chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 230 }}>
+              {wmPresets.map(([txt, diag]) => (
+                <MenuItem key={txt} label={txt} onClick={() => { c.setPage({ watermark: { kind: "text", text: txt, diagonal: diag, opacity: 0.25, color: "#808080", sizePt: 64 } }); c.toast(`Подложка: ${txt}`); close(); }} />
+              ))}
+              <MenuSep />
+              <MenuItem label="Настраиваемая подложка…" onClick={() => { close(); c.openWatermarkModal(); }} />
+              <MenuItem icon="trash" label="Удалить подложку" onClick={() => { c.setPage({ watermark: { kind: "none" } }); c.toast("Подложка удалена"); close(); }} />
+            </div>
+          )}
+        </Pop>
+        <Big icon="pageColor" label={"Цвет\nстраницы"} onClick={() => c.openPageBgBorderModal("bg")} />
+        <Big icon="pageBorders" label={"Границы\nстраниц"} onClick={() => c.openPageBgBorderModal("border")} />
+      </Group>
+    </>
+  );
+}
+
+/* ============ MAILINGS (РАССЫЛКИ) ============ */
+function Mailings({ c }: { c: AppCtx }) {
+  return (
+    <>
+      <Group label="Создать">
+        <Big icon="envelope" label="Конверты" onClick={() => c.openEnvelopesModal("envelope")} />
+        <Big icon="labelTag" label="Наклейки" onClick={() => c.openEnvelopesModal("label")} />
+      </Group>
+      <Group label="Начать слияние">
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="mailings" label={"Начать\nслияние"} chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 240 }}>
+              <MenuItem icon="page" label="Письма" onClick={() => { c.toast("Режим слияния: Письма"); close(); }} />
+              <MenuItem icon="mailings" label="Сообщения эл. почты" onClick={() => { c.toast("Режим слияния: Email"); close(); }} />
+              <MenuItem icon="envelope" label="Конверты…" onClick={() => { close(); c.openEnvelopesModal("envelope"); }} />
+              <MenuItem icon="labelTag" label="Наклейки…" onClick={() => { close(); c.openEnvelopesModal("label"); }} />
+              <MenuItem icon="list" label="Каталог / справочник" onClick={() => { c.toast("Режим слияния: Каталог"); close(); }} />
+            </div>
+          )}
+        </Pop>
+        <Big icon="users" label={"Выбрать /\nПолучатели"} onClick={c.openMailRecipientsModal} />
+      </Group>
+      <Group label="Составление документа и вставка полей">
+        <Big icon="address" label={"Блок\nадреса"} onClick={() => c.insertMailField("address")} />
+        <Big icon="comment" label={"Строка\nприветствия"} onClick={() => c.insertMailField("greeting")} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="addShape" label={"Поле\nслияния"} chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 220 }}>
+              {c.mailFields.length ? c.mailFields.map((f) => (
+                <MenuItem key={f} label={`«${f}»`} onClick={() => { c.insertMailField("field", f); close(); }} />
+              )) : <MenuItem label="(нет колонок)" disabled />}
+            </div>
+          )}
+        </Pop>
+        <Big icon="filter" label={"Правила\nIF/ELSE"} onClick={c.openMailRulesModal} />
+      </Group>
+      <Group label="Просмотр результатов">
+        <Big icon="preview" label={"Просмотр\nрезультатов"} active={c.mailPreview} onClick={() => c.setMailPreview(!c.mailPreview)} />
+        <div className="flex items-center gap-1 px-1" style={{ alignSelf: "center" }}>
+          <button className="rb-sq" title="Предыдущая запись" disabled={!c.mailCount} onClick={() => c.setMailIndex(Math.max(0, c.mailIndex - 1))}><Icon name="chevR" size={14} className="rot180" /></button>
+          <span className="text-[12px] px-1" style={{ minWidth: 44, textAlign: "center" }}>{c.mailCount ? `${c.mailIndex + 1} / ${c.mailCount}` : "0 / 0"}</span>
+          <button className="rb-sq" title="Следующая запись" disabled={!c.mailCount} onClick={() => c.setMailIndex(Math.min(c.mailCount - 1, c.mailIndex + 1))}><Icon name="chevR" size={14} /></button>
+        </div>
+      </Group>
+      <Group label="Завершить">
+        <Big icon="mergeDocs" label={"Найти и\nобъединить"} onClick={c.openMailFinishModal} />
+      </Group>
+    </>
+  );
+}
+
+/* ============ DEVELOPER (РАЗРАБОТЧИК) ============ */
+function Developer({ c }: { c: AppCtx }) {
+  return (
+    <>
+      <Group label="Код и надстройки">
+        <Big icon="macro" label="Макросы" onClick={c.openMacrosModal} />
+        <Big icon="addins" label="Надстройки" onClick={c.openAddinsModal} />
+        <Big icon="shield" label="Безопасность" onClick={c.openMacrosModal} />
+      </Group>
+      <Group label="Элементы управления">
+        <Big icon="control" label={"Обычный\nтекст"} onClick={() => c.insertContentControl("plainText")} />
+        <Big icon="textbox" label={"Форматир.\nтекст"} onClick={() => c.insertContentControl("richText")} />
+        <Big icon="checkboxCtrl" label="Флажок" onClick={() => c.insertContentControl("checkBox")} />
+        <Big icon="dateCtrl" label={"Выбор\nдаты"} onClick={() => c.insertContentControl("datePicker")} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="list" label={"Ещё\nэлементы"} chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 260 }}>
+              {(["comboBox", "dropDown", "picture", "buildingBlock", "repeating"] as const).map((k) => (
+                <MenuItem key={k} label={CONTROL_META[k].label} onClick={() => { c.insertContentControl(k); close(); }} />
+              ))}
+              <MenuSep />
+              <div className="menu-head">Устаревшие формы (Legacy)</div>
+              {(["legacyText", "legacyCheck", "legacyDrop"] as const).map((k) => (
+                <MenuItem key={k} label={CONTROL_META[k].label} onClick={() => { c.insertContentControl(k); close(); }} />
+              ))}
+            </div>
+          )}
+        </Pop>
+        <div className="rb-col">
+          <SmallRow icon="design" label="Режим конструктора" open={c.designMode} onClick={() => c.setDesignMode(!c.designMode)} />
+          <SmallRow icon="settings" label="Свойства элемента" onClick={c.openControlPropsModal} />
+        </div>
+      </Group>
+      <Group label="XML">
+        <Big icon="xmlCode" label={"Область\nXML"} active={c.xmlPane} onClick={() => c.setXmlPane(!c.xmlPane)} />
+      </Group>
+      <Group label="Шаблоны">
+        <Big icon="organizer" label="Организатор" onClick={c.openOrganizerModal} />
       </Group>
     </>
   );
@@ -1245,24 +1409,36 @@ function View({ c }: { c: AppCtx }) {
   const sel = zooms.includes(c.zoom) ? c.zoom : "custom";
   const hasFn = !!c.ed.ref.current?.querySelector(".fn-area");
   const hasEn = !!c.ed.ref.current?.querySelector(".en-area");
+  const vm = c.view.viewMode || "print";
   return (
     <>
-      <Group label="Представления документа">
-        <Big icon="singlePage" label={"Отдельные\nстраницы"} active />
-        <Big icon="immersive" label={"Иммерсивное средство\nчтения"} color="#2a7cd6" onClick={() => c.toggleView("immersive")} />
+      <Group label="Режимы просмотра">
+        <Big icon="readMode" label={"Режим\nчтения"} active={c.view.immersive} onClick={() => c.toggleView("immersive")} />
+        <Big icon="singlePage" label={"Разметка\nстраницы"} active={vm === "print"} onClick={() => c.setViewMode("print")} />
+        <Big icon="webLayout" label={"Веб-\nдокумент"} active={vm === "web"} onClick={() => c.setViewMode("web")} />
+        <Big icon="outlineView" label="Структура" active={vm === "outline"} onClick={() => c.setViewMode("outline")} />
+        <Big icon="draftView" label="Черновик" active={vm === "draft"} onClick={() => c.setViewMode("draft")} />
+      </Group>
+      <Group label="Перемещение страниц">
+        <Big icon="sideToSide" label={"Рядом\n(книгой)"} active={!!c.view.sideToSide} onClick={() => c.toggleView("sideToSide")} />
       </Group>
       <Group label="Масштаб">
         <div className="rb-fields">
           <div className="rb-selrow"><Icon name="zoomSearch" size={16} /><span>Масштаб:</span></div>
-          <select className="rb-select" style={{ width: 70 }} value={sel} onChange={(e) => c.setZoom(+e.target.value)}>
+          <select className="rb-select" style={{ width: 74 }} value={sel} onChange={(e) => c.setZoom(+e.target.value)}>
             {sel === "custom" && <option value="custom">{c.zoom}%</option>}
             {zooms.map((z) => <option key={z} value={z}>{z}%</option>)}
           </select>
         </div>
+        <Big icon="zoomSearch" label="Диалог" onClick={c.openZoomModal} />
         <Big icon="zoom100" label="100%" onClick={() => c.setZoom(100)} />
       </Group>
       <Group label="Показать">
-        <Big icon="ruler" label="Линейка" active={c.view.ruler} onClick={() => c.toggleView("ruler")} />
+        <div className="rb-col">
+          <SmallRow icon="ruler" label="Горизонтальная линейка" open={c.view.ruler} onClick={() => c.toggleView("ruler")} />
+          <SmallRow icon="ruler" label="Вертикальная линейка" open={!!c.view.vRuler} onClick={() => c.toggleView("vRuler")} />
+          <SmallRow icon="gridlines" label="Сетка выравнивания" open={!!c.view.gridlines} onClick={() => c.toggleView("gridlines")} />
+        </div>
         <Big icon="navigation" label="Навигация" active={c.view.nav} onClick={() => c.toggleView("nav")} />
         <Big icon="header" label="Колонтитулы" active={c.view.headers} onClick={() => c.toggleView("headers")} />
         <Big icon="layers" label={"Область\nвыделения"} active={c.selectionPane} onClick={() => c.setSelectionPane(!c.selectionPane)} />
@@ -1286,11 +1462,8 @@ function View({ c }: { c: AppCtx }) {
 function Help({ c }: { c: AppCtx }) {
   return (
     <Group label="Справка">
-      <Big icon="help" label="Справка" onClick={() => c.info("Справка и сочетания клавиш", (
-        <table className="stats-tbl"><tbody>
-          {[["Ctrl+B / I / U", "Полужирный / курсив / подчёркнутый"], ["Ctrl+Z / Y", "Отменить / повторить"], ["Ctrl+F / H", "Найти / заменить"], ["Ctrl+S / F12", "Сохранить / Сохранить как"], ["Ctrl+O", "Открыть файл"], ["Ctrl+P", "Печать / PDF"], ["Ctrl+Enter", "Разрыв страницы"], ["Ctrl+Shift+8", "Знаки форматирования ¶"], ["Ctrl+> / <", "Увеличить / уменьшить шрифт"], ["Ctrl+= / Ctrl+Shift++", "Подстрочный / надстрочный"], ["Ctrl+L / E / R / J", "Выравнивание абзаца"], ["Ctrl+D", "Шрифт / дублировать фигуру"], ["Ctrl+K", "Гиперссылка"], ["Alt+=", "Вставить уравнение"], ["Ctrl+колесо", "Масштаб"]].map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}
-        </tbody></table>
-      ))} />
+      <Big icon="help" label={"Справка\nи поиск"} onClick={c.openHelpModal} />
+      <Big icon="tellMe" label={"Найти\nкоманду"} onClick={c.openTellMe} />
       <Big icon="support" label={"Справка и\nдиагностика"} onClick={() => c.info("Сведения о приложении", <p>AuraWord работает локально и не отправляет документы на удалённые серверы. Для диагностики используйте локальный журнал и экспорт DOCX.</p>)} />
       <Big icon="feedback" label={"Локальная\nзаметка-отзыв"} onClick={() => c.ask("Локальный отзыв", [{ key: "t", label: "Текст заметки (сохраняется только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && c.toast(saveFeedbackLocally(r.t)))} />
       <Big icon="access" label={"Специальные\nвозможности"} onClick={() => c.info("Специальные возможности", <p>Полная навигация с клавиатуры, горячие клавиши Word, иммерсивное средство чтения с озвучиванием, масштабирование и проверка читаемости (Рецензирование → Проверка читаемости).</p>)} />
@@ -1549,16 +1722,19 @@ function HeaderFooterTab({ c }: { c: AppCtx }) {
   );
 }
 
-export const TABS = ["Файл", "Главная", "Вставка", "Макет", "Ссылки", "Рецензирование", "Вид", "Справка"];
+export const TABS = ["Файл", "Главная", "Вставка", "Конструктор", "Макет", "Ссылки", "Рассылки", "Рецензирование", "Вид", "Разработчик", "Справка"];
 
 export function Ribbon({ tab, c }: { tab: string; c: AppCtx }): ReactNode {
   switch (tab) {
     case "Главная": return <Home c={c} />;
     case "Вставка": return <Insert c={c} />;
+    case "Конструктор": return <Design c={c} />;
     case "Макет": return <Layout c={c} />;
     case "Ссылки": return <References c={c} />;
+    case "Рассылки": return <Mailings c={c} />;
     case "Рецензирование": return <Review c={c} />;
     case "Вид": return <View c={c} />;
+    case "Разработчик": return <Developer c={c} />;
     case "Справка": return <Help c={c} />;
     case "Колонтитулы": return <HeaderFooterTab c={c} />;
     case "Таблица": return <TableTab c={c} />;
