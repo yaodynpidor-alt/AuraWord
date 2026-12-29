@@ -207,7 +207,13 @@ export default function App() {
   const [page, setPageState] = useState<PageSettings>(DEFAULT_PAGE);
   const setPage = (p: Partial<PageSettings>) => setPageState((s) => ({ ...s, ...p }));
   const [view, setView] = useState<ViewState>({ ruler: false, nav: false, headers: false, footnotes: false, marks: false, comments: false, immersive: false });
-  const toggleView = (k: keyof ViewState) => setView((v) => ({ ...v, [k]: !v[k] }));
+  const toggleView = (k: keyof ViewState) => {
+    if (k === "nav") {
+      setLeftPane((p) => (p === "nav" ? null : "nav"));
+      return;
+    }
+    setView((v) => ({ ...v, [k]: !v[k] }));
+  };
   const [zoom, setZoom] = useState(100);
   const [tracking, setTrackingState] = useState(false);
   const [markup, setMarkup] = useState("all");
@@ -405,6 +411,33 @@ export default function App() {
     return () => { cancelled = true; ro.disconnect(); };
   }, [page, pageDims.h, ed.version, title, hf.header, hf.footer]);
 
+  /* Visually push content after explicit page/section breaks to the next sheet top (non-destructive: leaves innerHTML/Undo untouched) */
+  useEffect(() => {
+    const edEl = ed.ref.current;
+    const pgEl = pageRef.current;
+    if (!edEl || !pgEl) return;
+    const applyBreakOffsets = () => {
+      const breaks = Array.from(edEl.querySelectorAll<HTMLElement>(".pgbrk, .secbrk:not([data-break='continuous'])"));
+      breaks.forEach((b) => { b.style.marginBottom = ""; });
+      if (!breaks.length) return;
+      const topPad = page.margins.t * CM;
+      const ph = pageDims.h;
+      const pgRect = pgEl.getBoundingClientRect();
+      const scale = zoom / 100 || 1;
+      for (const b of breaks) {
+        const br = b.getBoundingClientRect();
+        const relTop = (br.top - pgRect.top) / scale;
+        const pageIdx = Math.max(0, Math.floor(relTop / ph));
+        const nextPageContentTop = (pageIdx + 1) * ph + topPad;
+        const curBottom = (br.bottom - pgRect.top) / scale;
+        const gap = Math.max(14, Math.ceil(nextPageContentTop - curBottom));
+        b.style.marginBottom = `${gap}px`;
+      }
+    };
+    const raf = requestAnimationFrame(applyBreakOffsets);
+    return () => cancelAnimationFrame(raf);
+  }, [page.margins.t, pageDims.h, ed.version, zoom, ed.ref]);
+
   /* ---- selection context (table / image) ---- */
   useEffect(() => {
     const h = () => {
@@ -418,8 +451,17 @@ export default function App() {
     return () => document.removeEventListener("selectionchange", h);
   }, [ed.ref]);
   useEffect(() => {
-    if ((tab === "Таблица" && ctxKind !== "table") || (tab === "Рисунок" && !selImg) || ((tab === "Конструктор SmartArt" || tab === "Формат") && !sa.el) || (tab === "Формат фигуры" && !sh.sel.length)) setTabRaw("Главная");
-  }, [ctxKind, selImg, tab, sa.el, sh.sel.length]);
+    if (
+      (tab === "Таблица" && ctxKind !== "table") ||
+      (tab === "Рисунок" && !selImg) ||
+      ((tab === "Конструктор SmartArt" || tab === "Формат") && !sa.el) ||
+      (tab === "Формат фигуры" && !sh.sel.length) ||
+      (tab === "Колонтитулы" && !view.headers)
+    ) setTabRaw("Главная");
+  }, [ctxKind, selImg, tab, sa.el, sh.sel.length, view.headers]);
+  useEffect(() => {
+    if (view.headers) setTabRaw("Колонтитулы");
+  }, [view.headers]);
 
   /** mousedown on the white sheet outside the contenteditable (margins, free space below the text) → nearest valid caret position */
   const onSheetMouseDown = (e: React.MouseEvent) => {
@@ -453,7 +495,13 @@ export default function App() {
       setSelImg(null);
     }
     const a = t.closest("a") as HTMLAnchorElement | null;
-    if (a && (e.ctrlKey || e.metaKey) && a.href) window.open(a.href, "_blank");
+    if (a && (e.ctrlKey || e.metaKey) && a.href) {
+      const link = document.createElement("a");
+      link.href = a.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.click();
+    }
     const cm = t.closest(".cm") as HTMLElement | null;
     if (cm) {
       setView((v) => ({ ...v, comments: true }));
@@ -840,9 +888,17 @@ export default function App() {
   const insertField = (kind: FieldKind) => {
     const a = document.activeElement as HTMLElement | null;
     const hfEl = a?.closest?.(".hf-edit") as HTMLElement | null;
-    if (hfEl) { document.execCommand("insertHTML", false, fieldSpan(kind)); const key = hfEl.getAttribute("data-hf") as "header" | "footer"; setHF({ [key]: hfEl.innerHTML }); return; }
-    const sw = "";
-    setHF({ footer: hf.footer + `<p style="text-align:center">${fieldSpan(kind, "", sw)}</p>` });
+    if (hfEl) {
+      document.execCommand("insertHTML", false, fieldSpan(kind));
+      const key = (hfEl.getAttribute("data-hf") || "footer") as keyof HFState;
+      setHF({ [key]: hfEl.innerHTML });
+      return;
+    }
+    if (ed.ref.current) {
+      ed.insertHTML(fieldSpan(kind) + "&nbsp;");
+      return;
+    }
+    setHF({ footer: hf.footer + `<p style="text-align:center">${fieldSpan(kind)}</p>` });
     toast("Поле вставлено в нижний колонтитул");
   };
   const printDoc = () => setTimeout(() => window.print(), 50);
@@ -854,23 +910,53 @@ export default function App() {
     setTimeout(() => document.getElementById("find-input")?.focus(), 30);
   };
 
+  /* ---- ribbon horizontal scroll arrows ---- */
+  const ribbonBodyRef = useRef<HTMLDivElement>(null);
+  const [rbScroll, setRbScroll] = useState({ left: false, right: false });
+  const syncRbScroll = useCallback(() => {
+    const el = ribbonBodyRef.current;
+    if (!el) return;
+    setRbScroll({ left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+  }, []);
+  useEffect(() => {
+    syncRbScroll();
+    window.addEventListener("resize", syncRbScroll);
+    const id = window.setTimeout(syncRbScroll, 80);
+    return () => { window.removeEventListener("resize", syncRbScroll); window.clearTimeout(id); };
+  }, [tab, collapsed, ctxKind, selImg, sa.el, sh.sel.length, view.headers, syncRbScroll]);
+
   /* ---- keyboard ---- */
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      const inField = !!(document.activeElement as HTMLElement | null)?.closest("input,textarea,select");
+      const inEdFocus = !!ed.ref.current?.contains(document.activeElement);
       if (e.ctrlKey && !e.shiftKey && !e.altKey) {
         if (k === "s" || e.code === "KeyS") { e.preventDefault(); void saveDocx(); }
         else if (k === "o" || e.code === "KeyO") { e.preventDefault(); void openFile(); }
-        else if (k === "p") { e.preventDefault(); printDoc(); }
-        else if (k === "f") { e.preventDefault(); openFind(false); }
-        else if (k === "h") { e.preventDefault(); openFind(true); }
-        else if (k === "d" && ed.ref.current?.contains(document.activeElement)) { e.preventDefault(); fontDialog(ctx); }
-        else if (k === "k") { e.preventDefault(); ed.ref.current?.contains(document.activeElement) && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); }); }
-        else if (k === "enter") { e.preventDefault(); ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); }
+        else if (k === "p" || e.code === "KeyP") { e.preventDefault(); printDoc(); }
+        else if (k === "f" || e.code === "KeyF") { e.preventDefault(); openFind(false); }
+        else if (k === "h" || e.code === "KeyH") { e.preventDefault(); openFind(true); }
+        else if (k === "d" || e.code === "KeyD") {
+          if (sh.sel.length && !inField) { e.preventDefault(); sh.duplicate(); }
+          else if (inEdFocus) { e.preventDefault(); fontDialog(ctx); }
+        }
+        else if (k === "k" || e.code === "KeyK") { e.preventDefault(); inEdFocus && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); }); }
+        else if (e.code === "Equal" && inEdFocus) { e.preventDefault(); ed.exec("subscript"); }
+        else if (e.code === "KeyL" && inEdFocus) { e.preventDefault(); ed.exec("justifyLeft"); }
+        else if (e.code === "KeyE" && inEdFocus) { e.preventDefault(); ed.exec("justifyCenter"); }
+        else if (e.code === "KeyR" && inEdFocus) { e.preventDefault(); ed.exec("justifyRight"); }
+        else if (e.code === "KeyJ" && inEdFocus) { e.preventDefault(); ed.exec("justifyFull"); }
+        else if (e.key === "Enter") { e.preventDefault(); ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); }
       }
-      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === "KeyS") { e.preventDefault(); void saveAs(); }
+      if (e.ctrlKey && e.shiftKey && !e.altKey) {
+        if (e.code === "KeyS") { e.preventDefault(); void saveAs(); }
+        else if (e.code === "Digit8" || e.key === "*") { e.preventDefault(); toggleView("marks"); }
+        else if ((e.code === "Period" || e.key === ">") && inEdFocus) { e.preventDefault(); ed.bumpSize(1); }
+        else if ((e.code === "Comma" || e.key === "<") && inEdFocus) { e.preventDefault(); ed.bumpSize(-1); }
+        else if ((e.code === "Equal" || e.key === "+") && inEdFocus) { e.preventDefault(); ed.exec("superscript"); }
+      }
       if (e.key === "F12" && !e.ctrlKey && !e.altKey) { e.preventDefault(); void (e.shiftKey ? saveDocx() : saveAs()); }
-      const inField = !!(document.activeElement as HTMLElement | null)?.closest("input,textarea,select");
       if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
         const sel = window.getSelection(), root = ed.ref.current;
         if (sa.el || (root && (root.contains(document.activeElement) || (sel?.anchorNode && root.contains(sel.anchorNode))))) {
@@ -906,8 +992,10 @@ export default function App() {
     return () => el.removeEventListener("wheel", w);
   }, []);
 
+  const effectiveView: ViewState = { ...view, nav: leftPane === "nav" };
+  const replyNow = () => new Date().toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const ctx: AppCtx = {
-    ed, page, setPage, pageDims, view, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
+    ed, page, setPage, pageDims, pages, view: effectiveView, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
     spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct, sh, openEquation, insertField,
     formatPane, setFormatPane, docxMode, setDocxMode,
@@ -916,7 +1004,7 @@ export default function App() {
     if (act === "delete") deleteComment(id);
     else if (act === "goto") gotoComment(id);
     else if (act === "resolve") setComments((l) => l.map((x) => (x.id === id ? { ...x, resolved: !x.resolved } : x)));
-    else ask("Ответ", [{ key: "t", label: "Ваш ответ", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === id ? { ...x, replies: [...x.replies, { text: r.t, time: "" }] } : x))));
+    else ask("Ответ", [{ key: "t", label: "Ваш ответ", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === id ? { ...x, replies: [...x.replies, { text: r.t, time: replyNow() }] } : x))));
   }
   function showCtx(x: number, y: number, t: HTMLElement, ev?: MouseEvent) {
     const root = ed.ref.current;
@@ -955,7 +1043,7 @@ export default function App() {
   const pageNum = Math.min(pages, Math.max(1, Math.floor((canvasRef.current?.scrollTop ?? 0) / (pageDims.h * zoomF)) + 1));
   const [, force] = useState(0);
 
-  const tabsToShow = [...TABS, ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
+  const tabsToShow = [...TABS, ...(view.headers ? ["Колонтитулы"] : []), ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
   const dictLabel: Record<DictState, string> = { ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" };
   const langLabel = { "ru-RU": "Русский", "de-DE": "Deutsch", "en-US": "English" }[dict.lang];
 
@@ -989,13 +1077,26 @@ export default function App() {
             </div>
           )}
         </Pop>
-        <span className="word-logo"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="3" fill="#185abd" /><rect x="1" y="1" width="18" height="18" rx="3" fill="url(#g)" opacity=".35" /><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#41a5ee" /><stop offset="1" stopColor="#103f91" /></linearGradient></defs><text x="10" y="14.5" fontSize="11" fontWeight="700" fill="#fff" textAnchor="middle" fontFamily="Segoe UI, Arial">W</text></svg></span>
+        <span className="word-logo"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <defs>
+            <linearGradient id="aw-w1" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#41a5ee" /><stop offset="1" stopColor="#2b7cd3" /></linearGradient>
+            <linearGradient id="aw-w2" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#2b7cd3" /><stop offset="1" stopColor="#185abd" /></linearGradient>
+            <linearGradient id="aw-w3" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#1e6bd6" /><stop offset="1" stopColor="#0e3a85" /></linearGradient>
+          </defs>
+          <rect x="6" y="2.5" width="15.5" height="5" rx="1.6" fill="url(#aw-w1)" />
+          <rect x="6" y="7" width="15.5" height="5" fill="url(#aw-w2)" />
+          <rect x="6" y="12" width="15.5" height="5" fill="#185abd" />
+          <rect x="6" y="16.5" width="15.5" height="5" rx="1.6" fill="#103f91" />
+          <rect x="2" y="5.5" width="13" height="13" rx="3" fill="url(#aw-w3)" style={{ filter: "drop-shadow(0 1px 2px rgba(10,36,86,.35))" }} />
+          <rect x="2.5" y="6" width="12" height="12" rx="2.5" fill="none" stroke="rgba(255,255,255,.22)" strokeWidth="0.75" />
+          <path d="M4.8 8.8l1.6 6.4h1.3l1.1-4.1 1.1 4.1h1.3l1.6-6.4h-1.4l-.9 4.3-1.1-4.3H8.2l-1.1 4.3-.9-4.3z" fill="#fff" />
+        </svg></span>
         <button className="doc-title" onClick={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))} title={(docPath ?? "Документ не сохранён на диск") + " — нажмите, чтобы переименовать"}>{title}{fileDirty ? " •" : ""}</button>
         <span className="save-ic" title={saveState === "dirty" ? "Есть несохранённые изменения (копия автовосстановления обновляется автоматически). Ctrl+S — сохранить" : docPath ? "Все изменения сохранены в файл" : "Нет несохранённых изменений"}><Icon name="cloudOk" size={18} color={saveState === "dirty" ? "#c27b00" : "#2f8f4d"} /></span>
         <div className="cmd-search-wrap">
           <div className="cmd-search">
             <Icon name="search" size={15} color="#616161" />
-            <input id="cmd-search" placeholder="Поиск инструментов, справки и другого (ALT + Ы)" value={cmdQ} onChange={(e) => setCmdQ(e.target.value)} onFocus={() => setCmdOpen(true)} onBlur={() => setTimeout(() => setCmdOpen(false), 150)} />
+            <input id="cmd-search" placeholder="Поиск инструментов, справки и другого (Alt + Q)" value={cmdQ} onChange={(e) => setCmdQ(e.target.value)} onFocus={() => setCmdOpen(true)} onBlur={() => setTimeout(() => setCmdOpen(false), 150)} />
           </div>
           {cmdOpen && (
             <div className="cmd-list">
@@ -1018,7 +1119,6 @@ export default function App() {
             </div>
           )}
         </Pop>
-        <button className="avatar" onClick={() => toast("Локальный пользователь")} title="Учётная запись">1M</button>
         {isDesktop() && <WindowControls />}
       </header>
 
@@ -1036,14 +1136,19 @@ export default function App() {
                     saveHtml={saveHtml} saveTxt={saveTxt} print={printDoc} recovery={openRecovery} props={propsDialog}
                     rename={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))}
                     versions={() => setVersionsOpen(true)} stats={() => statsInfo(ctx)} toast={toast}
-                    del={() => { if (window.confirm("Удалить содержимое документа? (можно отменить через Ctrl+Z)")) { snapshot(); ed.setHTML("<p><br></p>"); setComments([]); ed.bump(); } }}
+                    del={() => {
+                      ask("Очистить документ", [{ key: "msg", label: "Удалить всё содержимое документа? Действие можно отменить через Ctrl+Z.", type: "group" }], "Очистить").then((r) => {
+                        if (!r) return;
+                        snapshot(); ed.setHTML("<p><br></p>"); setComments([]); ed.bump();
+                      });
+                    }}
                     copyText={() => { navigator.clipboard?.writeText(ed.getText()).then(() => toast("Текст скопирован")); }}
                     mail={() => { window.location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(ed.getText().slice(0, 1500))}`; }}
                   />
                 )}
               </Pop>
             ) : (
-              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" || t === "Формат фигуры" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
+              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" || t === "Формат фигуры" || t === "Колонтитулы" ? " ctx" : "")} onClick={() => setTab(t)}>{t}</button>
             )
           )}
         </div>
@@ -1075,7 +1180,17 @@ export default function App() {
       {/* ===== ribbon ===== */}
       {!collapsed && (
         <section className="ribbon no-print" role="toolbar">
-          <div className="ribbon-body">{tab !== "Файл" && <Ribbon tab={tab} c={ctx} />}</div>
+          {rbScroll.left && (
+            <button className="rb-scroll-btn left" aria-label="Прокрутить ленту влево" onClick={() => ribbonBodyRef.current?.scrollBy({ left: -240, behavior: "smooth" })}>
+              <Icon name="chevR" size={14} className="rot180" />
+            </button>
+          )}
+          <div className="ribbon-body" ref={ribbonBodyRef} onScroll={syncRbScroll}>{tab !== "Файл" && <Ribbon tab={tab} c={ctx} />}</div>
+          {rbScroll.right && (
+            <button className="rb-scroll-btn right" aria-label="Прокрутить ленту вправо" onClick={() => ribbonBodyRef.current?.scrollBy({ left: 240, behavior: "smooth" })}>
+              <Icon name="chevR" size={14} />
+            </button>
+          )}
           <button className="ribbon-collapse" onClick={() => setCollapsed(true)} title="Свернуть ленту"><Icon name="chevD" size={12} /></button>
         </section>
       )}
@@ -1122,6 +1237,8 @@ export default function App() {
                     lang="ru"
                   />
                 </div>
+                {(hf.header) && <div className="hf-print hf-print-h" dangerouslySetInnerHTML={{ __html: fillPage(hf.header, 0) }} />}
+                {(hf.footer) && <div className="hf-print hf-print-f" dangerouslySetInnerHTML={{ __html: fillPage(hf.footer, 0) }} />}
                 {Array.from({ length: pages }, (_, k) => {
                   const slot = hfForPage(hf, page, k + 1, k + 1);
                   const editKeyH = slot.slot === "first" ? "firstHeader" : slot.slot === "even" ? "evenHeader" : "header";
@@ -1130,7 +1247,7 @@ export default function App() {
                   const lblF = slot.slot === "first" ? "Нижний колонтитул (1-я стр.)" : slot.slot === "even" ? "Нижний колонтитул (чётная стр.)" : "Нижний колонтитул";
                   const editableSlot = (slot.slot === "first" && k === 0) || (slot.slot === "even" && k === 1) || (slot.slot === "default" && (k === 0 || (page.titlePg && k === 1)));
                   return (
-                    <div key={k}>
+                    <div key={k} className="no-print">
                       {k > 0 && <div className="page-sep no-print" style={{ top: k * pageDims.h }}><span>Страница {k + 1}</span></div>}
                       {(slot.header || view.headers) && (
                         <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: m.l * CM, right: m.r * CM }}>
@@ -1170,7 +1287,7 @@ export default function App() {
                   <div className="cm-text">{c.text}</div>
                   {c.replies.map((r, i) => <div key={i} className="cm-reply"><b>Вы:</b> {r.text}</div>)}
                   <div className="cm-actions">
-                    <button onClick={(e) => { e.stopPropagation(); ask("Ответ", [{ key: "t", label: "Ваш ответ", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, replies: [...x.replies, { text: r.t, time: "" }] } : x)))); }}>Ответить</button>
+                    <button onClick={(e) => { e.stopPropagation(); ask("Ответ", [{ key: "t", label: "Ваш ответ", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, replies: [...x.replies, { text: r.t, time: replyNow() }] } : x)))); }}>Ответить</button>
                     <button onClick={(e) => { e.stopPropagation(); setComments((l) => l.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x))); }}>{c.resolved ? "Открыть" : "Решить"}</button>
                     <button onClick={(e) => { e.stopPropagation(); deleteComment(c.id); }}>Удалить</button>
                   </div>
@@ -1216,6 +1333,15 @@ export default function App() {
       )}
 
       <CtxMenuHost c={ctx} menu={menu} close={closeMenu} />
+      {ed.pasteOptions && (
+        <PasteOptionsPopover
+          opts={ed.pasteOptions}
+          prefs={ed.pastePrefs}
+          onApply={(m) => ed.applyPasteMode(m)}
+          onSetDefault={(m) => ed.setPastePrefs(ed.pasteOptions?.internal ? { withinDoc: m } : { fromOtherApps: m })}
+          onDismiss={ed.dismissPasteOptions}
+        />
+      )}
       {mini && !menu && <div className="ctx-layer no-print"><MiniToolbar c={ctx} x={mini.x} y={mini.y} /></div>}
       <SADialog c={ctx} />
       <TextPane c={ctx} />
@@ -1427,15 +1553,6 @@ function FindPane({ ed, replaceMode, setReplaceMode, toast }: { ed: ReturnType<t
             <button className="btn" onClick={() => toast(`Заменено: ${ed.replaceAll(q, r, cs)}`)}>Заменить все</button>
           </div>
         </div>
-      )}
-      {ed.pasteOptions && (
-        <PasteOptionsPopover
-          opts={ed.pasteOptions}
-          prefs={ed.pastePrefs}
-          onApply={(m) => ed.applyPasteMode(m)}
-          onSetDefault={(m) => ed.setPastePrefs(ed.pasteOptions?.internal ? { withinDoc: m } : { fromOtherApps: m })}
-          onDismiss={ed.dismissPasteOptions}
-        />
       )}
     </div>
   );

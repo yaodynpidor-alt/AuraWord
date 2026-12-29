@@ -26,7 +26,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   const blocks = root ? selectedBlocks(root) : [];
   const first = blocks[0];
   const cs = first ? getComputedStyle(first) : null;
-  const L = cs ? parseFloat(cs.marginLeft) + (first.tagName === "LI" ? 0 : 0) : 0, F = cs ? parseFloat(cs.textIndent) || 0 : 0, R = cs ? parseFloat(cs.marginRight) : 0;
+  const L = cs ? parseFloat(cs.marginLeft) || 0 : 0, F = cs ? parseFloat(cs.textIndent) || 0 : 0, R = cs ? parseFloat(cs.marginRight) : 0;
   const contentW = pageDims.w - (m.l + m.r) * CM;
   const x0 = m.l * CM * z;
   const step = unit === "cm" ? CM / 10 : 96 / 16;

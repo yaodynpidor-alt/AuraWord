@@ -587,8 +587,13 @@ export function useEditor(toast: (m: string) => void) {
       fontSize: cs.fontSize,
       fontWeight: cs.fontWeight,
       fontStyle: cs.fontStyle,
-      textDecoration: cs.textDecorationLine,
+      textDecorationLine: cs.textDecorationLine,
+      textDecorationStyle: cs.textDecorationStyle,
+      textDecorationColor: cs.textDecorationColor,
       color: cs.color,
+      backgroundColor: cs.backgroundColor === "rgba(0, 0, 0, 0)" ? "" : cs.backgroundColor,
+      letterSpacing: cs.letterSpacing === "normal" ? "" : cs.letterSpacing,
+      textTransform: cs.textTransform === "none" ? "" : cs.textTransform,
     };
     setPainterOn(true);
     toast("Выделите текст, к которому нужно применить формат");
@@ -596,18 +601,32 @@ export function useEditor(toast: (m: string) => void) {
   const applyPainter = () => {
     if (!painter.current) return;
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) return;
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
     const p = painter.current;
-    const r = sel.getRangeAt(0);
-    const span = document.createElement("span");
-    Object.assign(span.style, { fontFamily: p.fontFamily, fontSize: p.fontSize, fontWeight: p.fontWeight, fontStyle: p.fontStyle, textDecoration: p.textDecoration === "none" ? "" : p.textDecoration, color: p.color });
-    const frag = r.extractContents();
-    span.appendChild(frag);
-    r.insertNode(span);
+    batch(() => {
+      const ok = applyInline((sp) => {
+        sp.style.fontFamily = p.fontFamily;
+        sp.style.fontSize = p.fontSize;
+        sp.style.fontWeight = p.fontWeight;
+        sp.style.fontStyle = p.fontStyle;
+        sp.style.textDecorationLine = p.textDecorationLine === "none" ? "" : p.textDecorationLine;
+        if (p.textDecorationLine !== "none") {
+          sp.style.textDecorationStyle = p.textDecorationStyle;
+          sp.style.textDecorationColor = p.textDecorationColor;
+        }
+        sp.style.color = p.color;
+        if (p.backgroundColor) sp.style.backgroundColor = p.backgroundColor;
+        if (p.letterSpacing) sp.style.letterSpacing = p.letterSpacing;
+        if (p.textTransform) sp.style.textTransform = p.textTransform;
+      });
+      if (!ok) {
+        const r = sel.getRangeAt(0);
+        if (r.commonAncestorContainer.nodeType === 1 && (r.commonAncestorContainer as Element).closest?.(".smartart,svg,[contenteditable='false']")) return;
+      }
+    });
     painter.current = null;
     setPainterOn(false);
     refresh();
-    touch();
   };
 
   const changeCase = (mode: "sentence" | "lower" | "upper" | "title" | "toggle") => {
@@ -628,30 +647,131 @@ export function useEditor(toast: (m: string) => void) {
   };
 
   const clearFormat = () => {
-    exec("removeFormat");
-    applyBlock((el) => {
-      el.removeAttribute("style");
-      el.removeAttribute("data-style");
+    batch(() => {
+      exec("removeFormat");
+      const bl = selectedBlocks();
+      bl.forEach((el) => {
+        // Keep structural paragraph properties (alignment, RTL direction, indents, borders) unless set by a named style.
+        const keepAlign = el.style.textAlign;
+        const keepDir = el.style.direction;
+        const keepMl = el.style.marginLeft;
+        const keepMr = el.style.marginRight;
+        const keepTi = el.style.textIndent;
+        el.removeAttribute("data-style");
+        el.style.fontFamily = "";
+        el.style.fontSize = "";
+        el.style.fontWeight = "";
+        el.style.fontStyle = "";
+        el.style.color = "";
+        el.style.backgroundColor = "";
+        el.style.textDecoration = "";
+        el.style.letterSpacing = "";
+        el.style.textTransform = "";
+        el.style.fontVariant = "";
+        el.style.lineHeight = "";
+        el.style.marginTop = "";
+        el.style.marginBottom = "";
+        if (keepAlign) el.style.textAlign = keepAlign;
+        if (keepDir) el.style.direction = keepDir;
+        if (keepMl) el.style.marginLeft = keepMl;
+        if (keepMr) el.style.marginRight = keepMr;
+        if (keepTi) el.style.textIndent = keepTi;
+        if (!el.getAttribute("style")) el.removeAttribute("style");
+      });
     });
   };
 
   /* ---------- find / replace ---------- */
+  const SEARCH_SKIP = ".smartart, svg, [contenteditable='false'], .pgbrk, .colbrk, .secbrk, script, style";
+  const collectSearchRuns = (root: HTMLElement): { nodes: Text[]; starts: number[]; text: string }[] => {
+    const groups: { nodes: Text[]; starts: number[]; text: string }[] = [];
+    const map = new Map<Element, Text[]>();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const p = node.parentElement;
+        if (!p || p.closest(SEARCH_SKIP)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    while (walker.nextNode()) {
+      const t = walker.currentNode as Text;
+      const blk = t.parentElement?.closest(BLOCK_SEL) ?? root;
+      let arr = map.get(blk);
+      if (!arr) { arr = []; map.set(blk, arr); }
+      arr.push(t);
+    }
+    map.forEach((nodes) => {
+      const starts: number[] = [];
+      let text = "";
+      for (const n of nodes) {
+        starts.push(text.length);
+        text += n.nodeValue ?? "";
+      }
+      if (text) groups.push({ nodes, starts, text });
+    });
+    return groups;
+  };
+  const rangeFromOffset = (g: { nodes: Text[]; starts: number[] }, sOff: number, eOff: number): Range | null => {
+    const locate = (off: number): [Text, number] | null => {
+      for (let i = 0; i < g.nodes.length; i++) {
+        const st = g.starts[i];
+        const len = (g.nodes[i].nodeValue ?? "").length;
+        if (off <= st + len) return [g.nodes[i], Math.max(0, off - st)];
+      }
+      const last = g.nodes[g.nodes.length - 1];
+      return last ? [last, (last.nodeValue ?? "").length] : null;
+    };
+    const a = locate(sOff), b = locate(eOff);
+    if (!a || !b) return null;
+    const r = document.createRange();
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1]);
+    return r;
+  };
+  const findAllRanges = (root: HTMLElement, q: string, cs: boolean): Range[] => {
+    if (!q) return [];
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), cs ? "g" : "gi");
+    const out: Range[] = [];
+    for (const g of collectSearchRuns(root)) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(g.text))) {
+        const r = rangeFromOffset(g, m.index, m.index + m[0].length);
+        if (r) out.push(r);
+        if (m[0].length === 0) re.lastIndex++;
+      }
+    }
+    return out;
+  };
   const countMatches = (q: string, cs: boolean) => {
     const root = ref.current;
     if (!root || !q) return 0;
-    const text = root.innerText;
-    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), cs ? "g" : "gi");
-    return (text.match(re) || []).length;
+    return findAllRanges(root, q, cs).length;
   };
   const findNext = (q: string, cs: boolean, back = false) => {
-    if (!q) return false;
-    ref.current?.focus({ preventScroll: true });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = window as any;
-    let ok = w.find ? w.find(q, cs, back, true, false, false, false) : false;
-    if (!ok) ok = w.find ? w.find(q, cs, back, true, false, false, false) : false;
+    const root = ref.current;
+    if (!root || !q) return false;
+    const ranges = findAllRanges(root, q, cs);
+    if (!ranges.length) return false;
+    const sel = window.getSelection();
+    const cur = sel && sel.rangeCount && inEd(sel.anchorNode) ? sel.getRangeAt(0) : null;
+    let pick: Range | undefined;
+    if (!cur) {
+      pick = back ? ranges[ranges.length - 1] : ranges[0];
+    } else if (back) {
+      pick = [...ranges].reverse().find((r) => r.compareBoundaryPoints(Range.START_TO_START, cur) < 0) ?? ranges[ranges.length - 1];
+    } else {
+      pick = ranges.find((r) => r.compareBoundaryPoints(Range.START_TO_END, cur) > 0) ?? ranges[0];
+    }
+    if (!pick) return false;
+    root.focus({ preventScroll: true });
+    sel?.removeAllRanges();
+    sel?.addRange(pick);
+    saved.current = pick.cloneRange();
+    const anchorEl = pick.startContainer.nodeType === 3 ? pick.startContainer.parentElement : (pick.startContainer as HTMLElement);
+    anchorEl?.scrollIntoView({ block: "center", behavior: "smooth" });
     refresh();
-    return ok;
+    return true;
   };
   const replaceOne = (q: string, rep: string, cs: boolean) => {
     const sel = window.getSelection();
@@ -662,22 +782,18 @@ export function useEditor(toast: (m: string) => void) {
   const replaceAll = (q: string, rep: string, cs: boolean) => {
     const root = ref.current;
     if (!root || !q) return 0;
-    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), cs ? "g" : "gi");
-    let n = 0;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes: Text[] = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-    nodes.forEach((t) => {
-      const v = t.nodeValue ?? "";
-      const m = v.match(re);
-      if (m) {
-        n += m.length;
-        t.nodeValue = v.replace(re, () => rep);
+    const ranges = findAllRanges(root, q, cs);
+    if (!ranges.length) return 0;
+    batch(() => {
+      // Replace from back to front so earlier DOM offsets remain valid.
+      for (let i = ranges.length - 1; i >= 0; i--) {
+        const r = ranges[i];
+        r.deleteContents();
+        r.insertNode(document.createTextNode(rep));
       }
+      computeStats();
     });
-    computeStats();
-    touch();
-    return n;
+    return ranges.length;
   };
 
   /* ---------- track changes ---------- */
@@ -762,6 +878,20 @@ export function useEditor(toast: (m: string) => void) {
           e.preventDefault();
           document.execCommand("insertHTML", false, `<ins class="tc"${tcStamp()}>${esc(e.data)}</ins>`);
         }
+      } else if (t === "insertFromPaste" || t === "insertFromDrop") {
+        const txt = e.dataTransfer?.getData("text/plain") ?? e.data ?? "";
+        if (txt) {
+          const prev = !sel.isCollapsed ? sel.toString() : "";
+          e.preventDefault();
+          const delHtml = prev ? `<del class="tc"${tcStamp()}>${esc(prev)}</del>` : "";
+          document.execCommand("insertHTML", false, `${delHtml}<ins class="tc"${tcStamp()}>${esc(txt).replace(/\r?\n/g, "<br>")}</ins>`);
+        }
+      } else if (t === "insertParagraph" || t === "insertLineBreak") {
+        if (!sel.isCollapsed) {
+          const prev = sel.toString();
+          e.preventDefault();
+          document.execCommand("insertHTML", false, `<del class="tc"${tcStamp()}>${esc(prev)}</del><br><ins class="tc"${tcStamp()}>\u200b</ins>`);
+        }
       } else if (t === "deleteContentBackward" || t === "deleteContentForward" || t === "deleteByCut") {
         const back = t !== "deleteContentForward";
         if (sel.isCollapsed) {
@@ -780,15 +910,17 @@ export function useEditor(toast: (m: string) => void) {
           return;
         }
         const txt = sel.toString();
-        document.execCommand("insertHTML", false, `<del class="tc"${tcStamp()}>${esc(txt)}</del>`);
-        const del = root.querySelectorAll("del.tc");
-        const last = Array.from(del).find((d) => d.textContent === txt);
-        if (last && back) {
-          const rr = document.createRange();
-          rr.setStartBefore(last);
-          rr.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(rr);
+        document.execCommand("insertHTML", false, `<del class="tc" data-tc-new="1"${tcStamp()}>${esc(txt)}</del>`);
+        const created = root.querySelector<HTMLElement>('del.tc[data-tc-new="1"]');
+        if (created) {
+          created.removeAttribute("data-tc-new");
+          if (back) {
+            const rr = document.createRange();
+            rr.setStartBefore(created);
+            rr.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(rr);
+          }
         }
       }
     };

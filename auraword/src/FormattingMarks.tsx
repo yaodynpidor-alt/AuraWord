@@ -12,7 +12,7 @@ interface MarkGlyph {
 
 const SKIP_SELECTOR = ".smartart, .pgbrk, .colbrk, .secbrk, .toc, script, style, .aw-math, [contenteditable='false']";
 const BLOCK_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "BLOCKQUOTE", "DIV", "TD", "TH"]);
-const MAX_MARKS = 4000;
+const MAX_MARKS = 8000;
 
 function isSentinelBr(br: Element): boolean {
   const parent = br.parentElement;

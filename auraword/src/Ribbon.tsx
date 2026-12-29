@@ -466,12 +466,30 @@ function Home({ c }: { c: AppCtx }) {
 function sortParagraphs(c: AppCtx) {
   const ed = c.ed;
   ed.restore();
+  const root = ed.ref.current;
   const s = window.getSelection();
-  if (!s || s.isCollapsed) return c.toast("Выделите несколько абзацев для сортировки");
-  const lines = s.toString().split(/\n+/).filter(Boolean);
-  const asc = lines.join("\u0000") <= [...lines].sort((a, b) => a.localeCompare(b, "ru")).join("\u0000") ? false : true;
-  const sorted = [...lines].sort((a, b) => (asc ? a.localeCompare(b, "ru") : b.localeCompare(a, "ru")));
-  ed.insertHTML(sorted.map((l) => `<p>${esc(l)}</p>`).join(""));
+  if (!root || !s || s.isCollapsed || !s.rangeCount) return c.toast("Выделите несколько абзацев для сортировки");
+  const range = s.getRangeAt(0);
+  const blocks = Array.from(root.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,h5,h6,li")).filter((el) => {
+    if (el.closest(".smartart, .toc, .fn-area, .en-area, [contenteditable='false']")) return false;
+    return range.intersectsNode(el) && !el.querySelector("p,h1,h2,h3,h4,h5,h6,li");
+  });
+  if (blocks.length < 2) return c.toast("Выделите хотя бы два абзаца или пункта списка");
+  // Ensure all blocks share the same parent so DOM order stays structurally valid.
+  const parent = blocks[0].parentElement;
+  if (!parent || blocks.some((b) => b.parentElement !== parent)) return c.toast("Выберите абзацы одного уровня для сортировки");
+  const texts = blocks.map((b) => (b.textContent ?? "").trim());
+  const ascSorted = [...texts].sort((a, b) => a.localeCompare(b, "ru"));
+  const asc = texts.join("\u0000") !== ascSorted.join("\u0000");
+  const pairs = blocks.map((el, i) => ({ el, txt: texts[i] }));
+  pairs.sort((a, b) => (asc ? a.txt.localeCompare(b.txt, "ru") : b.txt.localeCompare(a.txt, "ru")));
+  ed.batch(() => {
+    const marker = document.createComment("sort-anchor");
+    blocks[0].before(marker);
+    pairs.forEach((p) => marker.before(p.el));
+    marker.remove();
+  });
+  c.toast(asc ? "Отсортировано по возрастанию (А–Я)" : "Отсортировано по убыванию (Я–А)");
 }
 
 /* ============ INSERT ============ */
@@ -587,7 +605,7 @@ function Insert({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="header" label={"Поле"} chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="field" label={"Поле"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 260 }}>
               {(["Нумерация", "Дата и время", "Сведения о документе"] as const).map((g) => (
@@ -767,21 +785,53 @@ function References({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Ссылка и список литературы">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="cite" label="Ссылки" chev onClick={toggle} />}>
-          {(close) => (
-            <div style={{ width: 280 }}>
-              <MenuItem icon="plus" label="Вставить ссылку на источник…" onClick={() => { close(); c.ask("Источник", [{ key: "a", label: "Автор" }, { key: "t", label: "Название" }, { key: "y", label: "Год", type: "number" }]).then((r) => {
-                if (!r?.a) return;
-                ed.insertHTML(`<span class="cite" data-src="${esc(r.a + "|" + r.t + "|" + r.y)}">(${esc(r.a)}, ${esc(r.y)})</span>&nbsp;`);
-              }); }} />
-              <MenuItem icon="list" label="Вставить список литературы" onClick={() => {
-                const items = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>(".cite") ?? []).map((e) => (e.dataset.src || "").split("|"));
-                if (!items.length) { c.toast("Сначала вставьте ссылки на источники"); close(); return; }
-                const uniq = Array.from(new Set(items.map((i) => `${i[0]}. ${i[1]} (${i[2]})`))).sort((a, b) => a.localeCompare(b, "ru"));
-                ed.insertHTML(`<p class="toc-title">Список литературы</p>${uniq.map((u) => `<p>${esc(u)}</p>`).join("")}`);
-                close();
-              }} />
-            </div>
-          )}
+          {(close) => {
+            const parseCite = (raw: string): { a: string; t: string; y: string; s?: string } => {
+              if (raw.startsWith("{")) {
+                try {
+                  const j = JSON.parse(raw) as { a?: string; t?: string; y?: string; s?: string };
+                  return { a: j.a ?? "", t: j.t ?? "", y: j.y ?? "", s: j.s };
+                } catch { /* fallback to legacy pipe format */ }
+              }
+              const parts = raw.split("|");
+              return { a: parts[0] ?? "", t: parts[1] ?? "", y: parts[2] ?? "" };
+            };
+            const formatBib = (src: { a: string; t: string; y: string }, style: string) => {
+              if (style === "gost") return `${src.a} ${src.t}. — ${src.y}.`;
+              if (style === "apa") return `${src.a} (${src.y}). ${src.t}.`;
+              return `${src.a}. ${src.t} (${src.y})`;
+            };
+            return (
+              <div style={{ width: 280 }}>
+                <MenuItem icon="plus" label="Вставить ссылку на источник…" onClick={() => {
+                  close();
+                  c.ask("Источник", [
+                    { key: "a", label: "Автор" },
+                    { key: "t", label: "Название" },
+                    { key: "y", label: "Год", type: "number" },
+                  ]).then((r) => {
+                    if (!r?.a) return;
+                    const data = JSON.stringify({ a: r.a, t: r.t || "", y: r.y || "" });
+                    ed.insertHTML(`<span class="cite" data-src="${esc(data)}">(${esc(r.a)}${r.y ? ", " + esc(r.y) : ""})</span>&nbsp;`);
+                  });
+                }} />
+                <MenuItem icon="list" label="Вставить список литературы (ГОСТ)" onClick={() => {
+                  const items = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>(".cite") ?? []).map((e) => parseCite(e.dataset.src || "")).filter((x) => x.a || x.t);
+                  if (!items.length) { c.toast("Сначала вставьте ссылки на источники"); close(); return; }
+                  const uniq = Array.from(new Set(items.map((i) => formatBib(i, "gost")))).sort((a, b) => a.localeCompare(b, "ru"));
+                  ed.insertHTML(`<p class="toc-title">Список литературы</p>${uniq.map((u) => `<p>${esc(u)}</p>`).join("")}`);
+                  close();
+                }} />
+                <MenuItem icon="list" label="Вставить список литературы (APA)" onClick={() => {
+                  const items = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>(".cite") ?? []).map((e) => parseCite(e.dataset.src || "")).filter((x) => x.a || x.t);
+                  if (!items.length) { c.toast("Сначала вставьте ссылки на источники"); close(); return; }
+                  const uniq = Array.from(new Set(items.map((i) => formatBib(i, "apa")))).sort((a, b) => a.localeCompare(b, "ru"));
+                  ed.insertHTML(`<p class="toc-title">Список литературы</p>${uniq.map((u) => `<p>${esc(u)}</p>`).join("")}`);
+                  close();
+                }} />
+              </div>
+            );
+          }}
         </Pop>
       </Group>
     </>
@@ -795,7 +845,7 @@ export function statsInfo(c: AppCtx) {
   const sentences = (text.match(/[.!?…]+(\s|$)/g) || []).length || (s.words ? 1 : 0);
   c.info("Статистика", (
     <table className="stats-tbl"><tbody>
-      <tr><td>Страниц</td><td>{Math.max(1, Math.ceil((c.ed.ref.current?.scrollHeight ?? 0) / c.pageDims.h))}</td></tr>
+      <tr><td>Страниц</td><td>{Math.max(1, c.pages)}</td></tr>
       <tr><td>Слов</td><td>{s.words}</td></tr>
       <tr><td>Знаков (без пробелов)</td><td>{s.charsNoSpace}</td></tr>
       <tr><td>Знаков (с пробелами)</td><td>{s.chars}</td></tr>
@@ -803,6 +853,32 @@ export function statsInfo(c: AppCtx) {
       <tr><td>Предложений</td><td>{sentences}</td></tr>
     </tbody></table>
   ));
+}
+function readabilityCheck(c: AppCtx) {
+  const t = c.ed.getText();
+  const w = c.ed.stats.words;
+  const sn = Math.max(1, (t.match(/[.!?…]+(\s|$)/g) || []).length);
+  const avg = (w / sn).toFixed(1);
+  const noAlt = Array.from(c.ed.ref.current?.querySelectorAll("img") ?? []).filter((i) => !i.alt).length;
+  c.info("Проверка читаемости", (
+    <div>
+      <p>Среднее число слов в предложении: <b>{avg}</b></p>
+      <p>Оценка: <b>{+avg <= 14 ? "легко читается" : +avg <= 22 ? "средняя сложность" : "сложно для чтения"}</b></p>
+      <p>Изображения без альтернативного текста: <b>{noAlt}</b></p>
+    </div>
+  ));
+}
+function openTranslate(c: AppCtx, text: string) {
+  const trimmed = text.trim();
+  if (!trimmed) { c.toast("Нет текста для перевода"); return; }
+  void c.ask("Внешний перевод", [{ key: "ok", label: `Текст (${trimmed.length} симв.) будет передан во внешнюю службу translate.google.com. Продолжить?`, type: "group" }], "Открыть перевод").then((r) => {
+    if (!r) return;
+    const a = document.createElement("a");
+    a.href = "https://translate.google.com/?sl=auto&tl=ru&text=" + encodeURIComponent(trimmed.slice(0, 4000));
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.click();
+  });
 }
 function Review({ c }: { c: AppCtx }) {
   const { ed } = c;
@@ -832,24 +908,20 @@ function Review({ c }: { c: AppCtx }) {
           {(close) => (
             <div style={{ width: 240 }}>
               <MenuItem icon="stats" label="Показать статистику документа" onClick={() => { statsInfo(c); close(); }} />
-              <MenuItem icon="readability" label="Проверка читаемости" onClick={() => { close(); document.querySelector<HTMLButtonElement>('.rb-big[title^="Проверка"]')?.click(); }} />
+              <MenuItem icon="readability" label="Проверка читаемости" onClick={() => { close(); readabilityCheck(c); }} />
             </div>
           )}
         </Pop>
       </Group>
       <Group label="Специальные возможности">
-        <Big icon="readability" label={"Проверка\nчитаемости"} onClick={() => {
-          const t = ed.getText(); const w = ed.stats.words; const sn = Math.max(1, (t.match(/[.!?…]+(\s|$)/g) || []).length);
-          const avg = (w / sn).toFixed(1);
-          c.info("Проверка читаемости", <div><p>Среднее число слов в предложении: <b>{avg}</b></p><p>Оценка: <b>{+avg <= 14 ? "легко читается" : +avg <= 22 ? "средняя сложность" : "сложно для чтения"}</b></p><p>Изображения без альтернативного текста: <b>{Array.from(ed.ref.current?.querySelectorAll("img") ?? []).filter((i) => !i.alt).length}</b></p></div>);
-        }} />
+        <Big icon="readability" label={"Проверка\nчитаемости"} onClick={() => readabilityCheck(c)} />
       </Group>
       <Group label="Перевод">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="translate" label="Перевод" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 260 }}>
-              <MenuItem label="Перевести выделенный фрагмент" onClick={() => { c.toast("Для перевода необходима онлайн-служба (недоступна в офлайн-режиме)"); close(); }} />
-              <MenuItem label="Перевести документ" onClick={() => { c.toast("Для перевода необходима онлайн-служба (недоступна в офлайн-режиме)"); close(); }} />
+              <MenuItem label="Перевести выделенный фрагмент…" onClick={() => { close(); openTranslate(c, window.getSelection()?.toString() || ""); }} />
+              <MenuItem label="Перевести документ…" onClick={() => { close(); openTranslate(c, ed.getText()); }} />
             </div>
           )}
         </Pop>
@@ -869,7 +941,18 @@ function Review({ c }: { c: AppCtx }) {
         <Big icon="comment" label={"Показать\nпримечания"} active={c.view.comments} onClick={() => c.toggleView("comments")} />
       </Group>
       <Group label="Разметка">
-        <Big icon="filter" label="Фильтр" chev disabled />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="filter" label="Фильтр" chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 230 }}>
+              <MenuItem label="Все исправления" checked={c.markup === "all"} onClick={() => { c.setMarkup("all"); close(); }} />
+              <MenuItem label="Простая разметка" checked={c.markup === "simple"} onClick={() => { c.setMarkup("simple"); close(); }} />
+              <MenuItem label="Без исправлений" checked={c.markup === "none"} onClick={() => { c.setMarkup("none"); close(); }} />
+              <MenuItem label="Исходный документ" checked={c.markup === "orig"} onClick={() => { c.setMarkup("orig"); close(); }} />
+              <MenuSep />
+              <MenuItem icon="comment" label="Показывать примечания" checked={c.view.comments} onClick={() => { c.toggleView("comments"); close(); }} />
+            </div>
+          )}
+        </Pop>
         <div className="rb-fields">
           <div className="rb-selrow"><Icon name="track" size={16} /><span>Режим исправлений:</span></div>
           <select className="rb-select" value={c.markup} onChange={(e) => c.setMarkup(e.target.value)} style={{ width: 120 }}>
@@ -951,7 +1034,7 @@ function Help({ c }: { c: AppCtx }) {
     <Group label="Справка">
       <Big icon="help" label="Справка" onClick={() => c.info("Справка и сочетания клавиш", (
         <table className="stats-tbl"><tbody>
-          {[["Ctrl+B / I / U", "Полужирный / курсив / подчёркнутый"], ["Ctrl+Z / Y", "Отменить / повторить"], ["Ctrl+F / H", "Найти / заменить"], ["Ctrl+S", "Сохранить в .docx"], ["Ctrl+O", "Открыть файл"], ["Ctrl+P", "Печать / PDF"], ["Ctrl+Enter", "Разрыв страницы"], ["Ctrl+K", "Гиперссылка"], ["Ctrl+A", "Выделить все"], ["Ctrl+колесо", "Масштаб"]].map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}
+          {[["Ctrl+B / I / U", "Полужирный / курсив / подчёркнутый"], ["Ctrl+Z / Y", "Отменить / повторить"], ["Ctrl+F / H", "Найти / заменить"], ["Ctrl+S / F12", "Сохранить / Сохранить как"], ["Ctrl+O", "Открыть файл"], ["Ctrl+P", "Печать / PDF"], ["Ctrl+Enter", "Разрыв страницы"], ["Ctrl+Shift+8", "Знаки форматирования ¶"], ["Ctrl+> / <", "Увеличить / уменьшить шрифт"], ["Ctrl+= / Ctrl+Shift++", "Подстрочный / надстрочный"], ["Ctrl+L / E / R / J", "Выравнивание абзаца"], ["Ctrl+D", "Шрифт / дублировать фигуру"], ["Ctrl+K", "Гиперссылка"], ["Alt+=", "Вставить уравнение"], ["Ctrl+колесо", "Масштаб"]].map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}
         </tbody></table>
       ))} />
       <Big icon="support" label={"Справка и\nдиагностика"} onClick={() => c.info("Сведения о приложении", <p>AuraWord работает локально и не отправляет документы на удалённые серверы. Для диагностики используйте локальный журнал и экспорт DOCX.</p>)} />
@@ -1012,6 +1095,50 @@ function ImageTab({ c }: { c: AppCtx }) {
   );
 }
 
+function HeaderFooterTab({ c }: { c: AppCtx }) {
+  return (
+    <>
+      <Group label="Колонтитулы">
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageNum" label={"Номер\nстраницы"} chev onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 230 }}>
+              <MenuItem label="Вверху страницы (справа)" onClick={() => { c.setHF({ header: `<p style="text-align:right">${fieldSpan("page")}</p>` }); close(); }} />
+              <MenuItem label="Внизу страницы (по центру)" onClick={() => { c.setHF({ footer: `<p style="text-align:center">${fieldSpan("page")}</p>` }); close(); }} />
+              <MenuItem label="Внизу: «Страница X из Y»" onClick={() => { c.setHF({ footer: `<p style="text-align:center">Страница ${fieldSpan("page")} из ${fieldSpan("numpages")}</p>` }); close(); }} />
+            </div>
+          )}
+        </Pop>
+        <div className="rb-col">
+          <SmallRow icon="field" label="Вставить номер страницы" onClick={() => c.insertField("page")} />
+          <SmallRow icon="field" label="Вставить число страниц" onClick={() => c.insertField("numpages")} />
+          <SmallRow icon="field" label="Вставить дату" onClick={() => c.insertField("date")} />
+        </div>
+      </Group>
+      <Group label="Параметры">
+        <div className="rb-col">
+          <label className="rb-row" style={{ gap: 6, cursor: "pointer" }}>
+            <input type="checkbox" checked={!!c.page.titlePg} onChange={(e) => c.setPage({ titlePg: e.target.checked })} />
+            <span>Особый колонтитул для первой страницы</span>
+          </label>
+          <label className="rb-row" style={{ gap: 6, cursor: "pointer" }}>
+            <input type="checkbox" checked={!!c.page.evenOddHeaders} onChange={(e) => c.setPage({ evenOddHeaders: e.target.checked })} />
+            <span>Разные для чётных и нечётных страниц</span>
+          </label>
+        </div>
+      </Group>
+      <Group label="Очистка">
+        <div className="rb-col">
+          <SmallRow icon="trash" label="Очистить верхний" onClick={() => c.setHF({ header: "" })} />
+          <SmallRow icon="trash" label="Очистить нижний" onClick={() => c.setHF({ footer: "" })} />
+        </div>
+      </Group>
+      <Group label="Закрыть">
+        <Big icon="close" label={"Закрыть окно\nколонтитулов"} color="#c4314b" onClick={() => { c.toggleView("headers"); c.setTab("Главная"); }} />
+      </Group>
+    </>
+  );
+}
+
 export const TABS = ["Файл", "Главная", "Вставка", "Макет", "Ссылки", "Рецензирование", "Вид", "Справка"];
 
 export function Ribbon({ tab, c }: { tab: string; c: AppCtx }): ReactNode {
@@ -1023,6 +1150,7 @@ export function Ribbon({ tab, c }: { tab: string; c: AppCtx }): ReactNode {
     case "Рецензирование": return <Review c={c} />;
     case "Вид": return <View c={c} />;
     case "Справка": return <Help c={c} />;
+    case "Колонтитулы": return <HeaderFooterTab c={c} />;
     case "Таблица": return <TableTab c={c} />;
     case "Рисунок": return <ImageTab c={c} />;
     case "Конструктор SmartArt": return <SADesign c={c} />;

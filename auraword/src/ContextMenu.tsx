@@ -42,7 +42,7 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPl
     const k = e.key;
     const move = (d: number) => { const p = idxs.indexOf(active); setActive(idxs[(p + d + idxs.length) % idxs.length]); };
     if (k === "ArrowDown") { e.preventDefault(); e.stopPropagation(); move(1); }
-    else if (k === "ArrowUp") { e.preventDefault(); e.stopPropagation(); move(active < 0 ? -1 : -1 + 0); }
+    else if (k === "ArrowUp") { e.preventDefault(); e.stopPropagation(); move(-1); }
     else if (k === "Home") { e.preventDefault(); setActive(idxs[0]); } else if (k === "End") { e.preventDefault(); setActive(idxs[idxs.length - 1]); }
     else if (k === "ArrowRight") { const it = items[active]; if (it && !("sep" in it) && it.sub) { e.preventDefault(); e.stopPropagation(); setOpen(active); } }
     else if (k === "ArrowLeft") { if (depth > 0) { e.preventDefault(); e.stopPropagation(); parentRef?.current?.focus(); onClose(); } }
@@ -63,7 +63,7 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPl
               <span className="ci">{it.icon ? <Icon name={it.icon} size={16} color={it.danger ? "#c4314b" : "#424242"} /> : it.checked ? <Icon name="check" size={14} /> : null}</span>
               <span className="cl">{it.label}</span>
               {it.hint && <span className="ch">{it.hint}</span>}
-              {it.sub && isRef && <span className="cdiv" />}{it.sub && <Icon name="chevR" size={12} color="#616161" className="cc" />}
+              {it.sub && isRef && <span className="cdiv" />}{it.sub && <Icon name="chevR" size={isRef ? 13 : 12} color="#616161" className="cc" />}
             </div>
           );
         })}
@@ -246,6 +246,7 @@ function posMenu(c: AppCtx, el: HTMLElement): MenuEntry[] {
 }
 const order = (c: AppCtx, el: HTMLElement, front: boolean) => { el.style.position = el.style.position || "relative"; el.style.zIndex = front ? "5" : "-1"; bump(c); };
 const download = (url: string, name: string) => { const a = document.createElement("a"); a.href = url; a.download = name; a.click(); };
+const openExternal = (url: string) => { const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.click(); };
 function transformOf(el: HTMLElement, patch: { rot?: number; fx?: boolean; fy?: boolean }) {
   const d = { rot: +(el.dataset.rot ?? 0), fx: el.dataset.fx === "1", fy: el.dataset.fy === "1" };
   if (patch.rot !== undefined) d.rot = (d.rot + patch.rot + 360) % 360;
@@ -307,7 +308,7 @@ function textMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
   const a = t.closest("a[href]") as HTMLAnchorElement | null;
   const linkSub: MenuEntry[] = [{ label: "Вставить ссылку…", icon: "ctxLink", hint: "Ctrl+K", onClick: () => hyperlinkDialog(c) }];
   if (a) linkSub.unshift(
-    { label: "Открыть гиперссылку", icon: "hyperlinkOpen", onClick: () => window.open(a.href, "_blank", "noopener") },
+    { label: "Открыть гиперссылку", icon: "hyperlinkOpen", onClick: () => openExternal(a.href) },
     { label: "Изменить гиперссылку…", icon: "link", onClick: () => hyperlinkDialog(c, a) },
     { label: "Копировать гиперссылку", icon: "copy", onClick: () => navigator.clipboard?.writeText(a.href).then(() => c.toast("Адрес скопирован")) },
     { label: "Удалить гиперссылку", icon: "trash", onClick: () => { selectNodeRange(a); c.ed.exec("unlink"); } }, sep);
@@ -325,7 +326,7 @@ function textMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
     { label: "Перевод", icon: "ctxTranslate", sub: [
       { label: "Перевести выделенный фрагмент (Google Translate)…", icon: "ctxTranslate", disabled: !sel, onClick: () => {
         void c.ask("Внешний перевод", [{ key: "ok", label: `Выделенный фрагмент (${sel.length} симв.) будет передан во внешнюю службу translate.google.com. Продолжить?`, type: "group" }], "Открыть перевод").then((r) => {
-          if (r) window.open("https://translate.google.com/?sl=auto&tl=ru&text=" + encodeURIComponent(sel), "_blank", "noopener,noreferrer");
+          if (r) openExternal("https://translate.google.com/?sl=auto&tl=ru&text=" + encodeURIComponent(sel));
         });
       } },
     ] },
@@ -354,7 +355,22 @@ function tableMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
   const align = (v: string, h: string, l: string): MenuEntry => ({ label: l, onClick: () => { cellsOfSelection().forEach((x) => { x.style.verticalAlign = v; x.style.textAlign = h; }); bump(c); } });
   const dir = (l: string, wm: string, tr = ""): MenuEntry => ({ label: l, onClick: () => { cellsOfSelection().forEach((x) => { x.style.writingMode = wm; x.style.transform = tr; }); bump(c); } });
   const delCells = (): MenuEntry[] => [
-    { label: "Со сдвигом влево", onClick: () => { const x = cell; if (x) { x.remove(); bump(c); } } },
+    { label: "Со сдвигом влево", onClick: () => {
+      if (!cell) return;
+      const row = cell.parentElement as HTMLTableRowElement | null;
+      if (!row) return;
+      if ((cell.colSpan || 1) > 1) { cell.colSpan -= 1; }
+      else {
+        const span = cell.colSpan || 1;
+        cell.remove();
+        for (let i = 0; i < span; i++) {
+          const td = document.createElement("td");
+          td.innerHTML = "<br>";
+          row.appendChild(td);
+        }
+      }
+      bump(c);
+    } },
     { label: "Удалить строку целиком", onClick: op("delRow") }, { label: "Удалить столбец целиком", onClick: op("delCol") }];
   return [
     ...clip(c), sep,
@@ -549,7 +565,33 @@ export function buildMenu(c: AppCtx, t: HTMLElement): MenuEntry[] | null {
   const pgf = t.closest<HTMLElement>("[data-field]");
   if (pgf) return [...clip(c), sep, { label: "Обновить поле", onClick: () => c.ed.bump() }, { label: "Удалить поле", icon: "trash", onClick: () => { pgf.remove(); bump(c); } }];
   const fn = t.closest<HTMLElement>("sup.fnref,sup.enref");
-  if (fn) return [...clip(c), sep, { label: "Перейти к сноске", onClick: () => root.querySelector(`.${fn.classList.contains("fnref") ? "fn" : "en"}-area .note-item:nth-of-type(${fn.dataset.n})`)?.scrollIntoView({ block: "center" }) }, { label: "Удалить сноску", icon: "trash", onClick: () => { const n = fn.dataset.n; root.querySelectorAll(`.${fn.classList.contains("fnref") ? "fn" : "en"}-area .note-item`)[+(n ?? 1) - 1]?.remove(); fn.remove(); bump(c); } }];
+  if (fn) {
+    const kind = fn.classList.contains("fnref") ? "fn" : "en";
+    const roman = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+    return [
+      ...clip(c), sep,
+      { label: "Перейти к сноске", onClick: () => root.querySelector(`.${kind}-area .note-item:nth-of-type(${fn.dataset.n})`)?.scrollIntoView({ block: "center" }) },
+      { label: "Удалить сноску", icon: "trash", onClick: () => {
+        const refs = Array.from(root.querySelectorAll<HTMLElement>(`sup.${kind}ref`));
+        const items = Array.from(root.querySelectorAll<HTMLElement>(`.${kind}-area .note-item`));
+        const idx = refs.indexOf(fn);
+        if (idx >= 0) items[idx]?.remove();
+        fn.remove();
+        const remRefs = Array.from(root.querySelectorAll<HTMLElement>(`sup.${kind}ref`));
+        const remItems = Array.from(root.querySelectorAll<HTMLElement>(`.${kind}-area .note-item`));
+        remRefs.forEach((rEl, i) => {
+          const n = i + 1;
+          const mk = kind === "fn" ? String(n) : roman[i] ?? String(n);
+          rEl.dataset.n = String(n);
+          rEl.textContent = mk;
+          const s = remItems[i]?.querySelector("sup");
+          if (s) s.textContent = mk;
+        });
+        if (!remRefs.length) root.querySelector(`.${kind}-area`)?.remove();
+        bump(c);
+      } },
+    ];
+  }
   const cm = t.closest<HTMLElement>(".cm");
   if (cm) { const id = cm.dataset.cid!; return [{ label: "Перейти к примечанию", icon: "comment", onClick: () => c.commentAct(id, "goto") }, { label: "Ответить", icon: "commentPlus", onClick: () => c.commentAct(id, "reply") }, { label: "Решить примечание", icon: "accept", onClick: () => c.commentAct(id, "resolve") }, { label: "Удалить примечание", icon: "commentDel", danger: true, onClick: () => c.commentAct(id, "delete") }, sep, ...clip(c)]; }
   const cell = t.closest("td,th") ?? (t.tagName === "TABLE" || t.tagName === "TR" || t.tagName === "TBODY" ? t.closest("table")?.querySelector("td,th") : null);

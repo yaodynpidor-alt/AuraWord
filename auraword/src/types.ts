@@ -115,6 +115,7 @@ export interface AppCtx {
   page: PageSettings;
   setPage: (p: Partial<PageSettings>) => void;
   pageDims: { w: number; h: number };
+  pages: number;
   view: ViewState;
   toggleView: (k: keyof ViewState) => void;
   toast: (m: string) => void;
