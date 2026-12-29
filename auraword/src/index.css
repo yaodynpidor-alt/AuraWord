@@ -1008,19 +1008,21 @@ body.aw-drawing .canvas, body.aw-drawing .canvas * { cursor: crosshair !importan
 .aw-theme-swatches { display: flex; gap: 2px; margin-top: 4px; }
 .aw-theme-swatches span { width: 14px; height: 10px; border-radius: 2px; border: 1px solid rgba(0,0,0,.15); display: block; }
 .rb-mail-nav { display: flex; align-items: center; gap: 2px; height: 24px; margin-top: 6px; }
+.rb-mail-nav .rb-sq { width: 24px; height: 24px; }
 .rb-mail-count { min-width: 44px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink); }
 
 /* View Modes & Gridlines */
-.page.gridlines::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(to right, rgba(15,108,189,0.10) 1px, transparent 1px), linear-gradient(to bottom, rgba(15,108,189,0.10) 1px, transparent 1px); background-size: 20px 20px; pointer-events: none; z-index: 0; }
+.canvas:has(.vruler) { padding-left: 44px; }
+.page.gridlines::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(to right, rgba(15,108,189,0.11) 1px, transparent 1px), linear-gradient(to bottom, rgba(15,108,189,0.11) 1px, transparent 1px); background-size: 18.9px 18.9px; pointer-events: none; z-index: 0; }
 .canvas-row { position: relative; flex: none; display: flex; align-items: flex-start; justify-content: center; }
 .canvas.view-web .canvas-row { width: 100%; max-width: 1120px; }
 .canvas.view-web .page-outer { width: 100% !important; height: auto !important; min-height: 75vh; }
 .canvas.view-web .page-scale { position: relative !important; transform: none !important; width: 100% !important; }
 .canvas.view-web .page { width: 100% !important; max-width: 1120px; border: 1px solid #e6e6e6 !important; box-shadow: none !important; min-height: 75vh !important; }
 .canvas.view-web .page-inner { padding: 28px 40px !important; }
-.canvas.view-web .page-sep, .canvas.view-web .hf, .canvas.view-web .vruler, .canvas.view-web .ruler-wrap { display: none !important; }
+.canvas.view-web .page-sep, .canvas.view-web .hf, .canvas.view-web .vruler, .canvas.view-web .ruler-wrap, .canvas.view-web .page > div[data-wm] { display: none !important; }
 .canvas.view-draft .page { border: 0 !important; box-shadow: none !important; min-height: 75vh !important; }
-.canvas.view-draft .page-sep, .canvas.view-draft .hf, .canvas.view-draft .page > div[aria-hidden] { display: none !important; }
+.canvas.view-draft .page-sep, .canvas.view-draft .hf, .canvas.view-draft .page > div[data-wm] { display: none !important; }
 .canvas.view-outline .editor p { margin-left: 18px; color: #424242; font-size: 11pt; }
 .canvas.view-outline .editor h1 { border-left: 3px solid var(--accent); padding-left: 8px; }
 .canvas.view-outline .editor h2 { margin-left: 16px; border-left: 2px solid #888; padding-left: 8px; }

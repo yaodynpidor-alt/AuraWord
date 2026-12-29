@@ -346,6 +346,7 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
   const m = page.margins;
   const maxCm = Math.floor(pageDims.h / CM);
   const pageCount = Math.max(1, pages || 1);
+  const stepCm = CM * z < 26 ? 2 : 1;
   const elems: ReactNode[] = [];
   for (let p = 0; p < pageCount; p++) {
     const baseY = p * ph;
@@ -353,20 +354,31 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
     const botM = Math.max(0, Math.min(ph, m.b * CM * z));
     const botSeam = Math.max(topM, ph - botM);
     if (baseY >= height) break;
+    const seamT = Math.round(baseY + topM) + 0.5;
+    const seamB = Math.round(baseY + botSeam) + 0.5;
     elems.push(
       <g key={`p-${p}`}>
-        <rect x="1" y={baseY + topM} width="18" height={Math.max(0, botSeam - topM)} fill="#ffffff" />
-        <line x1="1" y1={baseY + topM} x2="19" y2={baseY + topM} stroke="#b3b3b3" strokeWidth="1" />
-        <line x1="1" y1={baseY + botSeam} x2="19" y2={baseY + botSeam} stroke="#b3b3b3" strokeWidth="1" />
-        {p > 0 && <line x1="0" y1={baseY} x2="20" y2={baseY} stroke="#a6a6a6" strokeWidth="1" />}
-        {Array.from({ length: maxCm - 1 }, (_, i) => {
-          const cm = i + 1;
+        <rect x="1" y={baseY + topM} width="22" height={Math.max(0, botSeam - topM)} fill="#ffffff" />
+        {topM > 1 && <line x1="1" y1={seamT} x2="23" y2={seamT} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
+        {botM > 1 && <line x1="1" y1={seamB} x2="23" y2={seamB} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
+        {p > 0 && <line x1="0" y1={Math.round(baseY) + 0.5} x2="24" y2={Math.round(baseY) + 0.5} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />}
+        {Array.from({ length: (maxCm - 1) * 2 + 1 }, (_, i) => {
+          const half = i + 1;
+          const cm = half / 2;
           const y = baseY + cm * CM * z;
           if (y > baseY + ph - 6 || y > height - 4) return null;
+          const sy = Math.round(y) + 0.5;
+          if (half % 2 === 1) {
+            return <line key={`${p}-h-${half}`} x1={18} y1={sy} x2={23} y2={sy} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />;
+          }
+          const num = half / 2;
+          const showLbl = num % stepCm === 0;
           return (
-            <g key={`${p}-${cm}`}>
-              <line x1={13} y1={y} x2={19} y2={y} stroke="#888" strokeWidth="1" />
-              <text x={7.5} y={y + 3} fontSize="8" fill="#505050" textAnchor="middle" fontFamily='"Segoe UI", system-ui, sans-serif'>{cm}</text>
+            <g key={`${p}-c-${num}`}>
+              <line x1={16} y1={sy} x2={23} y2={sy} stroke="#727272" strokeWidth="1" shapeRendering="crispEdges" />
+              {showLbl && (
+                <text x={8.5} y={sy + 2.8} fontSize="8" fill="#505050" textAnchor="middle" fontFamily='"Segoe UI", system-ui, sans-serif' style={{ fontVariantNumeric: "tabular-nums" }}>{num}</text>
+              )}
             </g>
           );
         })}
@@ -374,9 +386,9 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
     );
   }
   return (
-    <div className="vruler no-print" style={{ width: 20, height, position: "absolute", left: -26, top: 0 }} aria-hidden>
-      <svg width={20} height={height} viewBox={`0 0 20 ${height}`}>
-        <rect x="0.5" y="0.5" width="19" height={Math.max(0, height - 1)} fill="#e0e0e0" stroke="#c8c8c8" strokeWidth="1" />
+    <div className="vruler no-print" style={{ width: 24, height, position: "absolute", left: -30, top: 0 }} aria-hidden>
+      <svg width={24} height={height} viewBox={`0 0 24 ${height}`}>
+        <rect x="0.5" y="0.5" width="23" height={Math.max(0, height - 1)} rx="1.5" fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" shapeRendering="crispEdges" />
         {elems}
       </svg>
     </div>

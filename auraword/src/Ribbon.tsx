@@ -1204,8 +1204,8 @@ function Review({ c }: { c: AppCtx }) {
             <option value="orig">Исходный документ</option>
           </select>
         </div>
-        <Big icon="reviewPane" label={"Область\nрецензирования"} active={c.reviewPane} onClick={() => c.setReviewPane(!c.reviewPane)} />
-        <Big icon="lock" label={c.trackingLocked ? "Снять\nблокировку" : "Блокировать\nисправления"} active={c.trackingLocked} onClick={c.openLockTrackingModal} />
+        <Big icon="reviewPane" label={"Область\nрецензии"} active={c.reviewPane} onClick={() => c.setReviewPane(!c.reviewPane)} />
+        <Big icon="lock" label={c.trackingLocked ? "Снять\nблок." : "Блок.\nправок"} active={c.trackingLocked} onClick={c.openLockTrackingModal} />
       </Group>
       <Group label="Изменения">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="accept" label="Принять" chev onClick={toggle} />}>
@@ -1228,7 +1228,7 @@ function Review({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Сравнить и защита">
         <Big icon="compare" label={"Сравнить /\nОбъединить"} onClick={c.openCompareModal} />
-        <Big icon="shield" label={"Ограничить\nредактирование"} active={c.restrictMode !== "none"} onClick={c.openRestrictModal} />
+        <Big icon="shield" label={"Ограничить\nправку"} active={c.restrictMode !== "none"} onClick={c.openRestrictModal} />
       </Group>
     </>
   );
@@ -1336,7 +1336,7 @@ function Design({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Параметры темы">
         <Big icon="colors" label="Цвета" onClick={() => c.openThemeEditorModal("colors")} />
-        <Big icon="fontColor" label="Шрифты" onClick={() => c.openThemeEditorModal("fonts")} />
+        <Big icon="themeFonts" label="Шрифты" onClick={() => c.openThemeEditorModal("fonts")} />
         <Big icon="textEffects" label="Эффекты" onClick={() => c.openThemeEditorModal("effects")} />
         <Big icon="star" label={"По\nумолчанию"} onClick={c.setDefaultTheme} />
       </Group>
@@ -1380,12 +1380,12 @@ function Mailings({ c }: { c: AppCtx }) {
             </div>
           )}
         </Pop>
-        <Big icon="users" label={"Выбрать /\nПолучатели"} onClick={c.openMailRecipientsModal} />
+        <Big icon="users" label={"Выбрать\nполучателей"} onClick={c.openMailRecipientsModal} />
       </Group>
       <Group label="Составление документа и вставка полей">
         <Big icon="address" label={"Блок\nадреса"} onClick={() => c.insertMailField("address")} />
-        <Big icon="comment" label={"Строка\nприветствия"} onClick={() => c.insertMailField("greeting")} />
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="addShape" label={"Поле\nслияния"} chev onClick={toggle} />}>
+        <Big icon="greeting" label={"Строка\nприветствия"} onClick={() => c.insertMailField("greeting")} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="mergeField" label={"Поле\nслияния"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 220 }}>
               {c.mailFields.length ? c.mailFields.map((f) => (

@@ -144,36 +144,39 @@ export const ICON_PATHS: Record<string, string> = {
   wrap: "M2.5 3.5h5 M2.5 7h5 M2.5 10.5h5 M2.5 16h15 M12.5 3.5h5 M12.5 7h5 M12.5 10.5h5 M8.5 4.5h3v7h-3z",
   alignObjs: "M3 2.5v15 M6 5h10v4H6z M6 11.5h6v4H6z",
 
-  wordart: "M3 16L8 4l5 12 M4.8 12h6.4 M15.5 6v10 M13.5 8h4",
+  wordart: "M3 16L8 4l5 12 M4.8 12h6.4 M15.5 7v9 M13.5 7h4",
   hyperlinkOpen: "M7.5 4.5H3.5v12h12v-4M10.5 3.5h6v6M16.5 3.5l-8 8",
   mailMerge: "M3 5h14v10H3z M3 5l7 6 7-6",
-  textEffects: "M4.5 15.5L9.5 4l5 11.5M6.3 11.5h6.4M15.5 3.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z",
+  textEffects: "M4 15.5L9.2 4l5.2 11.5M5.8 11.5h6.8M16 3v4M14 5h4",
   layers: "M10 2.5l7.5 3.8L10 10 2.5 6.3 10 2.5zM2.5 10l7.5 3.8 7.5-3.8M2.5 13.7L10 17.5l7.5-3.8",
-  design: "M3 15.5l9.5-9.5 3 3-9.5 9.5H3v-3zM13.5 4l2.5 2.5M4 4h4v4H4z",
+  design: "M3 16.5V4l12.5 12.5H3zM9.5 12.5l5.5-5.5 2 2-5.5 5.5H9.5v-2z",
   theme: "M10 3a7 7 0 1 0 0 14c1.5 0 2.5-.8 2.5-2 0-.6-.2-1.1-.6-1.5-.3-.3-.5-.8-.5-1.3 0-1 .8-1.7 1.8-1.7H15a2 2 0 0 0 2-2c0-3-3.1-5.5-7-5.5zM6.5 9.5h.01M8.5 6.5h.01M12.5 6.5h.01",
+  themeFonts: "M3 15.5L7 4.5l4 11M4.4 11.8h5.2M13.5 10.5a2 2 0 0 1 4 0v5M17.5 12.5h-2a1.6 1.6 0 1 0 0 3h2",
   styleSet: "M3 4h14v3H3zM3 9.5h9M3 13h9.5M3 16.5h7.5M14.5 10.5l2.5 2.5-2.5 2.5",
   watermark: "M4 3h12v14H4zM6.5 9.5l3-3M6.5 13.5l7-7M10.5 13.5l3-3",
   envelope: "M2.5 5h15v10h-15zM2.5 5.5l7.5 5.5 7.5-5.5",
   labelTag: "M3 5h9l5 5-5 5H3zM6.5 10h.01",
   users: "M7.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 16c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4M13.5 9.5a2 2 0 1 0 0-4M14 12c1.8.3 3 1.5 3 3.5",
-  mailings: "M2.5 5.5h11v9h-11zM2.5 6l5.5 4.2L13.5 6M15.5 8v6.5h-9",
-  compare: "M3 4h6v12H3zM11 4h6v12h-6zM8 8l2 2-2 2",
-  mergeDocs: "M5 3.5h5v5H5zM10 11.5h5v5h-5zM7.5 8.5v2a2 2 0 0 0 2 2H10",
+  mailings: "M2.5 4h11v8.5h-11zM2.5 4.6L8 8.8l5.5-4.2M6 15.5h11.5V7",
+  greeting: "M4 3.5h12v13H4zM6.5 6.5h7v2.5h-7zM6.5 12h7M6.5 14.5h5",
+  mergeField: "M2.5 6h15v8h-15zM7 8L5 10l2 2M13 8l2 2-2 2",
+  compare: "M2.5 4h6v12h-6zM11.5 4h6v12h-6zM8.5 8.5h3M8.5 11.5h3",
+  mergeDocs: "M3 3h6.5v8.5H3zM10.5 8.5H17V17h-6.5zM6.2 11.5V14h4.3",
   lock: "M5 9.5h10v7H5zM7 9.5V7a3 3 0 0 1 6 0v2.5M10 12.5v1.5",
   shield: "M10 2.5L4 5v4.5c0 4 2.5 6.8 6 8 3.5-1.2 6-4 6-8V5l-6-2.5z",
   reviewPane: "M3 3.5h14v13H3zM10 3.5v13M5 7h3M5 10h3M12 7h3M12 10h3",
-  thesaurus: "M4 3h9a2 2 0 0 1 2 2v10H6a2 2 0 0 0-2 2V3zM7 6.5h5M7 9.5h4M6 15h9v2H6",
+  thesaurus: "M4 3h9.5a1.5 1.5 0 0 1 1.5 1.5v10H6a2 2 0 0 0-2 2V3zM4 16.5a2 2 0 0 1 2-2h9v2.5H6a2 2 0 0 1-2-2zM7 6.8h5M7 9.8h4",
   readAloud: "M3 7.5h3.5L11 4v12l-4.5-3.5H3zM14 7.5a3.5 3.5 0 0 1 0 5M16 5.5a6.5 6.5 0 0 1 0 9",
   developer: "M7 6l-4 4 4 4M13 6l4 4-4 4M11 4.5l-2 11",
   macro: "M5 4l10 6-10 6V4z",
-  control: "M3.5 5h13v10h-13zM6.5 10h4M13.5 8.5v3",
+  control: "M2.5 5.5h15v9h-15zM5.5 12.5l2-5 2 5M6.2 11h2.6M14.5 7.5v5",
   xmlCode: "M6.5 6.5L3 10l3.5 3.5M13.5 6.5L17 10l-3.5 3.5M11 5l-2 10",
   checkboxCtrl: "M4 4h12v12H4zM7 10l2.2 2.2L13.5 7.5",
   dateCtrl: "M3.5 5.5h13v11h-13zM3.5 9h13M7 3.5v3M13 3.5v3",
   webLayout: "M3 4.5h14v11H3zM3 7.5h14M6.5 11h7M6.5 13.5h4.5",
   outlineView: "M3.5 5h.01M7 5h9M6.5 9.5h.01M10 9.5h6M9.5 14h.01M13 14h3",
   draftView: "M4 3.5h12v13H4zM6.5 7h7M6.5 10h7M6.5 13h4",
-  readMode: "M2.5 4.5h5.5a2 2 0 0 1 2 2v9.5a1.5 1.5 0 0 0-1.5-1.5h-6V4.5zM17.5 4.5H12a2 2 0 0 0-2 2v9.5a1.5 1.5 0 0 1 1.5-1.5h6V4.5z",
+  readMode: "M2.5 4.5h5.5a2 2 0 0 1 2 2v9.5a1.5 1.5 0 0 1-1.5-1.5h-6V4.5zM17.5 4.5H12a2 2 0 0 0-2 2v9.5a1.5 1.5 0 0 0 1.5-1.5h6V4.5z",
   gridlines: "M3 3h14v14H3zM3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14",
   sideToSide: "M2.5 4h6.5v12H2.5zM11 4h6.5v12H11z",
   preview: "M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5zM10 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
@@ -181,10 +184,10 @@ export const ICON_PATHS: Record<string, string> = {
   pause: "M6 4.5h3v11H6zM11 4.5h3v11h-3z",
   stop: "M5 5h10v10H5z",
   user: "M10 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 16.5c0-3 2.5-5 6-5s6 2 6 5",
-  keytips: "M3 5h14v10H3zM6 9h2M10 9h4M6 12h8",
+  keytips: "M2.5 5h15v10h-15zM5.5 8.5h2M9.5 8.5h2M13.5 8.5h2M5.5 11.8h9",
   dictionary: "M4 3.5h12v13H4zM7 7.5h6M7 10.5h4",
-  address: "M3 4.5h14v11H3zM6 8h3M6 11h5M13 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
-  organizer: "M3 4h6v12H3zM11 4h6v12h-6zM9 8h2M9 12h2",
+  address: "M3 4.5h14v11H3zM5.5 8.5h4.5M5.5 11.5h4M12.5 7.5h2.5v3h-2.5z",
+  organizer: "M2.5 4h6v12h-6zM11.5 4h6v12h-6zM8.5 8h3M8.5 12h3",
   tellMe: "M10 2.5a4.8 4.8 0 0 0-2.8 8.7V13h5.6v-1.8A4.8 4.8 0 0 0 10 2.5zM8 15h4M8.8 17h2.4",
 };
 
@@ -242,7 +245,7 @@ const DOT = /^M[\d.]+ [\d.]+h\.01$/; // "dot" sub-path (list bullets, waffle): r
  * `sw` is in SCREEN PIXELS (non-scaling stroke).
  */
 function LayeredIcon({ layers, vb, size, color, sw, className }: { layers: Layer[]; vb: number; size: number; color?: string; sw?: number; className?: string }) {
-  const w = sw ?? (size >= 22 ? 1.15 : 1.1);
+  const w = sw ?? (size >= 22 ? 1.05 : 1);
   const tok = (t?: string) => (t === undefined ? "none" : t === "k" ? color ?? TOKENS.k : TOKENS[t] ?? t);
   return (
     <svg className={className} width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false" style={{ flex: "none" }}>

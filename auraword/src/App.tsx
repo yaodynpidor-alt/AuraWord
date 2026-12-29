@@ -1842,7 +1842,7 @@ export default function App() {
             const inc = mailDs.records.filter((r) => r.selected);
             const rec = inc[Math.min(mailIndex, Math.max(0, inc.length - 1))];
             return (
-              <div className="no-print" style={{ margin: "6px auto", padding: "6px 12px", maxWidth: pageDims.w * zoomF, background: "#eef5fc", border: "1px solid #b8d3ea", borderRadius: 4, fontSize: 12, color: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+              <div className="no-print" style={{ flex: "none", margin: "0 0 8px", padding: "5px 12px", width: pageDims.w * zoomF, maxWidth: "100%", boxSizing: "border-box", background: "#eef5fc", border: "1px solid #b8d3ea", borderRadius: 4, fontSize: 12, color: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <span>{rec ? `Предпросмотр слияния — запись ${Math.min(mailIndex + 1, inc.length)} из ${inc.length}` : "Предпросмотр слияния: нет подключённых получателей"}</span>
                 <button type="button" className="aw-chip" onClick={() => setMailPreview(false)}>Закрыть предпросмотр</button>
               </div>
@@ -1869,6 +1869,7 @@ export default function App() {
                 {page.watermark && page.watermark.kind !== "none" && Array.from({ length: pages }, (_, wk) => (
                   <div
                     key={`wm-${wk}`}
+                    data-wm="1"
                     aria-hidden
                     style={{
                       position: "absolute",
@@ -1915,7 +1916,7 @@ export default function App() {
                           position: "absolute",
                           inset: 0,
                           padding: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${(m.l + (page.gutter ?? 0)) * CM}px`,
-                          background: pageBgCss(page),
+                          background: "transparent",
                           zIndex: 5,
                           pointerEvents: "auto",
                         }}
