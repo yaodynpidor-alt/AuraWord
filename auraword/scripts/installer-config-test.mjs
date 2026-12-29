@@ -1,4 +1,4 @@
-// Validates Tauri NSIS branded installer configuration, BMP artwork dimensions/format, and safe uninstall hooks.
+// Validates Tauri NSIS branded installer configuration, BMP artwork dimensions/format, and safe per-machine x64 install/uninstall hooks.
 // Does NOT run NSIS itself (requires Windows/makensis) — validates repo artifacts structurally.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -52,7 +52,7 @@ check("tauri.conf copyright & license", () => {
 });
 
 const nsis = conf.bundle?.windows?.nsis;
-check("nsis installMode currentUser", () => assert.equal(nsis?.installMode, "currentUser"));
+check("nsis installMode perMachine", () => assert.equal(nsis?.installMode, "perMachine"));
 check("nsis Russian + English languages", () => {
   assert.ok(Array.isArray(nsis?.languages));
   assert.ok(nsis.languages.includes("Russian"));
@@ -77,52 +77,63 @@ checkBmp("installer/sidebar.bmp", 164, 314);
 
 const nsiPath = path.join(tauriDir, "installer/installer.nsi");
 const nsi = fs.readFileSync(nsiPath, "utf8");
-check("installer.nsi uses MUI2 + nsDialogs GUI wizard & uninstaller options", () => {
+check("installer.nsi uses per-machine x64 Program Files, admin elevation, 64-bit HKLM", () => {
   assert.match(nsi, /!include\s+"MUI2\.nsh"/);
   assert.match(nsi, /!include\s+"nsDialogs\.nsh"/);
-  assert.match(nsi, /InstallDir\s+"\$LOCALAPPDATA\\Programs\\\$\{PRODUCTNAME\}"/);
+  assert.match(nsi, /InstallDir\s+"\$PROGRAMFILES64\\\$\{PRODUCTNAME\}"/);
+  assert.match(nsi, /RequestExecutionLevel\s+admin/);
+  assert.match(nsi, /SetRegView\s+64/);
+  assert.match(nsi, /SetShellVarContext\s+all/);
+  assert.match(nsi, /InstallDirRegKey\s+HKLM\s+"\$\{APP_REG_KEY\}"\s+"InstallDir"/);
+  assert.match(nsi, /WriteRegStr\s+HKLM\s+"\$\{UNINST_KEY\}"\s+"QuietUninstallString"/);
+  assert.match(nsi, /WriteRegDWORD\s+HKLM\s+"\$\{UNINST_KEY\}"\s+"EstimatedSize"/);
+  assert.match(nsi, /WriteRegStr\s+HKLM\s+"Software\\Classes\\\.docx\\OpenWithProgids"\s+"AuraWord\.Document"/);
+});
+check("installer.nsi uses MUI2 + nsDialogs Fluent theme, single unchecked uninstall data checkbox, rollback, hidden self-cleanup", () => {
+  assert.match(nsi, /CreateFont\s+\$FontTitle\s+"Segoe UI"/);
+  assert.match(nsi, /SetCtlColors/);
   assert.match(nsi, /Page\s+custom\s+InstallOptionsPageCreate/);
   assert.match(nsi, /UninstPage\s+custom\s+un\.CleanupOptionsPageCreate/);
-  assert.match(nsi, /EnableWindow\s+\$UnChkRuntime\s+0/);
-  assert.match(nsi, /\$LOCALAPPDATA\\\$\{BUNDLEID\}\\Temp/);
+  assert.match(nsi, /Function\s+\.onInstFailed/);
+  assert.match(nsi, /StrCpy\s+\$UnOptCleanData\s+\$\{BST_UNCHECKED\}/);
+  assert.match(nsi, /Удалить настройки и кэш AuraWord/);
+  assert.match(nsi, /ShellExecuteW/);
+  assert.doesNotMatch(nsi, /\$LOCALAPPDATA\\Programs/);
+  assert.doesNotMatch(nsi, /RMDir\s+\/r\s+"\$DOCUMENTS/i);
+  assert.doesNotMatch(nsi, /RMDir\s+\/r\s+"\$TEMP"\s*$/im);
+  assert.doesNotMatch(nsi, /RMDir\s+\/r\s+"\$APPDATA"\s*$/im);
 });
 
 const hooksPath = path.join(tauriDir, "installer/hooks.nsh");
 const hooks = fs.readFileSync(hooksPath, "utf8");
-check("hooks defines PREINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_PREINSTALL/));
-check("hooks defines POSTINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_POSTINSTALL/));
-check("hooks defines PREUNINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_PREUNINSTALL/));
-check("hooks defines POSTUNINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_POSTUNINSTALL/));
-check("hooks loops running-process check with Retry/Cancel", () => {
+check("hooks defines silent PREINSTALL and PREUNINSTALL process guards only", () => {
+  assert.match(hooks, /!macro\s+NSIS_HOOK_PREINSTALL/);
+  assert.match(hooks, /!macro\s+NSIS_HOOK_PREUNINSTALL/);
   assert.match(hooks, /IDRETRY\s+aw_preinst_check/);
   assert.match(hooks, /IDRETRY\s+aw_preuninst_check/);
   assert.match(hooks, /IDCANCEL\s+aw_preuninst_abort/);
+  assert.match(hooks, /nsExec::ExecToStack/);
+  assert.match(hooks, /IfSilent\s+aw_preinst_abort/);
+  assert.match(hooks, /IfSilent\s+aw_preuninst_abort/);
 });
-check("hooks creates Start Menu and Desktop shortcuts", () => {
-  assert.match(hooks, /CreateShortCut\s+"\$SMPROGRAMS\\AuraWord\\AuraWord\.lnk"/);
-  assert.match(hooks, /CreateShortCut\s+"\$DESKTOP\\AuraWord\.lnk"/);
-});
-check("hooks removes shortcuts on uninstall", () => {
-  assert.match(hooks, /Delete\s+"\$DESKTOP\\AuraWord\.lnk"/);
-  assert.match(hooks, /Delete\s+"\$SMPROGRAMS\\AuraWord\\AuraWord\.lnk"/);
-});
-check("hooks defaults uninstall data prompt to NO", () => {
-  assert.match(hooks, /MB_YESNO\|MB_ICONQUESTION\|MB_DEFBUTTON2/);
-  assert.match(hooks, /IDYES\s+aw_remove_appdata\s+IDNO\s+aw_keep_appdata/);
-});
-check("hooks never deletes $DOCUMENTS or broad $APPDATA", () => {
+check("hooks does not duplicate shortcuts, HKCU/Uninstall registry writes, or conflicting MessageBox prompts", () => {
+  assert.doesNotMatch(hooks, /CreateShortCut/);
+  assert.doesNotMatch(hooks, /WriteRegStr[^\n]*"HKCU"/);
+  assert.doesNotMatch(hooks, /WriteRegStr[^\n]*"DisplayName"/);
+  assert.doesNotMatch(hooks, /MB_YESNO/);
   assert.doesNotMatch(hooks, /RMDir\s+\/r\s+"\$DOCUMENTS/i);
   assert.doesNotMatch(hooks, /RMDir\s+\/r\s+"\$APPDATA"\s*$/im);
 });
 
 const manifestPath = path.join(tauriDir, "installer/package-manifest.json");
-check("package-manifest.json exists and specifies exact per-user install path", () => {
+check("package-manifest.json exists and specifies exact per-machine install path", () => {
   assert.ok(fs.existsSync(manifestPath));
   const m = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  assert.equal(m.defaultInstallDir?.nsisPerUser, "%LOCALAPPDATA%\\Programs\\AuraWord");
+  assert.equal(m.defaultInstallDir?.nsisPerMachine, "%PROGRAMFILES%\\AuraWord");
+  assert.equal(m.defaultInstallDir?.msiPerMachine, "%PROGRAMFILES%\\AuraWord");
+  assert.equal(m.defaultInstallDir?.nsisPerUser, undefined);
   assert.ok(m.requiredFiles.includes("auraword.exe"));
   assert.ok(m.forbiddenPatterns.includes("node_modules/**"));
 });
 
 console.log(`Installer config test: ${pass} checks, 0 failures`);
-

@@ -44,21 +44,12 @@ function Find-Installed {
 }
 
 function Find-Exe($entry) {
-  if ($Kind -eq "nsis") {
-    $expected = Join-Path $env:LOCALAPPDATA "Programs\AuraWord\auraword.exe"
-    if (Test-Path $expected) { return $expected }
-    if ($null -ne $entry -and -not [string]::IsNullOrWhiteSpace([string]$entry.InstallLocation)) {
-      $loc = ([string]$entry.InstallLocation).Trim('"')
-      $cand = Join-Path $loc "auraword.exe"
-      if (Test-Path $cand) { return $cand }
-    }
-    return $null
-  }
   $dirs = @()
+  if ($env:ProgramW6432) { $dirs += (Join-Path $env:ProgramW6432 "AuraWord") }
+  if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) { $dirs += (Join-Path $env:ProgramFiles "AuraWord") }
   if ($null -ne $entry -and -not [string]::IsNullOrWhiteSpace([string]$entry.InstallLocation)) {
     $dirs += ([string]$entry.InstallLocation).Trim('"')
   }
-  if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) { $dirs += (Join-Path $env:ProgramFiles "AuraWord") }
   foreach ($d in ($dirs | Select-Object -Unique)) {
     if ([string]::IsNullOrWhiteSpace($d) -or -not (Test-Path $d)) { continue }
     $cand = Join-Path $d "auraword.exe"
@@ -155,6 +146,10 @@ $appTempDir = Join-Path $env:LOCALAPPDATA "app.auraword.desktop\Temp"
 New-Item -ItemType Directory -Force $appTempDir | Out-Null
 $appTempMarker = Join-Path $appTempDir "aw-stale-marker.tmp"
 Set-Content $appTempMarker "temp data $Kind"
+$instTempDir = Join-Path $env:TEMP "AuraWord"
+New-Item -ItemType Directory -Force $instTempDir | Out-Null
+$instTempMarker = Join-Path $instTempDir "aw-inst-marker.tmp"
+Set-Content $instTempMarker "installer temp $Kind"
 
 Check "clean machine: AuraWord not installed before the test" ($null -eq (Find-Installed)) (Find-Installed | Out-String)
 
@@ -203,10 +198,15 @@ if ($exe) {
   $lnk | Set-Content "$Out\shortcuts-$Kind.txt"
   Check "Start Menu / Desktop shortcut AuraWord*.lnk created" ($lnk.Count -gt 0) "none found"
   if ($Kind -eq "nsis") {
-    $expectedDir = Join-Path $env:LOCALAPPDATA "Programs\AuraWord"
-    Check "per-user NSIS install path is exact (%LOCALAPPDATA%\Programs\AuraWord)" (
+    $pf64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+    $expectedDir = Join-Path $pf64 "AuraWord"
+    Check "per-machine x64 NSIS install path is exact (%ProgramFiles%\AuraWord)" (
       $installDir.TrimEnd('\') -ieq $expectedDir.TrimEnd('\')
     ) "expected='$expectedDir' actual='$installDir'"
+    $hklmEntry = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AuraWord" -ErrorAction SilentlyContinue
+    Check "64-bit HKLM Uninstall entry exists with QuietUninstallString" (
+      $null -ne $hklmEntry -and -not [string]::IsNullOrWhiteSpace([string]$hklmEntry.QuietUninstallString)
+    ) "HKLM Uninstall entry missing or incomplete"
   }
 
   # --- strict package hygiene audit against src-tauri/installer/package-manifest.json
@@ -248,7 +248,8 @@ if ($exe) {
   Check "Programs and Features entry removed" ($null -eq (Find-Installed)) ""
   Check "strict .docx association removed" ((@(Find-DocxAssociations $exe)).Count -eq 0) ((@(Find-DocxAssociations $exe)) -join "; ")
   if ($Kind -eq "nsis") {
-    Check "namespaced app temp marker cleaned on uninstall" (-not (Test-Path $appTempMarker)) "$appTempMarker still exists"
+    Check "installer temp directory cleaned on uninstall (%TEMP%\AuraWord)" (-not (Test-Path $instTempMarker)) "$instTempMarker still exists"
+    Check "app local data preserved by default silent uninstall" (Test-Path $appTempMarker) "$appTempMarker was unexpectedly removed without user opt-in"
   }
   Check "user document untouched by install/uninstall" ((Test-Path $userDoc) -and (Get-FileHash $userDoc -Algorithm SHA256).Hash -eq $userDocHash) ""
   Check "AutoRecover data untouched by uninstall" (Test-Path $recoverMarker) "$recoverMarker missing"

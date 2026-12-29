@@ -2,9 +2,9 @@
 
 Проверяется геометрия `resolve()` (SVG-модель) и OOXML-части (`dataN.xml`, `layoutN.xml`, `drawingN.xml`) во ВСЕХ сценариях: `min`, `mid`, `max`, средний RU, длинный RU (`max long`), немецкий составной текст (DE), пустой текст и вложенность. Порог читаемости: **≥ 9 px** во всех сценариях (в т.ч. `max long`, `medium-ru`, `long-de`). Это НЕ проверка в Microsoft Word Desktop (она отмечена `NOT TESTED` до запуска на Windows/Word).
 
-- Макетов всего: **78** (с сопоставлением `wordId`: **26**, пользовательских AuraWord: **52**).
-- Макетов с дефектами: **18**; без дефектов в модели: **60**.
-- Макетов с `minFontLong < 9 px`: **16**.
+- Макетов всего: **75** (с сопоставлением `wordId`: **26**, пользовательских AuraWord: **49**).
+- Макетов с дефектами: **4**; без дефектов в модели: **71**.
+- Макетов с `minFontLong < 9 px`: **1**.
 - Допустимое пересечение фигур (поимённо): venn1, vennLinear, vennStacked, radialVenn, target1.
 - Геометрически совпадающих групп (при 3 узлах): нет.
 
@@ -26,9 +26,9 @@
 | process | Простой процесс (`process1`) | 1–99 | 15/17/12/11.5 px | 15/19 | 5 | 72% | — | OK (модель) |
 | process | Вертикальный процесс (`process2`) | 1–99 | 14/19/14.4/19 px | 14.9/19 | 4 | 79% | — | OK (модель) |
 | process | Чередующийся поток (`altFlow`) | 1–5 | 12/19/9.5/10.5 px | 15/19 | 5 | 30% | — | OK (модель) |
-| process | Простой процесс из шевронов (`chevron1`) | 1–6 | 15/13.5/14.5/9 px | 15/19 | 5 | 68% | — | OK (модель) |
-| process | Замкнутый процесс из шевронов (`closedChevron`) | 1–6 | 15/13.5/14.5/9 px | 15/19 | 5 | 68% | — | OK (модель) |
-| process | Непрерывный блочный процесс (`hProcess9`) | 1–6 | 19/14/10.5/9 px | 14/19 | 9 | 29% | — | OK (модель) |
+| process | Простой процесс из шевронов (`chevron1`) | 1–6 | 15/16/16/10.5 px | 16/19 | 5 | 72% | — | OK (модель) |
+| process | Замкнутый процесс из шевронов (`closedChevron`) | 1–6 | 15/16/16/10.5 px | 16/19 | 5 | 72% | — | OK (модель) |
+| process | Непрерывный блочный процесс (`hProcess9`) | 1–6 | 19/14.5/16.5/9.5 px | 16.5/19 | 5 | 55% | — | OK (модель) |
 | process | Процесс из возрастающих стрелок (`incArrows`) | 1–6 | 19/16/14/10.5 px | 16/19 | 9 | 90% | — | OK (модель) |
 | process | Непрерывный стрелочный процесс (`contArrow`) | 1–6 | 14/14/14/10.5 px | 14/14 | 10 | 60% | — | OK (модель) |
 | process | Процесс со стрелками (`procArrows`) | 1–6 | 11.5/16/9.5/10.5 px | 15/19 | 8 | 33% | — | OK (модель) |
@@ -36,44 +36,42 @@
 | process | Шкала времени с круглыми акцентами (`timelineCircle`) | 1–8 | 15/19/12.5/11.5 px | 15/19 | 6 | 52% | — | OK (модель) |
 | process | Восходящий процесс (`stepUp`) | 1–5 | 19/19/9.5/11 px | 19/19 | 5 | 21% | — | OK (модель) |
 | process | Нисходящий процесс (`stepDown`) | 1–5 | 19/19/9.5/11 px | 19/19 | 5 | 21% | — | OK (модель) |
-| process | Простой изогнутый процесс (`snake1`) | 1–99 | 15/19/9/10 px | 15/19 | 4 | 96% | — | OK (модель) |
-| process | Повторяющийся изогнутый процесс (`snake2`) | 1–99 | 10.5/10/9/6.5 px | 10.5/19 | 6 | 66% | small-text-long | FAIL: German compound text shrinks to 6.5px (<9px floor) |
-| process | Простое уравнение (`equation1`) | 2–4 | 19/16/10.5/9 px | 16/19 | 6 | 61% | — | OK (модель) |
-| process | Вертикальное уравнение (`equationV`) | 2–4 | 19/9.5/15.5/6.5 px | 15.5/19 | 6 | 50% | small-text-long | FAIL: German compound text shrinks to 6.5px (<9px floor) |
-| cycle | Простой цикл (`cycle2`) | 1–8 | 17.9/11/7/7 px | 11/19 | 6 | 31% | small-text-long | FAIL: max-long RU text shrinks to 7.0px (<9px floor); German compound text shrinks to 7.0px (<9px floor) |
-| cycle | Текстовый цикл (`cycle1`) | 1–8 | 14/10/7/6.5 px | 10/14 | 6 | 31% | small-text-long | FAIL: max-long RU text shrinks to 7.0px (<9px floor); German compound text shrinks to 6.5px (<9px floor) |
-| cycle | Блочный цикл (`cycleBlock`) | 1–8 | 14.2/17.5/6.5/12 px | 14.2/19 | 4 | 27% | small-text-long | FAIL: max-long RU text shrinks to 6.5px (<9px floor) |
-| cycle | Ненаправленный цикл (`cycleNon`) | 1–8 | 17.9/10/7/6.5 px | 10/19 | 6 | 31% | small-text-long | FAIL: max-long RU text shrinks to 7.0px (<9px floor); German compound text shrinks to 6.5px (<9px floor) |
-| cycle | Непрерывный цикл (`cycleCont`) | 1–8 | 17.9/9/7/6 px | 9/19 | 6 | 31% | small-text-long | FAIL: max-long RU text shrinks to 7.0px (<9px floor); German compound text shrinks to 6.0px (<9px floor) |
-| cycle | Разнонаправленный цикл (`cycleMulti`) | 1–8 | 17.9/10/7/6.5 px | 10/19 | 6 | 31% | small-text-long | FAIL: max-long RU text shrinks to 7.0px (<9px floor); German compound text shrinks to 6.5px (<9px floor) |
-| cycle | Сегментированный цикл (`cycleSeg`) | 1–7 | 11.1/15.5/5/10.5 px | 11.1/19 | 4 | 58% | small-text-long | FAIL: max-long RU text shrinks to 5.0px (<9px floor) |
-| cycle | Составная круговая диаграмма (`pie`) | 1–7 | 16.1/17/7.5/11.5 px | 16.1/19 | 5 | 88% | small-text-long | FAIL: max-long RU text shrinks to 7.5px (<9px floor) |
-| cycle | Простая радиальная (`radial1`) | 1–99 | 19/13/8.5/9 px | 19/19 | 6 | 31% | small-text-long | FAIL: max-long RU text shrinks to 8.5px (<9px floor) |
-| cycle | Расходящаяся радиальная (`radialDiv`) | 1–99 | 14.5/9.5/7/6.5 px | 14.5/19 | 6 | 31% | small-text-long | FAIL: max-long RU text shrinks to 7.0px (<9px floor); German compound text shrinks to 6.5px (<9px floor) |
-| cycle | Радиальная диаграмма Венна (`radialVenn`) | 1–99 | 16.2/10.7/8/7 px | 16.2/19 | 6 | 44% | small-text-long | FAIL: max-long RU text shrinks to 8.0px (<9px floor); German compound text shrinks to 7.0px (<9px floor) |
+| process | Простой изогнутый процесс (`snake1`) | 1–99 | 15/19/10/10 px | 15/19 | 5 | 96% | — | OK (модель) |
+| process | Повторяющийся изогнутый процесс (`snake2`) | 1–99 | 15/19/11/9 px | 15/19 | 5 | 95% | — | OK (модель) |
+| process | Простое уравнение (`equation1`) | 2–4 | 19/19/12/9.5 px | 19/19 | 5 | 29% | — | OK (модель) |
+| process | Вертикальное уравнение (`equationV`) | 2–4 | 19/19/19/19 px | 19/19 | 2 | 56% | — | OK (модель) |
+| cycle | Простой цикл (`cycle2`) | 1–8 | 19/16.5/9.5/10 px | 16.5/19 | 5 | 32% | — | OK (модель) |
+| cycle | Блочный цикл (`cycleBlock`) | 1–8 | 19/16.5/9.5/10 px | 16.5/19 | 4 | 32% | — | OK (модель) |
+| cycle | Ненаправленный цикл (`cycleNon`) | 1–8 | 14/14/9.5/10 px | 14/14 | 5 | 32% | — | OK (модель) |
+| cycle | Непрерывный цикл (`cycleCont`) | 1–8 | 19/16.5/9.5/10 px | 16.5/19 | 5 | 32% | — | OK (модель) |
+| cycle | Разнонаправленный цикл (`cycleMulti`) | 1–8 | 19/16.5/9.5/10 px | 16.5/19 | 5 | 32% | — | OK (модель) |
+| cycle | Сегментированный цикл (`cycleSeg`) | 1–7 | 9/9/9/9 px | 9.5/19 | 3 | 58% | — | OK (модель) |
+| cycle | Составная круговая диаграмма (`pie`) | 1–7 | 9/9/9/9 px | 9.5/19 | 3 | 77% | — | OK (модель) |
+| cycle | Простая радиальная (`radial1`) | 1–99 | 16.7/12/9.7/8 px | 16.7/19 | 6 | 34% | small-text-long | FAIL: German compound text shrinks to 8.0px (<9px floor) |
+| cycle | Расходящаяся радиальная (`radialDiv`) | 1–99 | 16.7/11/9.5/7.5 px | 16.7/19 | 6 | 32% | small-text-long | FAIL: German compound text shrinks to 7.5px (<9px floor) |
+| cycle | Радиальная диаграмма Венна (`radialVenn`) | 1–99 | 16.7/12/7.5/8 px | 16.7/19 | 6 | 35% | small-text-long | FAIL: max-long RU text shrinks to 7.5px (<9px floor); German compound text shrinks to 8.0px (<9px floor) |
 | hierarchy | Организационная диаграмма (`orgChart1`) | 1–99 | 14.3/19/11.5/9 px | 14.3/19 | 5 | 65% | — | OK (модель) |
 | hierarchy | Иерархия (`hierarchy1`) | 1–99 | 14.3/18.5/11.5/12.5 px | 14.3/19 | 5 | 65% | — | OK (модель) |
-| hierarchy | Организационная диаграмма с должностями (`orgNameTitle`) | 1–99 | 9/14.2/10.7/9.2 px | 9.2/15.7 | 3 | 65% | — | OK (модель) |
+| hierarchy | Организационная диаграмма с должностями (`orgNameTitle`) | 1–99 | 14.3/19/11.5/9 px | 14.3/19 | 5 | 65% | — | OK (модель) |
 | hierarchy | Организационная диаграмма с полукругами (`orgHalf`) | 1–99 | 10.8/15.5/11/9 px | 10.8/19 | 4 | 59% | — | OK (модель) |
 | hierarchy | Иерархия с круглыми рисунками (`hierPic`) | 1–99 | 10.5/14/11.5/9.5 px | 13/14 | 5 | 50% | — | OK (модель) |
 | hierarchy | Иерархия с подписями уровней (`hierLabeled`) | 1–99 | 14.3/19/11.5/9 px | 14.3/19 | 5 | 65% | — | OK (модель) |
 | hierarchy | Горизонтальная иерархия (`hierH`) | 1–99 | 9/18.5/11.5/12.5 px | 11.5/19 | 5 | 65% | — | OK (модель) |
 | hierarchy | Горизонтальная организационная диаграмма (`hierHOrg`) | 1–99 | 9/19/11.5/9 px | 10.1/19 | 5 | 65% | — | OK (модель) |
 | hierarchy | Горизонтальная иерархия с подписями (`hierHLab`) | 1–99 | 9/19/11.5/9 px | 10.1/19 | 5 | 65% | — | OK (модель) |
-| hierarchy | Горизонтальная многоуровневая иерархия (`hierMulti`) | 1–99 | 9/13.7/13.7/13.7 px | 13.7/13.7 | 2 | 83% | — | OK (модель) |
+| hierarchy | Горизонтальная многоуровневая иерархия (`hierMulti`) | 1–99 | 9/10.1/10.1/10.1 px | 13.7/13.7 | 2 | 83% | — | OK (модель) |
 | relationship | Баланс (`balance1`) | 2–2 | 15/19/19/13.5 px | 19/19 | 5 | 49% | — | OK (модель) |
-| relationship | Воронка (`funnel1`) | 2–5 | 19/13/9/9 px | 13/19 | 6 | 33% | — | OK (модель) |
+| relationship | Воронка (`funnel1`) | 2–5 | 19/17.5/11/11.5 px | 17.5/19 | 5 | 32% | — | OK (модель) |
 | relationship | Шестерёнки (`gear1`) | 1–3 | 19/19/9.5/9 px | 19/19 | 5 | 59% | — | OK (модель) |
 | relationship | Противоположные стрелки (`arrOpp`) | 2–2 | 10/17.4/17.4/17.4 px | 17.4/17.4 | 4 | 57% | — | OK (модель) |
 | relationship | Сходящиеся стрелки (`arrConv`) | 2–8 | 17.9/17.9/11.4/10.5 px | 17.9/17.9 | 6 | 45% | — | OK (модель) |
 | relationship | Расходящиеся стрелки (`arrDiv`) | 2–8 | 17.9/17.9/11.4/10.5 px | 17.9/17.9 | 6 | 45% | — | OK (модель) |
-| relationship | Стрелки противовеса (`arrCounter`) | 2–2 | 15/13.5/19/9 px | 17/19 | 9 | 70% | — | OK (модель) |
-| relationship | Простая диаграмма Венна (`venn1`) | 1–5 | 17.1/13/7.5/9 px | 13/19 | 5 | 61% | small-text-long | FAIL: max-long RU text shrinks to 7.5px (<9px floor) |
-| relationship | Линейная диаграмма Венна (`vennLinear`) | 1–5 | 19/14.5/8.5/9.5 px | 14.5/19 | 6 | 83% | small-text-long | FAIL: max-long RU text shrinks to 8.5px (<9px floor) |
-| relationship | Вложенные круги (составной Венн) (`vennStacked`) | 1–5 | 16.7/16/7.5/10.5 px | 16/19 | 6 | 150% | small-text-long | FAIL: max-long RU text shrinks to 7.5px (<9px floor) |
+| relationship | Стрелки противовеса (`arrCounter`) | 2–2 | 15/19/19/16 px | 19/19 | 4 | 74% | — | OK (модель) |
+| relationship | Простая диаграмма Венна (`venn1`) | 1–5 | 14/13/10/12.5 px | 13/19 | 3 | 61% | — | OK (модель) |
+| relationship | Линейная диаграмма Венна (`vennLinear`) | 1–5 | 19/19/10/10 px | 19/19 | 6 | 70% | — | OK (модель) |
+| relationship | Вложенные круги (составной Венн) (`vennStacked`) | 1–5 | 14/14/14/14 px | 14/19 | 2 | 120% | — | OK (модель) |
 | relationship | Простая мишень (`target1`) | 1–6 | 14.9/14.9/12.4/14.9 px | 14.9/14.9 | 2 | 101% | — | OK (модель) |
-| relationship | Круговая связь (`circleRel`) | 1–99 | 15.5/9.5/7/6.5 px | 15.5/19 | 6 | 32% | small-text-long | FAIL: max-long RU text shrinks to 7.0px (<9px floor); German compound text shrinks to 6.5px (<9px floor) |
-| relationship | Сходящаяся радиальная (`radialConv`) | 1–99 | 14/9.5/8/6 px | 14/19 | 6 | 24% | small-text-long | FAIL: max-long RU text shrinks to 8.0px (<9px floor); German compound text shrinks to 6.0px (<9px floor) |
+| relationship | Сходящаяся радиальная (`radialConv`) | 1–99 | 14/10/9/7.5 px | 14/19 | 6 | 32% | small-text-long | FAIL: German compound text shrinks to 7.5px (<9px floor) |
 | matrix | Простая матрица (`matrix3`) | 1–4 | 15/19/19/16 px | 19/19 | 4 | 85% | — | OK (модель) |
 | matrix | Матрица с заголовком (`matrix1`) | 1–5 | 19/19/19/19 px | 19/19 | 3 | 94% | — | OK (модель) |
 | matrix | Сетка (`matrix2`) | 1–4 | 14/14/14/14 px | 14/14 | 4 | 89% | — | OK (модель) |
@@ -83,8 +81,7 @@
 | pyramid | Сегментированная пирамида (`pyramidSeg`) | 1–6 | 15/15/13.5/15 px | 15/15 | 2 | 49% | — | OK (модель) |
 | pyramid | Список-пирамида (`pyramidList`) | 1–8 | 12.4/19/12.4/19 px | 15.7/19 | 2 | 100% | — | OK (модель) |
 | picture | Список с акцентными рисунками (`picAccent`) | 1–8 | 19/19/15.5/19 px | 19/19 | 3 | 88% | — | OK (модель) |
-| picture | Рисунки с подписями (`picCaption`) | 1–8 | 15/15/11/10 px | 15/15 | 4 | 79% | — | OK (модель) |
-| picture | Круглые рисунки с подписями (`picCaptionCircle`) | 1–8 | 15/15/11/10 px | 15/15 | 4 | 39% | — | OK (модель) |
+| picture | Рисунки с подписями (`picCaption`) | 1–8 | 15/15/11/10 px | 15/15 | 4 | 78% | — | OK (модель) |
+| picture | Круглые рисунки с подписями (`picCaptionCircle`) | 1–8 | 15/15/11/10 px | 15/15 | 4 | 38% | — | OK (модель) |
 | picture | Изогнутый список с рисунками (`picBend`) | 1–8 | 15/15/12/11.5 px | 15/15 | 5 | 13% | — | OK (модель) |
 | picture | Круглый рисунок с выносками (`picCallout`) | 1–99 | 11.4/15.5/11.4/14.5 px | 14.5/15.5 | 3 | 79% | — | OK (модель) |
-| picture | Рисунки с заголовками (`picTitled`) | 1–8 | 19/15/11/10 px | 15/19 | 3 | 98% | — | OK (модель) |

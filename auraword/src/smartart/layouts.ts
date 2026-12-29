@@ -401,7 +401,7 @@ const altFlow: LayoutDef["build"] = ({ nodes, W, H }) => {
   return out;
 };
 const chevronProc = (kind: "chev" | "closed"): LayoutDef["build"] => ({ nodes, W, H }) => {
-  const n = nodes.length, rows = n > 6 ? 2 : n > 3 && W < 480 ? 2 : 1, cols = Math.ceil(n / rows);
+  const n = nodes.length, rows = n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
   const gap = cols > 1 ? Math.min(6, W / (cols * 16)) : 0, rg = 14;
   const step = (W - gap * (cols - 1)) / cols, cw = step;
   const hasKids = nodes.some((x) => x.children.length);
@@ -1321,7 +1321,7 @@ const venn = (kind: "basic" | "linear" | "stacked"): LayoutDef["build"] => ({ no
         const ty = cy + D / 2 - d + Math.min(d * 0.25, 18);
         const ly = yStart + i * lh + lh / 2;
         out.push(LINE([[cx, ty], [lx0 - 10, ty], [lx0 - 10, ly], [lx0, ly]], i, { lineW: 1.5, op: 0.72 }));
-        out.push({ kind: "ellipse", x: cx - 4, y: ty - 4, w: 8, h: 8, role: "accent", ci: i, noText: true, arrow: true });
+        out.push({ kind: "ellipse", x: cx - 5, y: ty - 5, w: 10, h: 10, role: "accent", ci: i, noText: true, arrow: true });
         out.push({ nid: nd.id, kind: "round", x: lx0 + 4, y: ly - lh / 2 + 2, w: Math.max(56, W - lx0 - 10), h: Math.max(24, lh - 4), role: "child", ci: i, text: nd.text, ta: "l", va: "m" });
       });
       return out;

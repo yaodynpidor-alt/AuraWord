@@ -404,6 +404,28 @@ const kids = (el: Element, name: string) => Array.from(el.children).filter((c) =
 const all = (el: Element | Document, name: string) => Array.from(el.getElementsByTagNameNS("*", name));
 const suffix = (u: string | null | undefined) => (u ?? "").split("/").pop() ?? "";
 const CAT_DEFAULT: Record<string, string> = { list: "default", process: "process1", cycle: "cycle2", hierarchy: "hierarchy1", relationship: "venn1", matrix: "matrix3", pyramid: "pyramid1", picture: "picAccent" };
+const PATT_FROM_PRST: Record<string, "hatch" | "diag" | "cross" | "dots" | "grid"> = {
+  ltHorz: "hatch", horz: "hatch", dkHorz: "hatch", narHorz: "hatch",
+  ltUpDiag: "diag", ltDnDiag: "diag", dkUpDiag: "diag", dkDnDiag: "diag", wdUpDiag: "diag", wdDnDiag: "diag",
+  diagCross: "cross", lgConfetti: "dots",
+  smGrid: "grid", lgGrid: "grid", dotGrid: "grid",
+  pct5: "dots", pct10: "dots", pct20: "dots", pct25: "dots", pct30: "dots", pct50: "dots",
+};
+const ARROW_FROM_OOXML: Record<string, "triangle" | "open" | "oval" | "diamond"> = {
+  triangle: "triangle", stealth: "triangle",
+  arrow: "open",
+  oval: "oval",
+  diamond: "diamond",
+};
+function alphaOf(el: Element | null): number | undefined {
+  if (!el) return;
+  const a = el.getElementsByTagNameNS("*", "alpha")[0];
+  if (!a) return;
+  const raw = a.getAttribute("val");
+  if (raw === null) return;
+  const v = +raw / 100000;
+  return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : undefined;
+}
 function clrOf(el: Element | null): string | undefined {
   if (!el) return;
   const s = el.getElementsByTagNameNS("*", "srgbClr")[0];
@@ -441,15 +463,171 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
     if (ptType === "asst") n.asst = true;
     const sp = kids(pt, "spPr")[0];
     if (sp) {
-      const f = kids(sp, "solidFill")[0]; if (f) n.fill = clrOf(f);
-      const al = (f ?? kids(sp, "gradFill")[0])?.getElementsByTagNameNS("*", "alpha")[0]; if (al) n.alpha = +(al.getAttribute("val") ?? 100000) / 100000;
+      const f = kids(sp, "solidFill")[0];
+      if (f) {
+        n.fill = clrOf(f);
+        const al = alphaOf(f);
+        if (al !== undefined && al < 1) n.alpha = al;
+      }
+      const pf = kids(sp, "pattFill")[0];
+      if (pf) {
+        const prst = pf.getAttribute("prst") ?? "ltUpDiag";
+        const fgEl = kids(pf, "fgClr")[0] ?? null;
+        const bgEl = kids(pf, "bgClr")[0] ?? null;
+        const fg = clrOf(fgEl);
+        if (fg) {
+          const bgAlpha = alphaOf(bgEl);
+          const bg = bgAlpha === 0 ? undefined : clrOf(bgEl);
+          n.pattern = { kind: PATT_FROM_PRST[prst] ?? "diag", fg, ...(bg ? { bg } : {}) };
+        }
+      }
       const gf = kids(sp, "gradFill")[0];
-      if (gf) { const gs = all(gf, "gs"); const lin = all(gf, "lin")[0]; const ca = clrOf(gs[0] ?? null), cb = clrOf(gs[gs.length - 1] ?? null); if (ca && cb) n.grad = { a: ca, b: cb, angle: lin ? +(lin.getAttribute("ang") ?? 5400000) / 60000 : 90 }; }
+      if (gf) {
+        const gsEls = all(gf, "gs");
+        const lin = all(gf, "lin")[0];
+        const pathEl = all(gf, "path")[0];
+        const isRadial = pathEl?.getAttribute("path") === "circle";
+        const parsedStops = gsEls
+          .map((g) => {
+            const c = clrOf(g);
+            if (!c) return null;
+            const offset = Math.max(0, Math.min(1, +(g.getAttribute("pos") ?? 0) / 100000));
+            const sa = alphaOf(g);
+            return sa !== undefined && sa < 1 ? { offset, color: c, alpha: sa } : { offset, color: c };
+          })
+          .filter((x): x is { offset: number; color: string; alpha?: number } => !!x)
+          .sort((a, b) => a.offset - b.offset);
+        if (parsedStops.length >= 2) {
+          const ca = parsedStops[0].color;
+          const cb = parsedStops[parsedStops.length - 1].color;
+          const hasMultiOrStopAlpha = parsedStops.length > 2 || parsedStops.some((s) => s.alpha !== undefined);
+          n.grad = {
+            a: ca,
+            b: cb,
+            angle: lin ? +(lin.getAttribute("ang") ?? 5400000) / 60000 : 90,
+            ...(isRadial ? { type: "radial" as const } : {}),
+            ...(hasMultiOrStopAlpha ? { stops: parsedStops } : {}),
+          };
+          if (!n.alpha && parsedStops.every((s) => s.alpha !== undefined && s.alpha === parsedStops[0].alpha)) {
+            n.alpha = parsedStops[0].alpha;
+          }
+        }
+      }
       if (kids(sp, "noFill")[0]) n.fill = null;
-      const ln = kids(sp, "ln")[0]; if (ln) { const lf = kids(ln, "solidFill")[0]; if (lf) n.line = clrOf(lf); if (kids(ln, "noFill")[0]) n.line = null; const lw = ln.getAttribute("w"); if (lw) n.lineW = +lw / EMU; const pd = kids(ln, "prstDash")[0]; if (pd && pd.getAttribute("val") !== "solid") n.dash = pd.getAttribute("val")!; }
+      const ln = kids(sp, "ln")[0];
+      if (ln) {
+        const lf = kids(ln, "solidFill")[0];
+        if (lf) {
+          n.line = clrOf(lf);
+          const la = alphaOf(lf);
+          if (la !== undefined && la < 1) n.lineAlpha = la;
+        }
+        if (kids(ln, "noFill")[0]) n.line = null;
+        const lw = ln.getAttribute("w");
+        if (lw) n.lineW = +lw / EMU;
+        const pd = kids(ln, "prstDash")[0];
+        if (pd && pd.getAttribute("val") !== "solid") n.dash = pd.getAttribute("val")!;
+        const he = kids(ln, "headEnd")[0]?.getAttribute("type");
+        if (he && ARROW_FROM_OOXML[he]) n.headEnd = ARROW_FROM_OOXML[he];
+        const te = kids(ln, "tailEnd")[0]?.getAttribute("type");
+        if (te && ARROW_FROM_OOXML[te]) n.tailEnd = ARROW_FROM_OOXML[te];
+      }
+      const fxObj: NonNullable<SANode["fx"]> = {};
+      const eLst = kids(sp, "effectLst")[0];
+      if (eLst) {
+        const os = kids(eLst, "outerShdw")[0];
+        if (os) {
+          fxObj.shadow = "outer";
+          if (os.getAttribute("blurRad")) fxObj.shadowBlur = +os.getAttribute("blurRad")! / 12700;
+          if (os.getAttribute("dist")) fxObj.shadowDist = +os.getAttribute("dist")! / 12700;
+          if (os.getAttribute("dir")) fxObj.shadowAngle = +os.getAttribute("dir")! / 60000;
+          const sc = clrOf(os);
+          if (sc) fxObj.shadowColor = sc;
+          const sa = alphaOf(os);
+          if (sa !== undefined) fxObj.shadowAlpha = sa;
+        }
+        if (!os && kids(eLst, "innerShdw")[0]) fxObj.shadow = "inner";
+        const gl = kids(eLst, "glow")[0];
+        if (gl) {
+          const gc = clrOf(gl);
+          if (gc) fxObj.glow = gc;
+          if (gl.getAttribute("rad")) fxObj.glowSize = +gl.getAttribute("rad")! / 12700;
+          const ga = alphaOf(gl);
+          if (ga !== undefined) fxObj.glowAlpha = ga;
+        }
+        const se = kids(eLst, "softEdge")[0];
+        if (se?.getAttribute("rad")) fxObj.soft = +se.getAttribute("rad")! / 12700;
+        const rf = kids(eLst, "reflection")[0];
+        if (rf) {
+          fxObj.reflection = true;
+          if (rf.getAttribute("stA")) fxObj.reflAlpha = +rf.getAttribute("stA")! / 100000;
+        }
+      }
+      const s3d = kids(sp, "scene3d")[0];
+      if (s3d) {
+        const cam = kids(s3d, "camera")[0];
+        if (cam?.getAttribute("prst") === "perspectiveFront") fxObj.persp = 600;
+        const rot = cam ? kids(cam, "rot")[0] : undefined;
+        if (rot) {
+          const lat = +(rot.getAttribute("lat") ?? 0) / 60000;
+          const lon = +(rot.getAttribute("lon") ?? 0) / 60000;
+          const rev = +(rot.getAttribute("rev") ?? 0) / 60000;
+          if (lat) fxObj.rotX = lat;
+          if (lon) fxObj.rotY = lon;
+          if (rev) fxObj.rotZ = rev;
+        }
+      }
+      const sp3d = kids(sp, "sp3d")[0];
+      if (sp3d) {
+        const extH = sp3d.getAttribute("extrusionH");
+        if (extH) fxObj.depth = +extH / 12700;
+        const bev = kids(sp3d, "bevelT")[0];
+        if (bev) fxObj.bevel = bev.getAttribute("prst") === "angle" ? "hard" : "soft";
+      }
+      if (Object.keys(fxObj).length) n.fx = fxObj;
     }
     const rp = t ? all(t, "rPr")[0] : undefined;
-    if (rp) { const tx: SANode["tx"] = {}; if (rp.getAttribute("b") === "1") tx.bold = true; if (rp.getAttribute("i") === "1") tx.italic = true; if (rp.getAttribute("u") && rp.getAttribute("u") !== "none") tx.underline = true; if (rp.getAttribute("strike") && rp.getAttribute("strike") !== "noStrike") tx.strike = true; const c = clrOf(kids(rp, "solidFill")[0] ?? null); if (c) tx.color = c; if (rp.getAttribute("sz")) tx.size = +rp.getAttribute("sz")! / 75; const pp = t ? all(t, "pPr")[0] : undefined; const al2 = pp?.getAttribute("algn"); if (al2 === "l" || al2 === "r" || al2 === "ctr") tx.ta = al2 === "ctr" ? "c" : al2; const fnt = rp.getElementsByTagNameNS("*", "latin")[0]?.getAttribute("typeface"); if (fnt) tx.font = fnt; if (Object.keys(tx).length) n.tx = tx; }
+    const pp = t ? all(t, "pPr")[0] : undefined;
+    if (rp || pp) {
+      const tx: NonNullable<SANode["tx"]> = {};
+      if (rp) {
+        if (rp.getAttribute("b") === "1") tx.bold = true;
+        if (rp.getAttribute("i") === "1") tx.italic = true;
+        if (rp.getAttribute("u") && rp.getAttribute("u") !== "none") tx.underline = true;
+        if (rp.getAttribute("strike") && rp.getAttribute("strike") !== "noStrike") tx.strike = true;
+        const c = clrOf(kids(rp, "solidFill")[0] ?? null);
+        if (c) tx.color = c;
+        const rgf = kids(rp, "gradFill")[0];
+        if (rgf) {
+          const gs = all(rgf, "gs");
+          const ca = clrOf(gs[0] ?? null), cb = clrOf(gs[gs.length - 1] ?? null);
+          if (ca && cb) tx.grad = [ca, cb];
+        }
+        const rln = kids(rp, "ln")[0];
+        if (rln) { const oc = clrOf(kids(rln, "solidFill")[0] ?? null); if (oc) tx.outline = oc; }
+        const refx = kids(rp, "effectLst")[0];
+        if (refx) {
+          if (kids(refx, "outerShdw")[0]) tx.shadow = true;
+          const rgl = kids(refx, "glow")[0];
+          if (rgl) { const rgc = clrOf(rgl); if (rgc) tx.glow = rgc; }
+        }
+        if (rp.getAttribute("sz")) tx.size = +rp.getAttribute("sz")! / 75;
+        const fnt = rp.getElementsByTagNameNS("*", "latin")[0]?.getAttribute("typeface");
+        if (fnt) tx.font = fnt;
+      }
+      if (pp) {
+        const al2 = pp.getAttribute("algn");
+        if (al2 === "l" || al2 === "r" || al2 === "ctr") tx.ta = al2 === "ctr" ? "c" : al2;
+        if (pp.getAttribute("marL")) tx.indent = +pp.getAttribute("marL")! / EMU;
+        const lnSpcPct = kids(pp, "lnSpc")[0] && all(kids(pp, "lnSpc")[0], "spcPct")[0]?.getAttribute("val");
+        if (lnSpcPct) tx.lh = +lnSpcPct / 100000;
+        const spcAftPts = kids(pp, "spcAft")[0] && all(kids(pp, "spcAft")[0], "spcPts")[0]?.getAttribute("val");
+        if (spcAftPts) tx.spaceAfter = +spcAftPts / 75;
+        if (kids(pp, "buChar")[0]) tx.list = "bullet";
+        else if (kids(pp, "buAutoNum")[0]) tx.list = "number";
+      }
+      if (Object.keys(tx).length) n.tx = tx;
+    }
     return n;
   };
   const nodes = childrenOf(docId).map(build).filter(Boolean) as SANode[];

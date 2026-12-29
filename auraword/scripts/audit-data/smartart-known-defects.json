@@ -1,34 +1,4 @@
 {
-  "snake2": [
-    "small-text-long"
-  ],
-  "equationV": [
-    "small-text-long"
-  ],
-  "cycle2": [
-    "small-text-long"
-  ],
-  "cycle1": [
-    "small-text-long"
-  ],
-  "cycleBlock": [
-    "small-text-long"
-  ],
-  "cycleNon": [
-    "small-text-long"
-  ],
-  "cycleCont": [
-    "small-text-long"
-  ],
-  "cycleMulti": [
-    "small-text-long"
-  ],
-  "cycleSeg": [
-    "small-text-long"
-  ],
-  "pie": [
-    "small-text-long"
-  ],
   "radial1": [
     "small-text-long"
   ],
@@ -36,18 +6,6 @@
     "small-text-long"
   ],
   "radialVenn": [
-    "small-text-long"
-  ],
-  "venn1": [
-    "small-text-long"
-  ],
-  "vennLinear": [
-    "small-text-long"
-  ],
-  "vennStacked": [
-    "small-text-long"
-  ],
-  "circleRel": [
     "small-text-long"
   ],
   "radialConv": [

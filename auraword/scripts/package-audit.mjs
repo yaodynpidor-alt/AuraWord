@@ -1,8 +1,8 @@
-// Automated package hygiene & manifest audit for AuraWord (AW-005).
+// Automated package hygiene & manifest audit for AuraWord.
 // Validates:
 //   1. src-tauri/installer/package-manifest.json schema and forbidden/required rules
-//   2. src-tauri/tauri.conf.json alignment (productName, identifier, installMode, startMenuFolder, frontendDist)
-//   3. src-tauri/installer/hooks.nsh safety guarantees
+//   2. src-tauri/tauri.conf.json alignment (productName, identifier, installMode=perMachine, startMenuFolder, frontendDist)
+//   3. src-tauri/installer/installer.nsi & hooks.nsh per-machine x64 safety guarantees
 //   4. Optional staged/installed directory check: node scripts/package-audit.mjs <dir>
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -43,8 +43,10 @@ const template = fs.existsSync(templatePath) ? fs.readFileSync(templatePath, "ut
 check("manifest schemaVersion === 1", () => assert.equal(manifest.schemaVersion, 1));
 check("manifest productName matches tauri.conf.json", () => assert.equal(manifest.productName, conf.productName));
 check("manifest identifier matches tauri.conf.json", () => assert.equal(manifest.identifier, conf.identifier));
-check("manifest specifies exact per-user NSIS dir %LOCALAPPDATA%\\Programs\\AuraWord", () => {
-  assert.equal(manifest.defaultInstallDir?.nsisPerUser, "%LOCALAPPDATA%\\Programs\\AuraWord");
+check("manifest specifies exact per-machine NSIS and MSI dir %PROGRAMFILES%\\AuraWord", () => {
+  assert.equal(manifest.defaultInstallDir?.nsisPerMachine, "%PROGRAMFILES%\\AuraWord");
+  assert.equal(manifest.defaultInstallDir?.msiPerMachine, "%PROGRAMFILES%\\AuraWord");
+  assert.equal(manifest.defaultInstallDir?.nsisPerUser, undefined);
 });
 check("manifest requires auraword.exe", () => assert.ok(manifest.requiredFiles.includes("auraword.exe")));
 check("manifest defines allowedOptionalPatterns allowlist", () => {
@@ -55,8 +57,8 @@ check("manifest forbids dev artifacts (node_modules, src, target, *.pdb, *.map, 
     assert.ok(manifest.forbiddenPatterns.includes(p), `missing forbidden pattern: ${p}`);
   }
 });
-check("tauri.conf.json uses per-user NSIS, custom template, and startMenuFolder=AuraWord", () => {
-  assert.equal(conf.bundle?.windows?.nsis?.installMode, "currentUser");
+check("tauri.conf.json uses per-machine NSIS, custom template, and startMenuFolder=AuraWord", () => {
+  assert.equal(conf.bundle?.windows?.nsis?.installMode, "perMachine");
   assert.equal(conf.bundle?.windows?.nsis?.startMenuFolder, "AuraWord");
   assert.equal(conf.bundle?.windows?.nsis?.template, "installer/installer.nsi");
 });
@@ -68,31 +70,34 @@ check("tauri.conf.json licenseFile exists", () => {
   const lic = path.resolve(root, "src-tauri", conf.bundle.licenseFile);
   assert.ok(fs.existsSync(lic), `licenseFile not found: ${lic}`);
 });
-check("installer.nsi defaults to $LOCALAPPDATA\\Programs\\${PRODUCTNAME} and uses nsDialogs GUI", () => {
-  assert.match(template, /InstallDir\s+"\$LOCALAPPDATA\\Programs\\\$\{PRODUCTNAME\}"/);
+check("installer.nsi defaults to $PROGRAMFILES64\\${PRODUCTNAME}, uses admin + 64-bit HKLM + nsDialogs GUI", () => {
+  assert.match(template, /InstallDir\s+"\$PROGRAMFILES64\\\$\{PRODUCTNAME\}"/);
+  assert.match(template, /RequestExecutionLevel\s+admin/);
+  assert.match(template, /SetRegView\s+64/);
   assert.match(template, /!include\s+"nsDialogs\.nsh"/);
   assert.match(template, /UninstPage\s+custom\s+un\.CleanupOptionsPageCreate/);
+  assert.match(template, /Function\s+\.onInstFailed/);
+  assert.match(template, /\$TEMP\\\$\{PRODUCTNAME\}/);
+  assert.doesNotMatch(template, /\$LOCALAPPDATA\\Programs/);
   assert.doesNotMatch(template, /RMDir\s+\/r\s+"\$TEMP"\s*$/im);
   assert.doesNotMatch(template, /RMDir\s+\/r\s+"\$APPDATA"\s*$/im);
   assert.doesNotMatch(template, /RMDir\s+\/r\s+"\$DOCUMENTS/i);
 });
-check("hooks.nsh guards running process with retry loop on pre-install & pre-uninstall", () => {
+check("hooks.nsh guards running process silently with retry loop on pre-install & pre-uninstall", () => {
   assert.match(hooks, /!macro\s+NSIS_HOOK_PREINSTALL/);
   assert.match(hooks, /!macro\s+NSIS_HOOK_PREUNINSTALL/);
+  assert.match(hooks, /IDRETRY\s+aw_preinst_check/);
   assert.match(hooks, /IDRETRY\s+aw_preuninst_check/);
   assert.match(hooks, /IDCANCEL\s+aw_preuninst_abort/);
+  assert.match(hooks, /nsExec::ExecToStack/);
 });
-check("hooks.nsh cleans namespaced app temp only and preserves user documents", () => {
-  assert.match(hooks, /\$LOCALAPPDATA\\app\.auraword\.desktop\\Temp/);
-  assert.match(hooks, /\$TEMP\\AuraWord/);
-  assert.doesNotMatch(hooks, /RMDir\s+\/r\s+"\$TEMP"\s*$/im);
-  assert.match(hooks, /MB_YESNO\|MB_ICONQUESTION\|MB_DEFBUTTON2/);
-  assert.doesNotMatch(hooks, /RMDir\s+\/r\s+"\$DOCUMENTS/i);
-});
-check("hooks.nsh does not overwrite UninstallString or duplicate DisplayName/DisplayVersion", () => {
+check("hooks.nsh avoids duplicate shortcuts, registry writes, and conflicting uninstall MessageBox", () => {
+  assert.doesNotMatch(hooks, /CreateShortCut/);
   assert.doesNotMatch(hooks, /WriteRegStr[^\n]*"DisplayName"/);
   assert.doesNotMatch(hooks, /WriteRegStr[^\n]*"DisplayVersion"/);
   assert.doesNotMatch(hooks, /DeleteRegKey[^\n]*\\Uninstall\\/);
+  assert.doesNotMatch(hooks, /MB_YESNO/);
+  assert.doesNotMatch(hooks, /RMDir\s+\/r\s+"\$DOCUMENTS/i);
 });
 
 const targetDir = process.argv[2];

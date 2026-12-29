@@ -78,6 +78,47 @@ for (const l of LAYOUTS) {
   ok(spPr.every((x) => (x.match(/<a:effectLst>/g) ?? []).length === 1), "at most one a:effectLst per spPr (schema-valid)");
 }
 
+// ---- 4b. Extended standard-import round trip (patterns, multi-stop radial grad + alpha, arrows, fx, 3D, WordArt, pPr) ----
+{
+  const p = mkNode("Pattern");
+  p.pattern = { kind: "grid", fg: "#112233", bg: "#ddeeff" };
+  p.line = "#334455"; p.lineAlpha = 0.6; p.lineW = 2; p.headEnd = "open"; p.tailEnd = "diamond";
+  p.fx = { shadow: "outer", shadowBlur: 6, shadowDist: 4, shadowAngle: 90, shadowAlpha: 0.5, shadowColor: "#223344", glow: "#0f6cbd", glowSize: 10, glowAlpha: 0.7, soft: 3, reflection: true, reflAlpha: 0.4, rotX: 15, rotY: 20, rotZ: 5, persp: 600, depth: 8, bevel: "hard" };
+  p.tx = { outline: "#001122", grad: ["#ff0000", "#0000ff"], shadow: true, glow: "#00ffaa", indent: 12, lh: 1.5, spaceAfter: 6, list: "number" };
+  const g = mkNode("RadialGrad");
+  g.grad = { a: "#ff0000", b: "#0000ff", angle: 0, type: "radial", stops: [{ offset: 0, color: "#ff0000", alpha: 0.8 }, { offset: 0.5, color: "#00ff00", alpha: 0.5 }, { offset: 1, color: "#0000ff", alpha: 0.9 }] };
+  const m = defaultModel("process1", [p, g], "accent1_2", "simple");
+  let data = dataXml(m, "rId1").replace(/<a:ext uri="urn:auraword:smartart:1">.*?<\/a:ext>/, "");
+  xmlOk(data, "extended formatting dataXml");
+  const back = parseDiagram({ data, layout: layoutXml(m), colors: colorsXml(m), style: styleXml(m) }, { w: 576, h: 360 });
+  const P = back.nodes[0], G = back.nodes[1];
+  ok(P.pattern?.kind === "grid" && P.pattern.fg.toLowerCase() === "#112233" && P.pattern.bg?.toLowerCase() === "#ddeeff", "pattern fill restored from DrawingML");
+  ok(Math.abs((P.lineAlpha ?? 1) - 0.6) < 0.01 && P.headEnd === "open" && P.tailEnd === "diamond", "line alpha + arrow ends restored");
+  ok(P.fx?.shadow === "outer" && Math.abs((P.fx.shadowBlur ?? 0) - 6) < 0.1 && Math.abs((P.fx.shadowDist ?? 0) - 4) < 0.1 && Math.abs((P.fx.shadowAngle ?? 0) - 90) < 0.5 && P.fx.shadowColor?.toLowerCase() === "#223344" && Math.abs((P.fx.shadowAlpha ?? 0) - 0.5) < 0.01, "outer shadow parameters restored");
+  ok(P.fx?.glow?.toLowerCase() === "#0f6cbd" && Math.abs((P.fx.glowSize ?? 0) - 10) < 0.1 && Math.abs((P.fx.glowAlpha ?? 0) - 0.7) < 0.01, "glow parameters restored");
+  ok(Math.abs((P.fx?.soft ?? 0) - 3) < 0.1 && !!P.fx?.reflection && Math.abs((P.fx.reflAlpha ?? 0) - 0.4) < 0.01, "soft edge + reflection restored");
+  ok(Math.abs((P.fx?.rotX ?? 0) - 15) < 0.5 && Math.abs((P.fx?.rotY ?? 0) - 20) < 0.5 && Math.abs((P.fx?.rotZ ?? 0) - 5) < 0.5 && !!P.fx?.persp && Math.abs((P.fx?.depth ?? 0) - 8) < 0.1 && P.fx?.bevel === "hard", "3D scene + bevel + extrusion restored");
+  ok(P.tx?.outline?.toLowerCase() === "#001122" && P.tx.grad?.[0].toLowerCase() === "#ff0000" && P.tx.grad?.[1].toLowerCase() === "#0000ff" && !!P.tx.shadow && P.tx.glow?.toLowerCase() === "#00ffaa", "WordArt text props restored");
+  ok(Math.abs((P.tx?.indent ?? 0) - 12) < 0.5 && Math.abs((P.tx?.lh ?? 0) - 1.5) < 0.01 && Math.abs((P.tx?.spaceAfter ?? 0) - 6) < 0.2 && P.tx?.list === "number", "paragraph indent/lh/spaceAfter/list restored");
+  ok(G.grad?.type === "radial" && G.grad.stops?.length === 3 && Math.abs((G.grad.stops[1].offset) - 0.5) < 0.01 && Math.abs((G.grad.stops[1].alpha ?? 1) - 0.5) < 0.01, "multi-stop radial gradient + stop alpha restored");
+}
+
+// ---- 4c. Lossless extension round trip (images/crop + geometric overrides) ----
+{
+  const imgNode = mkNode("Photo");
+  imgNode.img = "data:image/png;base64,iVBORw0KGgo=";
+  imgNode.imgSpec = { scale: 1.25, cropX: 25, cropY: -10, posX: -5, posY: 4, border: "#0f6cbd", borderW: 2, bg: "#f5f5f5" };
+  imgNode.geom = { dx: 10, dy: -6, dw: 20, dh: 12, rot: 15, z: 3, pad: 8 };
+  const m = defaultModel("picAccent", [imgNode]);
+  const data = dataXml(m, "rId1");
+  const back = parseDiagram({ data, layout: layoutXml(m), colors: colorsXml(m), style: styleXml(m) }, { w: 576, h: 360 });
+  const B = back.nodes[0];
+  ok(B.img === imgNode.img && B.imgSpec?.scale === 1.25 && B.imgSpec.cropX === 25 && B.imgSpec.cropY === -10 && B.imgSpec.border === "#0f6cbd", "image + crop spec preserved in lossless round-trip");
+  ok(B.geom?.dx === 10 && B.geom.dy === -6 && B.geom.dw === 20 && B.geom.dh === 12 && B.geom.rot === 15 && B.geom.z === 3 && B.geom.pad === 8, "geometric overrides preserved in lossless round-trip");
+  const drx = drawingXml(m, () => "rIdImg1");
+  ok(drx.includes('<a:srcRect l="2500" t="0" r="0" b="1000"/>'), "image crop emitted as DrawingML a:srcRect");
+}
+
 // ---- 5. Hidden nodes survive a layout switch ---------------------------------
 {
   const nodes = Array.from({ length: 8 }, (_, i) => mkNode("N" + i));

@@ -1,13 +1,17 @@
-// Generates docs/AURAWORD_SMARTART_PER_LAYOUT_AUDIT.md: ONE row per AuraWord layout (78), built from the real LAYOUTS table and
+// Generates docs/AURAWORD_SMARTART_PER_LAYOUT_AUDIT.md: ONE row per AuraWord layout, built from the real LAYOUTS table and
 // docs/smartart/audit.json (run scripts/smartart-audit.ts first). Binary status is "НЕ РАБОТАЕТ" unless real-UI AND Word Desktop evidence exists
-// (none exists yet), so no row can claim more than was verified.   npx tsx scripts/smartart-audit.ts && npx tsx scripts/gen-smartart-per-layout.ts
+// (none exists yet), so no row can claim more than was verified.
 import fs from "node:fs";
+import path from "node:path";
 import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { LAYOUTS } from "../src/smartart/layouts";
 
-const audit = JSON.parse(fs.readFileSync("docs/smartart/audit.json", "utf8")) as { rows: { id: string; kinds: string[]; issues: string[]; minFont: number }[]; intentionalOverlap: Record<string, string> };
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const audit = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/smartart/audit.json"), "utf8")) as { rows: { id: string; kinds: string[]; issues: string[]; minFont: number }[]; intentionalOverlap: Record<string, string> };
 const byId = new Map(audit.rows.map((r) => [r.id, r]));
-const sha = execSync("git rev-parse HEAD").toString().trim();
+let sha = "unknown";
+try { sha = execSync("git rev-parse HEAD", { cwd: ROOT }).toString().trim(); } catch { /* ignore */ }
 const date = new Date().toISOString().slice(0, 10);
 const withWord = LAYOUTS.filter((l) => l.wordId).length;
 const rows = LAYOUTS.map((l, i) => {
@@ -19,8 +23,8 @@ const rows = LAYOUTS.map((l, i) => {
   return `| SA-${String(i + 1).padStart(2, "0")} | \`${l.id}\` | ${l.name} | ${l.cat} | ${msId} | ${kind} | ${l.min}–${l.max >= 99 ? "∞(тест до 12)" : l.max} | ${l.depth} | ${l.asst ? "да" : "нет"} | ${defects} | SMARTART-AUDIT:${l.id} (модельная геометрия), smartart-format-test (ID/части) | **НЕ РАБОТАЕТ** | ${why} |`;
 });
 const bad = audit.rows.filter((r) => r.kinds.length).length;
-fs.writeFileSync("docs/AURAWORD_SMARTART_PER_LAYOUT_AUDIT.md", [
-  "# AuraWord — SmartArt: отдельная строка на каждый из 78 макетов", "",
+fs.writeFileSync(path.join(ROOT, "docs/AURAWORD_SMARTART_PER_LAYOUT_AUDIT.md"), [
+  `# AuraWord — SmartArt: отдельная строка на каждый из ${LAYOUTS.length} макетов`, "",
   `Состояние: commit \`${sha}\` (рабочая ветка), дата ${date}. Файл сгенерирован \`scripts/gen-smartart-per-layout.ts\` из \`src/smartart/layouts.ts\` и \`docs/smartart/audit.json\`; вручную не править.`, "",
   "**Что это и чем не является.** Таблица описывает макеты AuraWord. Это НЕ полный каталог Microsoft Word: полный каталог встроенных/онлайн/пользовательских макетов выбранной версии Word Desktop не исследован (нет доступа к Word Desktop в этой сессии). Идентификаторы Word указаны только там, где они заданы в коде (`wordId`) и подтверждены «с уверенностью» авторами кода, но **в реальном Word не проверялись**.", "",
   `Сводка: макетов ${LAYOUTS.length}; с присвоенным ID Word — ${withWord}; собственных \`urn:auraword/layout/…\` — ${LAYOUTS.length - withWord}; макетов с дефектами в модельной геометрии — ${bad}; **бинарный статус РАБОТАЕТ: 0 из ${LAYOUTS.length}** (требуется скриншот настоящего UI + открытие в Word Desktop без repair + Text Pane/структурные операции — ни того, ни другого нет).`, "",

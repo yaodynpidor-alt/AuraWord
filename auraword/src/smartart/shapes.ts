@@ -50,7 +50,7 @@ export function wrap(text: string, maxW: number, size: number, bold = false): st
       const test = line ? line + " " + w : w;
       if (measure(test, size, bold) <= maxW || !line) {
         if (!line && measure(w, size, bold) > maxW) { // break ultra-long RU/DE word with clean hyphen
-          const parts = w.split(/(-|–)/);
+          const parts = w.split(/(-|–|_|\/)/);
           if (parts.length > 1) {
             let cur = "";
             for (const p of parts) {
