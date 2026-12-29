@@ -398,6 +398,46 @@ impl RecoveryStore {
     }
 }
 
+/// Remove stale entries inside an AuraWord-owned temp directory (e.g. `%LOCALAPPDATA%\app.auraword.desktop\Temp`).
+/// Never removes `.lock` or `.awrec` files and ignores unreadable entries safely.
+pub fn cleanup_stale_app_temp(dir: &Path, max_age_secs: u64) -> usize {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return 0,
+    };
+    let now = SystemTime::now();
+    let max_age = Duration::from_secs(max_age_secs);
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.ends_with(".lock") || name.ends_with(".awrec") {
+            continue;
+        }
+        let meta = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let age = meta
+            .modified()
+            .ok()
+            .and_then(|m| now.duration_since(m).ok())
+            .unwrap_or_default();
+        if age < max_age {
+            continue;
+        }
+        let ok = if meta.is_dir() {
+            fs::remove_dir_all(&p).is_ok()
+        } else {
+            fs::remove_file(&p).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

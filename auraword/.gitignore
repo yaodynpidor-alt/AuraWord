@@ -10,3 +10,8 @@ src-tauri/gen/
 out/
 smoke/
 portable/
+artifacts/staging/
+.aistudio/
+.playwright-cli/
+*.tmp
+*.log

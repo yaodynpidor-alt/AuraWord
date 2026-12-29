@@ -102,7 +102,6 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     let tf = "";
     if (m.rtl) tf += `translate(${W} 0) scale(-1 1) `;
     if (s.rot) tf += `rotate(${rnd(s.rot)} ${rnd(s.x + s.w / 2)} ${rnd(s.y + s.h / 2)})`;
-    if (m.rtl && text) text.x = W - text.x + (text.ta === "c" ? W - 2 * text.x : 0) * 0; // recomputed below
     items.push({ s, d: pathOf(s), tf: tf.trim(), fill, stops, line, lw, dash: dashArray(nd?.dash, lw), opacity, fillAlpha, gradAngle, fx, extrude: style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0, bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0, shadow: hasShadow, text, img: nd?.img, picPlaceholder: !!s.pic && !nd?.img, selectable: sel });
   }
   // equal font sizes inside one role (Word's primFontSz "equ")
@@ -177,7 +176,6 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
           parts.push(`<image href="${esc(it.img)}" x="${rnd(s.x)}" y="${rnd(s.y)}" width="${rnd(s.w)}" height="${rnd(s.h)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`);
         } else {
           const cx = s.x + s.w / 2, cy = s.y + s.h / 2, q = Math.min(s.w, s.h) * 0.36;
-          const mx = r.items[0] && false ? 0 : 0; void mx;
           const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
           parts.push(`<g fill="#fff" fill-opacity=".92"><circle cx="${rnd(px + q * 0.35)}" cy="${rnd(cy - q * 0.3)}" r="${rnd(q * 0.2)}"/><path d="M${rnd(px - q)} ${rnd(cy + q * 0.6)}l${rnd(q * 0.7)} ${rnd(-q * 0.8)}l${rnd(q * 0.55)} ${rnd(q * 0.55)}l${rnd(q * 0.35)} ${rnd(-q * 0.35)}l${rnd(q * 0.8)} ${rnd(q * 0.6)}z"/></g>`);
         }

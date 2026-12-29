@@ -96,6 +96,12 @@ fn paginate_document(doc: Document) -> LayoutResult {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                let _ = fileio::cleanup_stale_app_temp(&dir.join("Temp"), 7 * 24 * 3600);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             inspect_docx,
             read_file,

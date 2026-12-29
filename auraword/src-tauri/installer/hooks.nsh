@@ -49,8 +49,12 @@
   Delete "$SMPROGRAMS\AuraWord\AuraWord.lnk"
   RMDir "$SMPROGRAMS\AuraWord"
 
+  ; Always clean namespaced app-owned temporary directories only (never broad $TEMP or $DOCUMENTS)
+  RMDir /r "$LOCALAPPDATA\app.auraword.desktop\Temp"
+  RMDir /r "$TEMP\AuraWord"
+
   ; Preserve user documents, AutoRecover, templates and settings by default.
-  ; Ask explicitly with default = NO (MB_DEFBUTTON2).
+  ; Ask explicitly with default = NO (MB_DEFBUTTON2) when invoked via default Tauri template.
   MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Remove AuraWord local settings and AutoRecover cache?$\r$\nYour saved .docx documents will NOT be deleted." IDYES aw_remove_appdata IDNO aw_keep_appdata
   aw_remove_appdata:
     RMDir /r "$APPDATA\app.auraword.desktop"

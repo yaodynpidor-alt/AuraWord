@@ -108,6 +108,25 @@ export function TextPane({ c }: { c: AppCtx }) {
     } else if (e.key === "ArrowDown" && rows[i + 1]) refs.current[rows[i + 1].node.id]?.focus();
     else if (e.key === "ArrowUp" && rows[i - 1]) refs.current[rows[i - 1].node.id]?.focus();
   };
+  const paste = (e: React.ClipboardEvent<HTMLInputElement>, i: number) => {
+    const raw = e.clipboardData?.getData("text/plain") ?? "";
+    if (!/[\r\n]/.test(raw)) return;
+    const lines = raw.replace(/\r\n?/g, "\n").split("\n").filter((ln) => ln.trim().length > 0);
+    if (lines.length < 2) return;
+    e.preventDefault();
+    const baseLevel = rows[i].level;
+    const parsed = lines.map((ln, idx) => {
+      const mSp = ln.match(/^(\t+| +)/);
+      const rawIndent = mSp ? mSp[1].replace(/\t/g, "  ").length : 0;
+      const lvl = Math.max(1, Math.min(L.depth, baseLevel + Math.floor(rawIndent / 2)));
+      return { node: { id: sa.nid(), text: ln.trim(), children: [] }, level: lvl, parentId: null, idx };
+    });
+    const nextRows = [...rows];
+    nextRows[i] = { ...nextRows[i], node: { ...nextRows[i].node, text: parsed[0].node.text } };
+    nextRows.splice(i + 1, 0, ...parsed.slice(1));
+    sa.outlineEdit(nextRows, nextRows[i].node.id);
+    focusId.current = nextRows[i].node.id;
+  };
   return (
     <div className="sa-textpane no-print" style={{ left, top }} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Область текста">
       <div className="sa-tp-head"><span>Введите текст здесь</span><button className="x" aria-label="Закрыть область текста" onClick={() => sa.setTextPane(false)}><Icon name="close" size={12} /></button></div>
@@ -125,11 +144,13 @@ export function TextPane({ c }: { c: AppCtx }) {
       <div className="sa-tp-body">
         {rows.map((r, i) => {
           const hid = hidden.has(r.node.id);
+          const showPic = layoutCapabilities(L).supportsImages && (L.id === "hierPic" || r.level === 1);
           return (
             <div key={r.node.id} className={"sa-tp-row" + (sa.selNode === r.node.id ? " on" : "")} style={{ paddingLeft: 8 + (r.level - 1) * 20 }}>
               <span className="mk" title={hid ? "Этот элемент не отображается в выбранном макете" : r.node.asst ? "Помощник (отображается над подчинёнными)" : ""}>{hid ? <span className="x-red">✕</span> : r.node.asst ? "↳" : r.level === 1 ? "▪" : "–"}</span>
-              <input ref={(el) => { refs.current[r.node.id] = el; }} value={r.node.text} placeholder="[Текст]" onFocus={() => sa.selectNode(r.node.id)} onChange={(e) => sa.setText(r.node.id, e.target.value)} onKeyDown={(e) => key(e, i)} aria-label={`Элемент ${i + 1}, уровень ${r.level}${r.node.asst ? ", помощник" : ""}`} />
-              {L.cat === "picture" && r.level === 1 && <button className="pic" title="Вставить рисунок" aria-label="Вставить рисунок" onClick={() => pickImage(sa, r.node.id)}><Icon name="picture" size={14} /></button>}
+              <input ref={(el) => { refs.current[r.node.id] = el; }} value={r.node.text} placeholder="[Текст]" onFocus={() => sa.selectNode(r.node.id)} onChange={(e) => sa.setText(r.node.id, e.target.value)} onKeyDown={(e) => key(e, i)} onPaste={(e) => paste(e, i)} aria-label={`Элемент ${i + 1}, уровень ${r.level}${r.node.asst ? ", помощник" : ""}`} />
+              {showPic && <button className="pic" title="Вставить или заменить рисунок" aria-label="Вставить рисунок" onClick={() => pickImage(sa, r.node.id)}><Icon name="picture" size={14} /></button>}
+              {showPic && r.node.img && <button className="pic" title="Убрать рисунок" aria-label="Убрать рисунок" onClick={() => { sa.selectNode(r.node.id); sa.patchNodes({ img: undefined }); }}><Icon name="close" size={11} /></button>}
             </div>
           );
         })}
@@ -154,6 +175,29 @@ export function SAOverlays({ c }: { c: AppCtx }) {
     window.addEventListener("sa-edit", h);
     return () => window.removeEventListener("sa-edit", h);
   });
+  useEffect(() => {
+    if (!sa.el || !sa.model || edit) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.key === "F2" && sa.selNode && sa.model) {
+        const n = findNode(sa.model.nodes, sa.selNode);
+        if (n) { e.preventDefault(); setEdit(sa.selNode); setVal(n.text); }
+      } else if (e.key === "Tab" && sa.model) {
+        const hid = sa.hiddenIds();
+        const visIds = flatten(sa.model.nodes).map((r) => r.node.id).filter((id) => !hid.has(id));
+        if (!visIds.length) return;
+        e.preventDefault();
+        const idx = sa.selNode ? visIds.indexOf(sa.selNode) : -1;
+        const next = e.shiftKey
+          ? visIds[(idx - 1 + visIds.length) % visIds.length]
+          : visIds[(idx + 1) % visIds.length];
+        sa.selectNode(next);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sa.el, sa.model, sa.selNode, edit]); // eslint-disable-line react-hooks/exhaustive-deps
   const done = (ok: boolean) => { if (edit && ok) sa.setText(edit, val); setEdit(null); };
   let box: DOMRect | null = null;
   if (edit && sa.el) { const g = sa.el.querySelector(`.sa-shp[data-nid="${edit}"] .sa-sel`); box = g ? g.getBoundingClientRect() : sa.el.getBoundingClientRect(); }

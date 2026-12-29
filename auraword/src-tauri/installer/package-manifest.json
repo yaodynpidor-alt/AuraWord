@@ -10,6 +10,10 @@
     "%APPDATA%\\app.auraword.desktop",
     "%LOCALAPPDATA%\\app.auraword.desktop"
   ],
+  "appTempDirs": [
+    "%LOCALAPPDATA%\\app.auraword.desktop\\Temp",
+    "%TEMP%\\AuraWord"
+  ],
   "requiredFiles": [
     "auraword.exe"
   ],

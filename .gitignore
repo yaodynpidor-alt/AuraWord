@@ -13,3 +13,8 @@ portable
 
 # V1.2 build outputs
 /artifacts/
+artifacts/staging/
+.aistudio/
+.playwright-cli/
+*.tmp
+*.log

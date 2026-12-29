@@ -60,14 +60,32 @@ check("nsis Russian + English languages", () => {
 });
 check("nsis displayLanguageSelector true", () => assert.equal(nsis?.displayLanguageSelector, true));
 check("nsis startMenuFolder is AuraWord", () => assert.equal(nsis?.startMenuFolder, "AuraWord"));
-check("nsis header/sidebar/hooks configured", () => {
+check("nsis header/uninstallerHeader/sidebar/hooks/template configured", () => {
   assert.equal(nsis?.headerImage, "installer/header.bmp");
+  assert.equal(nsis?.uninstallerHeaderImage, "installer/uninstaller-header.bmp");
   assert.equal(nsis?.sidebarImage, "installer/sidebar.bmp");
   assert.equal(nsis?.installerHooks, "installer/hooks.nsh");
+  assert.equal(nsis?.template, "installer/installer.nsi");
+  assert.equal(nsis?.uninstallerIcon, "icons/icon.ico");
+  assert.equal(conf.bundle?.licenseFile, "../../LICENSE");
 });
 
+check("LICENSE exists", () => assert.ok(fs.existsSync(path.resolve(tauriDir, conf.bundle.licenseFile))));
 checkBmp("installer/header.bmp", 150, 57);
+checkBmp("installer/uninstaller-header.bmp", 150, 57);
 checkBmp("installer/sidebar.bmp", 164, 314);
+
+const nsiPath = path.join(tauriDir, "installer/installer.nsi");
+const nsi = fs.readFileSync(nsiPath, "utf8");
+check("installer.nsi uses MUI2 + nsDialogs GUI wizard & uninstaller options", () => {
+  assert.match(nsi, /!include\s+"MUI2\.nsh"/);
+  assert.match(nsi, /!include\s+"nsDialogs\.nsh"/);
+  assert.match(nsi, /InstallDir\s+"\$LOCALAPPDATA\\Programs\\\$\{PRODUCTNAME\}"/);
+  assert.match(nsi, /Page\s+custom\s+InstallOptionsPageCreate/);
+  assert.match(nsi, /UninstPage\s+custom\s+un\.CleanupOptionsPageCreate/);
+  assert.match(nsi, /EnableWindow\s+\$UnChkRuntime\s+0/);
+  assert.match(nsi, /\$LOCALAPPDATA\\\$\{BUNDLEID\}\\Temp/);
+});
 
 const hooksPath = path.join(tauriDir, "installer/hooks.nsh");
 const hooks = fs.readFileSync(hooksPath, "utf8");

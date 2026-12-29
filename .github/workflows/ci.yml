@@ -52,6 +52,8 @@ jobs:
           node scripts/guard-project.mjs --dist
           npm run test:guard
           npm run test:binary
+          node scripts/installer-config-test.mjs
+          node scripts/package-audit.mjs
 
       - name: Icons (needed by tauri::generate_context!)
         run: npm run icons

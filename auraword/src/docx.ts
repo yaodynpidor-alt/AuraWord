@@ -28,14 +28,19 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
     imgRels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${name}"/>`);
     return id;
   };
-  pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m, imgRel));
-  if (imgRels.length) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${imgRels.join("")}</Relationships>`);
+  const keepDrawing = keep && !!m.imp!.drawing && /dsp:dataModelExt\b/.test(m.imp!.data!);
+  if (keepDrawing) {
+    pkg.addFile(`word/diagrams/drawing${n}.xml`, m.imp!.drawing!);
+  } else {
+    pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m, imgRel));
+    if (imgRels.length) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${imgRels.join("")}</Relationships>`);
+  }
   pkg.addContentType(`/word/diagrams/data${n}.xml`, CT.data); pkg.addContentType(`/word/diagrams/layout${n}.xml`, CT.layout);
   pkg.addContentType(`/word/diagrams/quickStyle${n}.xml`, CT.style); pkg.addContentType(`/word/diagrams/colors${n}.xml`, CT.colors); pkg.addContentType(`/word/diagrams/drawing${n}.xml`, CT.drawing);
   // Register relationships before writing data{n}.xml once with the real diagramDrawing relationship ID.
   const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };
   const dRel = pkg.addRel(REL.drawing, `diagrams/drawing${n}.xml`);
-  pkg.addFile(`word/diagrams/data${n}.xml`, keep ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
+  pkg.addFile(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
   return inlineDrawingRun(m, ids, pkg.nextDocPrId());
 }
 

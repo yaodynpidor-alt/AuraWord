@@ -1,7 +1,8 @@
 # Real Windows installer test (NSIS or MSI).
-# Runs on a clean GitHub Actions Windows runner: install -> verify registry/exe/shortcuts/.docx association ->
-# launch the INSTALLED app (full EXE smoke incl. Unicode paths) -> same-version reinstall (NSIS) -> uninstall ->
-# verify cleanup AND that user documents / AutoRecover data survived.
+# Runs on a clean GitHub Actions Windows runner:
+#   optional previous-version install (upgrade baseline) -> install -> verify registry/exe/shortcuts/strict .docx association ->
+#   launch the INSTALLED app (full EXE smoke incl. Unicode paths) -> same-version reinstall (NSIS) -> uninstall ->
+#   verify cleanup of binaries + namespaced app temp AND that user documents / AutoRecover data survived.
 param(
   [Parameter(Mandatory)][ValidateSet("nsis", "msi")][string]$Kind,
   [Parameter(Mandatory)][string]$Installer,
@@ -21,8 +22,8 @@ function Check([string]$name, [bool]$cond, $detail = "") {
   Write-Host "$status ${Kind}: $name $(if (-not $cond) { '-- ' + $detail })"
 }
 
-function Find-Installed {
-  # 1) Uninstall registry entries (HKCU for per-user NSIS, HKLM for per-machine MSI)
+function Find-AllInstalled {
+  $found = @()
   $roots = @(
     "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
     "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
@@ -32,10 +33,14 @@ function Find-Installed {
     if (-not (Test-Path $r)) { continue }
     foreach ($k in Get-ChildItem $r -ErrorAction SilentlyContinue) {
       $p = Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue
-      if ($null -ne $p -and $p.DisplayName -like "AuraWord*") { return $p }
+      if ($null -ne $p -and $p.DisplayName -like "AuraWord*") { $found += $p }
     }
   }
-  return $null
+  return $found
+}
+
+function Find-Installed {
+  return (Find-AllInstalled | Select-Object -First 1)
 }
 
 function Find-Exe($entry) {
@@ -62,28 +67,53 @@ function Find-Exe($entry) {
   return $null
 }
 
-function Find-AssociationProgIds([string]$installDir) {
+function Find-DocxAssociations([string]$exePath) {
   $hits = @()
-  if ([string]::IsNullOrWhiteSpace($installDir)) { return $hits }
+  if ([string]::IsNullOrWhiteSpace($exePath)) { return $hits }
+  $normExe = [IO.Path]::GetFullPath($exePath)
   foreach ($root in "HKCU:\Software\Classes", "HKLM:\Software\Classes") {
-    if (-not (Test-Path $root)) { continue }
-    foreach ($k in Get-ChildItem $root -ErrorAction SilentlyContinue) {
-      $childName = [string]$k.PSChildName
-      $keyPath = [string]$k.PSPath
-      if ([string]::IsNullOrWhiteSpace($childName) -or [string]::IsNullOrWhiteSpace($keyPath)) { continue }
-      if ($childName.StartsWith(".", [StringComparison]::Ordinal)) { continue }
-      $cmd = Join-Path $keyPath "shell\open\command"
-      if (Test-Path $cmd) {
-        $props = Get-ItemProperty $cmd -ErrorAction SilentlyContinue
-        $v = [string]$props.'(default)'
-        if (-not [string]::IsNullOrWhiteSpace($v) -and
-            $v.IndexOf($installDir, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-          $hits += "$root\$childName -> $v"
-        }
+    $docxKey = Join-Path $root ".docx"
+    if (-not (Test-Path $docxKey)) { continue }
+    $progIds = @()
+    $def = (Get-ItemProperty $docxKey -ErrorAction SilentlyContinue).'(default)'
+    if (-not [string]::IsNullOrWhiteSpace([string]$def)) { $progIds += [string]$def }
+    $owp = Join-Path $docxKey "OpenWithProgids"
+    if (Test-Path $owp) {
+      $p = Get-ItemProperty $owp -ErrorAction SilentlyContinue
+      foreach ($prop in $p.PSObject.Properties) {
+        if ($prop.Name -notlike "PS*") { $progIds += $prop.Name }
+      }
+    }
+    foreach ($pidName in ($progIds | Select-Object -Unique)) {
+      $cmdKey = Join-Path $root "$pidName\shell\open\command"
+      if (-not (Test-Path $cmdKey)) { continue }
+      $v = [string](Get-ItemProperty $cmdKey -ErrorAction SilentlyContinue).'(default)'
+      if (-not [string]::IsNullOrWhiteSpace($v) -and $v.IndexOf($normExe, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        $hits += "$root\.docx -> $pidName -> $v"
       }
     }
   }
   return $hits
+}
+
+function Stop-AuraWordTree {
+  $procs = @(Get-Process auraword -ErrorAction SilentlyContinue)
+  if ($procs.Count -eq 0) { return }
+  $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+  $toStop = New-Object System.Collections.Generic.HashSet[int]
+  $queue = New-Object System.Collections.Generic.Queue[int]
+  foreach ($p in $procs) {
+    if ($toStop.Add([int]$p.Id)) { $queue.Enqueue([int]$p.Id) }
+  }
+  while ($queue.Count -gt 0) {
+    $parentId = $queue.Dequeue()
+    foreach ($c in $all | Where-Object { $_.ParentProcessId -eq $parentId }) {
+      if ($toStop.Add([int]$c.ProcessId)) { $queue.Enqueue([int]$c.ProcessId) }
+    }
+  }
+  foreach ($id in $toStop) {
+    Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+  }
 }
 
 function Find-Shortcuts {
@@ -111,24 +141,37 @@ function Wait-Gone([string]$path, [int]$sec = 90) {
   return -not (Test-Path $path)
 }
 
-# --- user data that must survive install / uninstall
+# --- user data & namespaced app temp markers
 $docs = Join-Path $env:RUNNER_TEMP "AuraWord-user-docs-$Kind"
 New-Item -ItemType Directory -Force $docs | Out-Null
 $userDoc = Join-Path $docs "important.docx"
 [IO.File]::WriteAllBytes($userDoc, [byte[]](1..200 | ForEach-Object { $_ % 251 }))
 $userDocHash = (Get-FileHash $userDoc -Algorithm SHA256).Hash
-$recoverDir = Join-Path $env:APPDATA "app.auraword.desktop\autosave"
+$recoverDir = Join-Path $env:APPDATA "app.auraword.desktop\recovery"
 New-Item -ItemType Directory -Force $recoverDir | Out-Null
 $recoverMarker = Join-Path $recoverDir "installer-test-marker.txt"
 Set-Content $recoverMarker "recovery data $Kind"
+$appTempDir = Join-Path $env:LOCALAPPDATA "app.auraword.desktop\Temp"
+New-Item -ItemType Directory -Force $appTempDir | Out-Null
+$appTempMarker = Join-Path $appTempDir "aw-stale-marker.tmp"
+Set-Content $appTempMarker "temp data $Kind"
 
 Check "clean machine: AuraWord not installed before the test" ($null -eq (Find-Installed)) (Find-Installed | Out-String)
 
-# --- install
-$code = Install-It "install"
-Check "fresh install exit code is 0 (or 3010 reboot-required for MSI)" ($code -eq 0 -or $code -eq 3010) "exit=$code"
-$entry = Find-Installed
-Check "an AuraWord entry exists in Programs and Features (Uninstall registry)" ($null -ne $entry) ""
+# --- optional real upgrade baseline: install PREVIOUS version BEFORE current installer
+$didUpgrade = $false
+if ($Kind -eq "nsis" -and -not [string]::IsNullOrWhiteSpace($PreviousInstaller) -and (Test-Path $PreviousInstaller)) {
+  $pPrev = Start-Process $PreviousInstaller -ArgumentList "/S" -Wait -PassThru
+  Check "previous installer baseline installed BEFORE upgrade (exit=0)" ($pPrev.ExitCode -eq 0) "exit=$($pPrev.ExitCode)"
+  $didUpgrade = $true
+}
+
+# --- install (or upgrade over previous version)
+$code = Install-It ($(if ($didUpgrade) { "upgrade" } else { "install" }))
+Check "install/upgrade exit code is 0 (or 3010 reboot-required for MSI)" ($code -eq 0 -or $code -eq 3010) "exit=$code"
+$allEntries = @(Find-AllInstalled)
+Check "exactly one AuraWord entry exists in Programs and Features" ($allEntries.Count -eq 1) "count=$($allEntries.Count)"
+$entry = $allEntries | Select-Object -First 1
 if ($entry) {
   $entry | Select-Object DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString, DisplayIcon |
     ConvertTo-Json | Set-Content "$Out\uninstall-entry-$Kind.json"
@@ -139,9 +182,6 @@ $installDir = if ($exe) { Split-Path $exe -Parent } else { $null }
 
 if ($exe) {
   Write-Host "installed exe: $exe"
-  # Tauri/Windows bundlers patch PE resources for each bundle target. The installed
-  # executable is therefore not expected to be byte-identical to the pre-bundle EXE.
-  # Compare stable PE product identity/version instead; package hashes are validated separately.
   $installedInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
   $builtInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $BuiltExe).Path)
   $installedHash = (Get-FileHash $exe -Algorithm SHA256).Hash
@@ -156,9 +196,9 @@ if ($exe) {
   if ($entry) {
     Check "registered DisplayVersion matches the package version" ("$($entry.DisplayVersion)" -match '^\d+\.\d+\.\d+') "$($entry.DisplayVersion)"
   }
-  $assoc = @(Find-AssociationProgIds $installDir)
+  $assoc = @(Find-DocxAssociations $exe)
   $assoc | Set-Content "$Out\file-association-$Kind.txt"
-  Check ".docx file association: a ProgId whose shell\open\command points into the install dir" ($assoc.Count -gt 0) "none found under HKCU/HKLM Software\Classes"
+  Check "strict .docx file association points to installed auraword.exe" ($assoc.Count -gt 0) "no .docx ProgId or OpenWithProgids command matched $exe"
   $lnk = @(Find-Shortcuts)
   $lnk | Set-Content "$Out\shortcuts-$Kind.txt"
   Check "Start Menu / Desktop shortcut AuraWord*.lnk created" ($lnk.Count -gt 0) "none found"
@@ -169,28 +209,24 @@ if ($exe) {
     ) "expected='$expectedDir' actual='$installDir'"
   }
 
-  # --- package hygiene audit against src-tauri/installer/package-manifest.json
+  # --- strict package hygiene audit against src-tauri/installer/package-manifest.json
   & node scripts/package-audit.mjs $installDir
-  Check "installed directory passes package-manifest.json hygiene audit" ($LASTEXITCODE -eq 0) "exit=$LASTEXITCODE"
+  Check "installed directory passes strict package-manifest.json allowlist audit" ($LASTEXITCODE -eq 0) "exit=$LASTEXITCODE"
 
   # --- launch the INSTALLED app: full smoke (UI, open DOCX with Unicode path, edit, save, restart)
   $env:SMOKE_DOC_DIR = Join-Path $env:RUNNER_TEMP "Документы AuraWord ß $Kind"
   & node scripts/exe-smoke.mjs $exe "$Out\smoke-$Kind" "installed-$Kind"
   Check "installed app passes the EXE smoke test (UI loaded, open, edit, save, reopen)" ($LASTEXITCODE -eq 0) "exit=$LASTEXITCODE"
   Remove-Item Env:\SMOKE_DOC_DIR
-  Get-Process auraword, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Stop-AuraWordTree
 
   if ($Kind -eq "nsis") {
-    if (-not [string]::IsNullOrWhiteSpace($PreviousInstaller) -and (Test-Path $PreviousInstaller)) {
-      # --- real upgrade check from previous installer if provided
-      $pPrev = Start-Process $PreviousInstaller -ArgumentList "/S" -Wait -PassThru
-      Check "previous installer baseline exit code is 0" ($pPrev.ExitCode -eq 0) "exit=$($pPrev.ExitCode)"
-    }
-    # --- reinstall / upgrade over the existing installation
+    # --- same-version reinstall over the existing installation
     $code2 = Install-It "reinstall"
-    Check "reinstall/upgrade over an existing NSIS install succeeds" ($code2 -eq 0) "exit=$code2"
+    Check "same-version reinstall over an existing NSIS install succeeds" ($code2 -eq 0) "exit=$code2"
+    Check "exactly one Uninstall entry after reinstall" ((@(Find-AllInstalled)).Count -eq 1) ""
     $afterReinstallInfo = if (Test-Path $exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe) } else { $null }
-    Check "exe remains present with the expected product version after reinstall/upgrade" (
+    Check "exe remains present with the expected product version after reinstall" (
       $null -ne $afterReinstallInfo -and $afterReinstallInfo.ProductVersion -eq $builtInfo.ProductVersion
     ) "expected='$($builtInfo.ProductVersion)' actual='$($afterReinstallInfo.ProductVersion)'"
   }
@@ -210,7 +246,10 @@ if ($exe) {
   }
   Check "installed exe removed by uninstall" (Wait-Gone $exe) $exe
   Check "Programs and Features entry removed" ($null -eq (Find-Installed)) ""
-  Check ".docx association removed" ((@(Find-AssociationProgIds $installDir)).Count -eq 0) ((@(Find-AssociationProgIds $installDir)) -join "; ")
+  Check "strict .docx association removed" ((@(Find-DocxAssociations $exe)).Count -eq 0) ((@(Find-DocxAssociations $exe)) -join "; ")
+  if ($Kind -eq "nsis") {
+    Check "namespaced app temp marker cleaned on uninstall" (-not (Test-Path $appTempMarker)) "$appTempMarker still exists"
+  }
   Check "user document untouched by install/uninstall" ((Test-Path $userDoc) -and (Get-FileHash $userDoc -Algorithm SHA256).Hash -eq $userDocHash) ""
   Check "AutoRecover data untouched by uninstall" (Test-Path $recoverMarker) "$recoverMarker missing"
 }

@@ -58,8 +58,8 @@ export function wrap(text: string, maxW: number, size: number, bold = false): st
 export function fit(lines: string[], w: number, h: number, max: number, min = 5, bold = false): { size: number; lines: string[] } {
   const text = lines.join("\n");
   const words = text.split(/\s+/).filter(Boolean);
-  for (let s = max; s >= min; s -= 0.5) {
-    if (!words.every((x) => measure(x, s, bold) <= w + 0.5)) continue; // never break inside a word while a smaller size fits
+  for (let s = max; s >= Math.max(min, 9); s -= 0.5) {
+    if (!words.every((x) => measure(x, s, bold) <= w + 0.5)) continue; // never break inside a word while a readable (>=9px) size fits
     const ls = wrap(text, w, s, bold);
     if (ls.length * s * 1.18 <= h) return { size: s, lines: ls };
   }

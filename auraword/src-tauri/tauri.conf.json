@@ -16,18 +16,22 @@
     "longDescription": "AuraWord — настольный текстовый процессор с поддержкой DOCX/OOXML, пагинации, стилей, таблиц, формул, SmartArt, рецензирования и локального автовосстановления.",
     "copyright": "Copyright (c) AuraWord Project",
     "license": "Apache-2.0",
+    "licenseFile": "../../LICENSE",
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": {
+        "template": "installer/installer.nsi",
         "installMode": "currentUser",
         "startMenuFolder": "AuraWord",
         "languages": ["Russian", "English"],
         "displayLanguageSelector": true,
         "headerImage": "installer/header.bmp",
+        "uninstallerHeaderImage": "installer/uninstaller-header.bmp",
         "sidebarImage": "installer/sidebar.bmp",
         "installerHooks": "installer/hooks.nsh",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
       }
     },
     "fileAssociations": [{ "ext": ["docx"], "name": "Документ Word", "role": "Editor", "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }]

@@ -25,7 +25,7 @@ npm run test:guard       # regression-тест guard
 npm run test:binary      # проверки PE/NSIS/MSI-примитивов (без порогов размера)
 npm run test:build-exe   # проверки BUILD_EXE, PE/RT_VERSION, content fingerprint, provenance, Node engines
 npm run test:xsd         # локальная XSD-валидация ECMA-376 (schemas/ooxml, без сети)
-npm run audit:smartart:strict-all  # строгий аудит 78 макетов (сейчас падает: 56 макетов с дефектами)
+npm run audit:smartart:strict-all  # строгий аудит 78 макетов (AW-006: 20 макетов в baseline с ограничениями плотности при длинном/немецком тексте)
 npm run test:e2e && npm run test:shell
 npm run desktop:build    # иконки + tauri build (Windows: EXE, NSIS, MSI)
 cargo fmt --all -- --check && cargo test --workspace && cargo clippy --workspace --all-targets --all-features
@@ -39,7 +39,9 @@ cargo fmt --all -- --check && cargo test --workspace && cargo clippy --workspace
 
 Из корня `npm run build` лишь делегирует в `auraword/` и публикует `dist/index.html` (это **не** Windows EXE).
 
-## Статус
+## Статус (AW-006 «Visual Reset»)
 
-Windows EXE в этой сессии **не собирался** (нет Windows и Rust/Cargo в среде). Подробности патча AW-003 (усиление сборочного пайплайна, структурный анализ XML/OPC в `auraword-core`, безопасность `RecoveryStore`, исправление `FULL_QA.bat` и XSD в CI) — в `auraword/docs/AURAWORD_PATCH_AW003_REPORT.md`.
+- SmartArt аудит усилен (`>= 9 px` во всех сценариях, `drawingN.xml`, сетка пересечений `24×24`); дефекты снижены с **78 → 20** (0 hard failures, 0 OOXML defects, 0 overlaps, 20 плотностных круговых/радиальных/Venn/pie макетов честно оставлены в `smartart-known-defects.json`).
+- Внешняя проверка в **Microsoft Word Desktop**, **LibreOffice**, **ONLYOFFICE** и **Google Docs** в этой Linux-среде **не выполнялась** (`NOT TESTED` / `BLOCKED`).
+- Сборка Windows EXE / NSIS / MSI (`makensis`, `cargo fmt`/`test`/`clippy`) в этой Linux-среде **`BLOCKED`** (нет Windows/Rust/NSIS). Подробности — в `auraword/docs/AW006_AUDIT.md` и `auraword/docs/AW006_RELEASE_REPORT.md`.
 
