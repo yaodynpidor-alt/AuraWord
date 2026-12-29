@@ -11,6 +11,7 @@ import { CM, PAGE_CM, type AppCtx, type PageSize } from "./types";
 import { fontDialog, openParagraphDialog } from "./dialogs";
 import { ShapeGallery, ShapeFormat } from "./shapes/ShapeUI";
 import { PRESETS, eqSpan } from "./math/equation";
+import { buildCellGrid, deleteLogicalColumns, deleteLogicalRows, insertLogicalColumns, insertLogicalRow } from "./tableGrid";
 export { openParagraphDialog };
 
 /* ============ helpers ============ */
@@ -49,17 +50,19 @@ export function tableOp(c: AppCtx, op: string) {
   if (!cell) return c.toast("Поставьте курсор в ячейку таблицы");
   const row = cell.parentElement as HTMLTableRowElement;
   const table = cell.closest("table") as HTMLTableElement;
-  const idx = cell.cellIndex;
-  const colCount = (r: HTMLTableRowElement) => Array.from(r.cells).reduce((s, x) => s + (x.colSpan || 1), 0);
-  const mkRow = (asHeader = false) => {
-    const r = document.createElement("tr");
-    const n = colCount(row);
-    for (let i = 0; i < n; i++) {
-      const el = document.createElement(asHeader ? "th" : "td");
-      el.innerHTML = "<br>";
-      r.appendChild(el);
-    }
-    return r;
+  const anchorCells = (() => {
+    const sel = cellsOfSelection().filter((x) => table.contains(x));
+    return sel.length ? sel : [cell];
+  })();
+  const focusCell = (el: HTMLTableCellElement | null) => {
+    if (!el) return;
+    const s = window.getSelection();
+    if (!s) return;
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    r.collapse(true);
+    s.removeAllRanges();
+    s.addRange(r);
   };
   const setStylePreset = (preset: "" | "none" | "banded" | "modern" | "emerald" | "amber" | "slate" | "indigo") => {
     const opts = Array.from(table.classList).filter((k) => k.startsWith("opt-"));
@@ -67,29 +70,22 @@ export function tableOp(c: AppCtx, op: string) {
   };
   switch (op) {
     case "rowAbove":
-      row.before(mkRow());
+      focusCell(insertLogicalRow(table, anchorCells, "above"));
       break;
     case "rowBelow":
-      row.after(mkRow());
+      focusCell(insertLogicalRow(table, anchorCells, "below"));
       break;
     case "colLeft":
+      focusCell(insertLogicalColumns(table, anchorCells, "left"));
+      break;
     case "colRight":
-      Array.from(table.rows).forEach((r) => {
-        const ref = r.cells[idx];
-        const tag = ref?.tagName === "TH" ? "th" : "td";
-        const el = document.createElement(tag);
-        el.innerHTML = "<br>";
-        if (ref) op === "colLeft" ? ref.before(el) : ref.after(el);
-        else r.appendChild(el);
-      });
+      focusCell(insertLogicalColumns(table, anchorCells, "right"));
       break;
     case "delRow":
-      if (table.rows.length <= 1) table.remove();
-      else row.remove();
+      deleteLogicalRows(table, anchorCells);
       break;
     case "delCol":
-      if (row.cells.length <= 1) table.remove();
-      else Array.from(table.rows).forEach((r) => r.cells[idx]?.remove());
+      deleteLogicalColumns(table, anchorCells);
       break;
     case "delTable":
       table.remove();
@@ -133,33 +129,90 @@ export function tableOp(c: AppCtx, op: string) {
       const cs = cell.colSpan || 1;
       const rs = cell.rowSpan || 1;
       if (cs <= 1 && rs <= 1) return c.toast("Ячейка не объединена");
+      const grid = buildCellGrid(table);
+      const pos = grid.byCell.get(cell);
       if (cs > 1) {
         const td = document.createElement(cell.tagName.toLowerCase());
         td.innerHTML = "<br>";
         cell.colSpan = cs - 1;
         cell.after(td);
-      } else if (rs > 1) {
+      } else if (rs > 1 && pos) {
         cell.rowSpan = rs - 1;
-        const targetRow = table.rows[row.rowIndex + rs - 1];
+        const targetR = pos.r0 + rs - 1;
+        const targetRow = grid.rows[targetR];
         if (targetRow) {
           const td = document.createElement(cell.tagName.toLowerCase());
           td.innerHTML = "<br>";
-          const ref = targetRow.cells[idx];
-          if (ref) ref.before(td);
+          const refPos = grid.list.filter((p) => p.r0 === targetR && p.c0 > pos.c0).sort((a, b) => a.c0 - b.c0)[0];
+          if (refPos) targetRow.insertBefore(td, refPos.cell);
           else targetRow.appendChild(td);
         }
       }
       break;
     }
     case "header": {
+      const inHead = row.parentElement?.tagName.toLowerCase() === "thead";
       const hasTh = row.querySelectorAll("th").length > 0 && row.querySelectorAll("td").length === 0;
+      const makeOff = inHead || hasTh;
       Array.from(row.cells).forEach((el) => {
-        const next = document.createElement(hasTh ? "td" : "th");
+        const next = document.createElement(makeOff ? "td" : "th");
         Array.from(el.attributes).forEach((a) => next.setAttribute(a.name, a.value));
         next.innerHTML = el.innerHTML;
         el.replaceWith(next);
       });
-      table.classList.toggle("opt-hdr", !hasTh);
+      if (makeOff) {
+        const tb = table.tBodies[0] ?? table.appendChild(document.createElement("tbody"));
+        if (row.parentElement?.tagName.toLowerCase() === "thead") {
+          const thead = row.parentElement;
+          tb.insertBefore(row, tb.firstChild);
+          if (!thead.querySelector("tr")) thead.remove();
+        }
+        table.classList.toggle("opt-hdr", !!table.tHead?.rows.length);
+      } else {
+        let thead = table.tHead;
+        if (!thead) {
+          thead = document.createElement("thead");
+          const cg = table.querySelector(":scope > colgroup");
+          if (cg) cg.after(thead);
+          else table.insertBefore(thead, table.firstChild);
+        }
+        // Move rows up to and including `row` if row is the first body row; otherwise move `row` directly
+        const tb = table.tBodies[0];
+        if (tb && tb.rows[0] === row) {
+          thead.appendChild(row);
+        } else {
+          thead.insertBefore(row, thead.firstChild);
+        }
+        table.classList.add("opt-hdr");
+      }
+      break;
+    }
+    case "cantSplit": {
+      const isAvoid = row.style.breakInside === "avoid" || row.getAttribute("data-cant-split") === "1";
+      row.style.breakInside = isAvoid ? "" : "avoid";
+      row.style.pageBreakInside = isAvoid ? "" : "avoid";
+      if (isAvoid) row.removeAttribute("data-cant-split");
+      else row.setAttribute("data-cant-split", "1");
+      c.toast(isAvoid ? "Разрыв строки разрешён" : "Запрет разрыва строки включён");
+      break;
+    }
+    case "splitTable": {
+      const allRows = Array.from(table.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")) as HTMLTableRowElement[];
+      const splitIdx = allRows.indexOf(row);
+      if (splitIdx <= 0) { c.toast("Нельзя разделить по первой строке"); break; }
+      const newTbl = document.createElement("table");
+      newTbl.className = table.className;
+      newTbl.style.cssText = table.style.cssText;
+      const cg = table.querySelector(":scope > colgroup");
+      if (cg) newTbl.appendChild(cg.cloneNode(true));
+      const newTb = document.createElement("tbody");
+      newTbl.appendChild(newTb);
+      for (let i = splitIdx; i < allRows.length; i++) newTb.appendChild(allRows[i]);
+      const p = document.createElement("p");
+      p.innerHTML = "<br>";
+      table.after(p, newTbl);
+      focusCell(newTb.rows[0]?.cells[0] ?? null);
+      c.toast("Таблица разделена");
       break;
     }
     case "grid":
@@ -206,10 +259,17 @@ export function tableOp(c: AppCtx, op: string) {
       table.style.tableLayout = "fixed";
       break;
     case "distCols": {
-      const n = table.rows[0]?.cells.length || 1;
+      const grid = buildCellGrid(table);
+      const n = Math.max(1, grid.maxC);
+      const w = 100 / n;
       table.style.width = "100%";
       table.style.tableLayout = "fixed";
-      Array.from(table.rows[0]?.cells ?? []).forEach((x) => (x.style.width = (100 / n).toFixed(2) + "%"));
+      const cg = table.querySelector(":scope > colgroup");
+      if (cg) cg.innerHTML = Array.from({ length: n }, () => `<col style="width:${w.toFixed(2)}%">`).join("");
+      grid.list.forEach((p) => {
+        const spanW = (w * (p.c1 - p.c0 + 1)).toFixed(2) + "%";
+        if (p.r0 === 0 || p.cell.style.width) p.cell.style.width = spanW;
+      });
       break;
     }
     case "distRows": {
@@ -227,14 +287,13 @@ export function tableOp(c: AppCtx, op: string) {
     case "borderBox":
       table.classList.remove("none");
       {
-        const rows = Array.from(table.rows), nr = rows.length;
-        rows.forEach((r, ri) => Array.from(r.cells).forEach((x, ci) => {
-          const nc = r.cells.length;
-          x.style.borderTop = ri === 0 ? "1.5px solid #0f4761" : "none";
-          x.style.borderBottom = ri === nr - 1 ? "1.5px solid #0f4761" : "none";
-          x.style.borderLeft = ci === 0 ? "1.5px solid #0f4761" : "none";
-          x.style.borderRight = ci === nc - 1 ? "1.5px solid #0f4761" : "none";
-        }));
+        const grid = buildCellGrid(table);
+        grid.list.forEach((p) => {
+          p.cell.style.borderTop = p.r0 === 0 ? "1.5px solid #0f4761" : "none";
+          p.cell.style.borderBottom = p.r1 === grid.maxR - 1 ? "1.5px solid #0f4761" : "none";
+          p.cell.style.borderLeft = p.c0 === 0 ? "1.5px solid #0f4761" : "none";
+          p.cell.style.borderRight = p.c1 === grid.maxC - 1 ? "1.5px solid #0f4761" : "none";
+        });
       }
       break;
     case "borderNone":
@@ -422,24 +481,43 @@ function Home({ c }: { c: AppCtx }) {
     <>
       <Group label="Отменить">
         <div className="rb-stack">
-          <Sq icon="undo" iconSize={16} title="Отменить (Ctrl+Z)" disabled={!ed.hist.undo || ro} onClick={() => ed.exec("undo")} />
-          <Sq icon="redo" iconSize={16} title="Повторить (Ctrl+Y)" disabled={!ed.hist.redo || ro} onClick={() => ed.exec("redo")} />
+          <div style={{ display: "flex", alignItems: "center" }}>
+            <Sq icon="undo" iconSize={16} title="Отменить (Ctrl+Z)" disabled={!ed.hist.undo || ro} onClick={() => ed.exec("undo")} />
+            <Pop trigger={({ toggle }) => (
+              <button type="button" className="rb-combo-chev" style={{ width: 12, padding: 0 }} disabled={!ed.hist.undo || ro} onClick={toggle} title="Журнал отмены"><ChevIcon /></button>
+            )}>
+              {(close) => (
+                <div style={{ width: 220, maxHeight: 240, overflowY: "auto" }}>
+                  <div className="menu-head">История действий</div>
+                  {ed.histLabels.map((h) => (
+                    <MenuItem key={h.idx} label={h.label} onClick={() => { ed.undoTo(Math.max(0, h.idx - 1)); close(); }} />
+                  ))}
+                </div>
+              )}
+            </Pop>
+          </div>
+          <Sq icon="redo" iconSize={16} title="Повторить (Ctrl+Y) / F4 — повтор действия" disabled={!ed.hist.redo || ro} onClick={() => ed.exec("redo")} />
         </div>
       </Group>
-      <Group label="Буфер обмена">
+      <Group label="Буфер обмена" launcher onLauncher={() => c.setClipboardPane(!c.clipboardPane)}>
         <BigSplit icon="paste" label="Вставить" title="Вставить (Ctrl+V)" menuTitle="Параметры вставки" disabled={ro} onMain={() => ed.paste()}
           menu={(close) => (
-            <div style={{ width: 240 }}>
+            <div style={{ width: 250 }}>
               <MenuItem icon="paste" label="Вставить" hint="Ctrl+V" onClick={() => { ed.paste(); close(); }} />
               <MenuItem icon="paste" label="Сохранить исходное форматирование" onClick={() => { ed.paste("keep"); close(); }} />
               <MenuItem icon="paste" label="Объединить форматирование" onClick={() => { ed.paste("merge"); close(); }} />
               <MenuItem icon="list" label="Сохранить только текст" hint="Ctrl+Shift+V" onClick={() => { ed.paste("text"); close(); }} />
+              <MenuSep />
+              <MenuItem icon="settings" label="Специальная вставка…" hint="Ctrl+Alt+V" onClick={() => { c.openPasteSpecialModal(); close(); }} />
+              <MenuItem icon="copy" label="Буфер обмена (история)" onClick={() => { c.setClipboardPane(!c.clipboardPane); close(); }} />
             </div>
           )} />
         <div className="rb-col">
           <SmallRow icon="cut" label="Вырезать" disabled={noSel || ro} onClick={ed.cut} />
           <SmallRow icon="copy" label="Копировать" disabled={noSel} onClick={ed.copy} />
-          <SmallRow icon="painter" label="Форматирование по образцу" onClick={ed.startPainter} disabled={ro} />
+          <div onDoubleClick={() => !ro && ed.startPainter(true)} title="Одинарный клик — один раз; двойной — липкий режим (Esc — выход)">
+            <SmallRow icon="painter" label={ed.painterSticky ? "Образец (липкий)" : "Форматирование по образцу"} open={ed.painterOn} onClick={() => ed.startPainter(false)} disabled={ro} />
+          </div>
         </div>
       </Group>
       <Group label="Шрифт" launcher onLauncher={() => fontDialog(c)}>
@@ -486,19 +564,25 @@ function Home({ c }: { c: AppCtx }) {
                 {[["disc", "●  Круглый"], ["circle", "○  Окружность"], ["square", "■  Квадрат"]].map(([t, l]) => (
                   <MenuItem key={t} label={l} onClick={() => { ed.exec("insertUnorderedList"); ed.applyBlock((el) => { (el.closest("ul") as HTMLElement | null)?.style.setProperty("list-style-type", t); }); close(); }} />
                 ))}
-                <MenuSep /><MenuItem label="Нет" onClick={() => { if (f.ul) ed.exec("insertUnorderedList"); close(); }} />
+                <MenuSep />
+                <MenuItem label="Определить новый маркер…" onClick={() => { close(); c.openListModal("bullets"); }} />
+                <MenuItem label="Нет" onClick={() => { if (f.ul) ed.exec("insertUnorderedList"); close(); }} />
               </div>)} />
             <Split icon="numbering" title="Нумерация" active={f.ol} onMain={() => ed.exec("insertOrderedList")}
-              menu={(close) => (<div style={{ width: 210 }}>
+              menu={(close) => (<div style={{ width: 225 }}>
                 {[["decimal", "1. 2. 3."], ["lower-alpha", "a) b) c)"], ["upper-alpha", "A. B. C."], ["lower-roman", "i. ii. iii."], ["upper-roman", "I. II. III."]].map(([t, l]) => (
                   <MenuItem key={t} label={l} onClick={() => { ed.exec("insertOrderedList"); ed.applyBlock((el) => { (el.closest("ol") as HTMLElement | null)?.style.setProperty("list-style-type", t); }); close(); }} />
                 ))}
-                <MenuSep /><MenuItem label="Нет" onClick={() => { if (f.ol) ed.exec("insertOrderedList"); close(); }} />
+                <MenuSep />
+                <MenuItem label="Определить новый формат номера…" onClick={() => { close(); c.openListModal("numbers"); }} />
+                <MenuItem label="Нет" onClick={() => { if (f.ol) ed.exec("insertOrderedList"); close(); }} />
               </div>)} />
             <Split icon="multilevel" title="Многоуровневый список" narrow onMain={() => ed.exec("insertOrderedList")}
-              menu={(close) => (<div style={{ width: 230 }}>
+              menu={(close) => (<div style={{ width: 250 }}>
                 <MenuItem label="Увеличить уровень (Tab)" onClick={() => { ed.exec("indent"); close(); }} />
                 <MenuItem label="Уменьшить уровень (Shift+Tab)" onClick={() => { ed.exec("outdent"); close(); }} />
+                <MenuSep />
+                <MenuItem label="Определить новый многоуровневый список…" onClick={() => { close(); c.openListModal("multi"); }} />
               </div>)} />
             <Sq icon="sort" title="Сортировка" onClick={() => sortParagraphs(c)} />
             <Sq icon="outdent" title="Уменьшить отступ" onClick={() => ed.exec("outdent")} />
@@ -532,14 +616,14 @@ function Home({ c }: { c: AppCtx }) {
                 {[["borderBottom", "Нижняя граница"], ["borderTop", "Верхняя граница"], ["borderLeft", "Левая граница"], ["borderRight", "Правая граница"], ["border", "Все границы"], ["none", "Нет границы"]].map(([k, l]) => (
                   <MenuItem key={k} label={l} onClick={() => { ed.applyBlock((el) => { if (k === "none") { el.style.border = "none"; el.style.padding = ""; } else { (el.style as unknown as Record<string, string>)[k] = "1px solid #000"; } }); close(); }} />
                 ))}
-                <MenuSep /><MenuItem label="Границы и заливка…" onClick={() => { close(); openParagraphDialog(c); }} />
+                <MenuSep /><MenuItem label="Границы и заливка…" onClick={() => { close(); c.openBordersModal(); }} />
               </div>)} />
             <Split icon="shading" title="Заливка абзаца" barColor={shadeC} onMain={() => ed.applyBlock((el) => { el.style.backgroundColor = shadeC; })}
               menu={(close) => <ColorGrid noneLabel="Нет цвета" close={close} onPick={(col) => { if (col) setShadeC(col); ed.applyBlock((el) => { el.style.backgroundColor = col ?? ""; }); }} />} />
           </div>
         </div>
       </Group>
-      <Group label="Стили">
+      <Group label="Стили" launcher onLauncher={() => c.setStylesPane(!c.stylesPane)}>
         <div className="rb-styles">
           {STYLES.slice(0, 3).map((s) => (
             <button key={s.id} className={"style-card" + (f.style === s.id ? " sel" : "")} onClick={() => ed.applyStyle(s.id)} title={s.label}>
@@ -566,6 +650,9 @@ function Home({ c }: { c: AppCtx }) {
                   </div>
                 ))}
                 <MenuSep />
+                <MenuItem icon="plus" label="Создать стиль…" onClick={() => { close(); c.openStyleModal(); }} />
+                <MenuItem label="Панель стилей" checked={c.stylesPane} onClick={() => { close(); c.setStylesPane(!c.stylesPane); }} />
+                <MenuItem label="Организатор стилей…" onClick={() => { close(); c.openOrganizerModal(); }} />
                 <MenuItem icon="clear" label="Очистить формат выделенного фрагмента" onClick={() => { ed.clearFormat(); close(); }} />
               </div>
             )}
@@ -574,12 +661,22 @@ function Home({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Редактирование">
         <div className="rb-col">
-          <SmallRow icon="find" label="Найти" onClick={() => c.openFind(false)} />
-          <SmallRow icon="replace" label="Заменить" onClick={() => c.openFind(true)} />
+          <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="find" label="Найти" chev onClick={toggle} />}>
+            {(close) => (
+              <div style={{ width: 220 }}>
+                <MenuItem icon="find" label="Найти" hint="Ctrl+F" onClick={() => { c.openFind(false); close(); }} />
+                <MenuItem icon="find" label="Расширенный поиск…" onClick={() => { c.openAdvFindModal(false); close(); }} />
+                <MenuItem icon="navigation" label="Перейти…" hint="Ctrl+G" onClick={() => { c.openGoToModal(); close(); }} />
+              </div>
+            )}
+          </Pop>
+          <SmallRow icon="replace" label="Заменить" onClick={() => c.openAdvFindModal(true)} />
           <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="select" label="Выделить" chev onClick={toggle} />}>
             {(close) => (
-              <div style={{ width: 190 }}>
+              <div style={{ width: 230 }}>
                 <MenuItem label="Выделить все" hint="Ctrl+A" onClick={() => { ed.exec("selectAll"); close(); }} />
+                <MenuItem label="Выделить текст с похожим форматом" onClick={() => { ed.selectSimilarFormatting(); close(); }} />
+                <MenuItem label="Выбрать все объекты" onClick={() => { ed.selectAllObjects(); close(); }} />
               </div>
             )}
           </Pop>
@@ -660,10 +757,8 @@ function TablePicker({ c, close }: { c: AppCtx; close: () => void }) {
         })}
       </div>
       <MenuSep />
-      <MenuItem icon="table" label="Вставить таблицу…" onClick={() => {
-        close();
-        c.ask("Вставка таблицы", [{ key: "c", label: "Число столбцов", value: "5", type: "number" }, { key: "r", label: "Число строк", value: "2", type: "number" }], "ОК").then((v) => v && c.ed.insertHTML(tableHTML(Math.max(1, +v.r || 1), Math.max(1, +v.c || 1))));
-      }} />
+      <MenuItem icon="table" label="Вставить таблицу…" onClick={() => { close(); c.openInsertTableModal(); }} />
+      <MenuItem icon="list" label="Преобразовать в таблицу…" onClick={() => { close(); c.openConvertTextTableModal(); }} />
     </div>
   );
 }
@@ -807,17 +902,26 @@ function Insert({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="symbol" label="Символ" chev onClick={toggle} />}>
           {(close) => (
-            <div className="p-2 grid gap-[2px]" style={{ gridTemplateColumns: "repeat(10, 26px)" }}>
-              {SYMBOLS.map((s, i) => <button key={i} className="sym-cell" onClick={() => { ed.exec("insertText", s); close(); }}>{s}</button>)}
+            <div style={{ width: 278 }}>
+              <div className="p-2 grid gap-[2px]" style={{ gridTemplateColumns: "repeat(10, 26px)" }}>
+                {SYMBOLS.map((s, i) => <button key={i} className="sym-cell" onClick={() => { ed.exec("insertText", s); close(); }}>{s}</button>)}
+              </div>
+              <MenuSep />
+              <MenuItem label="Другие символы…" onClick={() => { close(); c.openSymbolModal("symbols"); }} />
             </div>
           )}
         </Pop>
+        <Big icon="fontColor" label="Буквица" onClick={() => c.openDropCapModal()} />
       </Group>
       <Group label="Эмодзи">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="emoji" label="Эмодзи" chev onClick={toggle} />}>
           {(close) => (
-            <div className="p-2 grid gap-[2px]" style={{ gridTemplateColumns: "repeat(8, 30px)" }}>
-              {EMOJIS.map((s, i) => <button key={i} className="sym-cell" style={{ fontSize: 18 }} onClick={() => { ed.exec("insertText", s); close(); }}>{s}</button>)}
+            <div style={{ width: 262 }}>
+              <div className="p-2 grid gap-[2px]" style={{ gridTemplateColumns: "repeat(8, 30px)" }}>
+                {EMOJIS.map((s, i) => <button key={i} className="sym-cell" style={{ fontSize: 18 }} onClick={() => { ed.exec("insertText", s); close(); }}>{s}</button>)}
+              </div>
+              <MenuSep />
+              <MenuItem label="Все эмодзи и категории…" onClick={() => { close(); c.openSymbolModal("emoji"); }} />
             </div>
           )}
         </Pop>
@@ -838,7 +942,7 @@ function Layout({ c }: { c: AppCtx }) {
   ];
   return (
     <>
-      <Group label="Параметры страницы">
+      <Group label="Параметры страницы" launcher onLauncher={c.openPageSetupModal}>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="margins" label="Поля" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 360 }}>
@@ -846,9 +950,7 @@ function Layout({ c }: { c: AppCtx }) {
                 <MenuItem key={n} icon="margins" label={<span><b>{n}</b><br /><span className="text-[11px] text-[#616161]">{d}</span></span>} onClick={() => { mg(...v); close(); }} />
               ))}
               <MenuSep />
-              <MenuItem icon="settings" label="Настраиваемые поля…" onClick={() => { close(); c.ask("Параметры страницы — поля", [
-                { key: "t", label: "Верхнее (см)", value: String(page.margins.t), type: "number" }, { key: "b", label: "Нижнее (см)", value: String(page.margins.b), type: "number" },
-                { key: "l", label: "Левое (см)", value: String(page.margins.l), type: "number" }, { key: "r", label: "Правое (см)", value: String(page.margins.r), type: "number" }]).then((r) => r && mg(+r.t, +r.r, +r.b, +r.l)); }} />
+              <MenuItem icon="settings" label="Настраиваемые поля и переплёт…" onClick={() => { close(); c.openPageSetupModal(); }} />
             </div>
           )}
         </Pop>
@@ -869,13 +971,17 @@ function Layout({ c }: { c: AppCtx }) {
               {page.customCm && (
                 <MenuItem label={<span><b>Пользовательский</b> <span className="text-[11px] text-[#616161]">{page.customCm[0]} × {page.customCm[1]} см</span></span>} checked onClick={close} />
               )}
+              <MenuSep />
+              <MenuItem icon="settings" label="Другие размеры бумаги…" onClick={() => { close(); c.openPageSetupModal(); }} />
             </div>
           )}
         </Pop>
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="columns" label="Столбцы" chev onClick={toggle} />}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="columns" label="Колонки" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 170 }}>
-              {([1, 2, 3] as const).map((n) => <MenuItem key={n} label={["Один", "Два", "Три"][n - 1]} checked={page.columns === n} onClick={() => { c.setPage({ columns: n }); close(); }} />)}
+            <div style={{ width: 210 }}>
+              {([1, 2, 3] as const).map((n) => <MenuItem key={n} label={["Одна", "Две", "Три"][n - 1]} checked={page.columns === n} onClick={() => { c.setPage({ columns: n, colWidthsCm: undefined }); close(); }} />)}
+              <MenuSep />
+              <MenuItem icon="settings" label="Другие колонки…" onClick={() => { close(); c.openColumnsModal(); }} />
             </div>
           )}
         </Pop>
@@ -894,9 +1000,13 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="lineNumbers" label={"Нумерация\nстрок"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 200 }}>
+            <div style={{ width: 230 }}>
               <MenuItem label="Нет" checked={!page.lineNumbers} onClick={() => { c.setPage({ lineNumbers: false }); close(); }} />
-              <MenuItem label="Непрерывная" checked={page.lineNumbers} onClick={() => { c.setPage({ lineNumbers: true }); close(); }} />
+              <MenuItem label="Непрерывная" checked={page.lineNumbers && (!page.lineNumRestart || page.lineNumRestart === "continuous")} onClick={() => { c.setPage({ lineNumbers: true, lineNumRestart: "continuous" }); close(); }} />
+              <MenuItem label="На каждой странице" checked={page.lineNumbers && page.lineNumRestart === "newPage"} onClick={() => { c.setPage({ lineNumbers: true, lineNumRestart: "newPage" }); close(); }} />
+              <MenuItem label="В каждом разделе" checked={page.lineNumbers && page.lineNumRestart === "newSection"} onClick={() => { c.setPage({ lineNumbers: true, lineNumRestart: "newSection" }); close(); }} />
+              <MenuSep />
+              <MenuItem icon="settings" label="Параметры нумерации…" onClick={() => { close(); c.openPageSetupModal(); }} />
             </div>
           )}
         </Pop>
@@ -916,17 +1026,9 @@ function Layout({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Фон страницы">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageBorders" label={"Границы\nстраницы"} chev onClick={toggle} />}>
-          {(close) => (
-            <div style={{ width: 190 }}>
-              <MenuItem label="Нет" checked={!page.borders} onClick={() => { c.setPage({ borders: false }); close(); }} />
-              <MenuItem label="Рамка" checked={page.borders} onClick={() => { c.setPage({ borders: true }); close(); }} />
-            </div>
-          )}
-        </Pop>
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageColor" label={"Цвет\nстраницы"} chev onClick={toggle} />}>
-          {(close) => <ColorGrid noneLabel="Нет цвета" close={close} onPick={(col) => c.setPage({ color: col ?? "#ffffff" })} />}
-        </Pop>
+        <Big icon="textEffects" label="Подложка" onClick={c.openWatermarkModal} />
+        <Big icon="pageBorders" label={"Границы\nстраницы"} onClick={() => c.openPageBgBorderModal("border")} />
+        <Big icon="pageColor" label={"Цвет\nстраницы"} onClick={() => c.openPageBgBorderModal("bg")} />
       </Group>
     </>
   );
@@ -1237,7 +1339,23 @@ function TableTab({ c }: { c: AppCtx }) {
         <Big icon="trash" label={"Удалить\nтаблицу"} onClick={op("delTable")} />
       </Group>
       <Group label="Объединение">
-        <div className="rb-col"><SmallRow icon="table" label="Объединить ячейки" onClick={op("merge")} /><SmallRow icon="table" label="Разделить ячейку" onClick={op("split")} /><SmallRow icon="toc" label="Строка заголовка" onClick={op("header")} /></div>
+        <div className="rb-col">
+          <SmallRow icon="table" label="Объединить ячейки" onClick={op("merge")} />
+          <SmallRow icon="table" label="Разделить ячейку" onClick={op("split")} />
+          <SmallRow icon="breaks" label="Разделить таблицу" onClick={op("splitTable")} />
+        </div>
+        <div className="rb-col">
+          <SmallRow icon="toc" label="Строка заголовка" onClick={op("header")} />
+          <SmallRow icon="pageBreak" label="Не разрывать строку" onClick={op("cantSplit")} />
+          <SmallRow icon="settings" label="Свойства таблицы…" onClick={c.openTablePropsModal} />
+        </div>
+      </Group>
+      <Group label="Данные">
+        <div className="rb-col">
+          <SmallRow icon="sort" label="Сортировка…" onClick={c.openTableSortModal} />
+          <SmallRow icon="list" label="В текст / из текста…" onClick={c.openConvertTextTableModal} />
+          <SmallRow icon="equation" label="Формула…" onClick={c.openTableFormulaModal} />
+        </div>
       </Group>
       <Group label="Размер и автоподбор">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="size" label={"Авто-\nподбор"} chev onClick={toggle} />}>

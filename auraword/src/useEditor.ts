@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { sanitizeExternal, sanitizeInternal } from "./sanitize";
 import { embedExternalImages } from "./images";
 import { loadPastePrefs, savePastePrefs, transformPasteHtml, type PasteMode, type PastePrefs } from "./paste";
+import { tryAutoCorrectOnKey } from "./autocorrect";
+import { matchSymbolShortcut } from "./fonts";
+import { applySemanticStyleToBlock, getStyleById, matchStyleShortcut } from "./stylesStore";
 
 export interface PasteOptionsState {
   mode: PasteMode;
@@ -9,6 +12,14 @@ export interface PasteOptionsState {
   top: number;
   left: number;
   data: { html?: string; text?: string; image?: string };
+}
+
+export interface ClipItem {
+  id: string;
+  text: string;
+  html: string;
+  time: string;
+  pinned?: boolean;
 }
 
 export interface Fmt {
@@ -129,7 +140,11 @@ export function useEditor(toast: (m: string) => void) {
   const saved = useRef<Range | null>(null);
   const tracking = useRef(false);
   const painter = useRef<null | Record<string, string>>(null);
+  const painterModeRef = useRef<"off" | "once" | "sticky">("off");
   const [painterOn, setPainterOn] = useState(false);
+  const [painterSticky, setPainterSticky] = useState(false);
+  const [clipboardItems, setClipboardItems] = useState<ClipItem[]>([]);
+  const lastActionRef = useRef<null | { kind: "exec"; cmd: string; val?: string } | { kind: "style"; id: string }>(null);
   const [pastePrefs, setPastePrefsState] = useState<PastePrefs>(() => loadPastePrefs());
   const pastePrefsRef = useRef<PastePrefs>(pastePrefs);
   pastePrefsRef.current = pastePrefs;
@@ -162,8 +177,9 @@ export function useEditor(toast: (m: string) => void) {
    * the browser's native undo cannot see). A logical operation = one snapshot = one Ctrl+Z step. Native undo is never used (beforeinput
    * historyUndo/historyRedo are intercepted), so Ribbon, context menu, Mini Toolbar, dialogs and hot keys share one behaviour.
    * Typing is grouped by pauses (400 ms); every other command is flushed + recorded immediately. */
-  interface Snap { html: string; sel: { s: number[]; so: number; e: number[]; eo: number } | null }
-  const H = useRef({ stack: [] as Snap[], idx: -1, timer: 0 as number, size: 0, batch: 0 });
+  interface Snap { html: string; sel: { s: number[]; so: number; e: number[]; eo: number } | null; label?: string }
+  const H = useRef({ stack: [] as Snap[], idx: -1, timer: 0 as number, size: 0, batch: 0, nextLabel: "" });
+  const [histLabels, setHistLabels] = useState<{ idx: number; label: string }[]>([]);
   const norm = (html: string) => html.replace(/ class="([^"]*)"/g, (_m, c: string) => { const t = c.split(/\s+/).filter((x) => x && x !== "sel" && x !== "is-sel" && x !== "ed"); return t.length ? ` class="${t.join(" ")}"` : ""; });
   const pathOf = (n: Node | null): number[] | null => {
     const root = ref.current; const p: number[] = [];
@@ -178,8 +194,16 @@ export function useEditor(toast: (m: string) => void) {
     const s = pathOf(r.startContainer), e = pathOf(r.endContainer);
     return s && e ? { s, so: r.startOffset, e, eo: r.endOffset } : null;
   };
-  const publish = () => setHist({ undo: H.current.idx > 0, redo: H.current.idx < H.current.stack.length - 1 });
-  const record = useCallback(() => {
+  const publish = () => {
+    const h = H.current;
+    setHist({ undo: h.idx > 0, redo: h.idx < h.stack.length - 1 });
+    const list: { idx: number; label: string }[] = [];
+    for (let i = h.idx; i >= Math.max(1, h.idx - 14); i--) {
+      list.push({ idx: i, label: h.stack[i]?.label || "Правка текста" });
+    }
+    setHistLabels(list);
+  };
+  const record = useCallback((label?: string) => {
     const root = ref.current; if (!root) return;
     const h = H.current;
     if (h.batch) return; // inside batch(): the whole group is recorded once at the end
@@ -187,7 +211,9 @@ export function useEditor(toast: (m: string) => void) {
     const html = norm(root.innerHTML);
     if (h.idx >= 0 && h.stack[h.idx].html === html) { h.stack[h.idx].sel = captureSel(); return; }
     h.stack.length = h.idx + 1;
-    h.stack.push({ html, sel: captureSel() }); h.idx++;
+    const finalLabel = label || h.nextLabel || "Ввод текста";
+    h.nextLabel = "";
+    h.stack.push({ html, sel: captureSel(), label: finalLabel }); h.idx++;
     h.size += html.length;
     while (h.stack.length > 200 || (h.size > 80e6 && h.stack.length > 2)) { h.size -= h.stack[0].html.length; h.stack.shift(); h.idx--; }
     publish();
@@ -223,6 +249,7 @@ export function useEditor(toast: (m: string) => void) {
   }, [record, touch]);
   const undo = useCallback(() => { dismissPasteOptions(); record(); const h = H.current; if (h.idx > 0) goto(h.idx - 1); }, [record, goto, dismissPasteOptions]);
   const redo = useCallback(() => { dismissPasteOptions(); record(); const h = H.current; if (h.idx < h.stack.length - 1) goto(h.idx + 1); }, [record, goto, dismissPasteOptions]);
+  const undoTo = useCallback((idx: number) => { dismissPasteOptions(); record(); const h = H.current; if (idx >= 0 && idx < h.stack.length) goto(idx); }, [record, goto, dismissPasteOptions]);
 
   const computeStats = useCallback(() => {
     const root = ref.current;
@@ -335,6 +362,22 @@ export function useEditor(toast: (m: string) => void) {
       if (cmd === "undo") return undo();
       if (cmd === "redo") return redo();
       if (cmd !== "insertHTML" && cmd !== "insertText") dismissPasteOptions();
+      H.current.nextLabel =
+        cmd === "bold" ? "Полужирный" :
+        cmd === "italic" ? "Курсив" :
+        cmd === "underline" ? "Подчёркивание" :
+        cmd === "strikeThrough" ? "Зачёркивание" :
+        cmd === "foreColor" ? "Цвет текста" :
+        cmd === "hiliteColor" ? "Цвет выделения" :
+        cmd === "fontName" ? "Шрифт" :
+        cmd === "fontSize" ? "Размер шрифта" :
+        cmd === "insertUnorderedList" ? "Маркированный список" :
+        cmd === "insertOrderedList" ? "Нумерованный список" :
+        cmd.startsWith("justify") ? "Выравнивание" :
+        cmd === "insertHTML" ? "Вставка" : cmd;
+      if (cmd !== "insertHTML" && cmd !== "insertText") {
+        lastActionRef.current = { kind: "exec", cmd, val };
+      }
       focusKeepSel();
       document.execCommand("styleWithCSS", false, "true");
       document.execCommand(cmd, false, val);
@@ -344,6 +387,12 @@ export function useEditor(toast: (m: string) => void) {
     },
     [restore, refresh, computeStats, undo, redo, touch, focusKeepSel, dismissPasteOptions]
   );
+
+  const repeatLastAction = useCallback(() => {
+    const la = lastActionRef.current;
+    if (!la) { toast("Нет действия для повтора (F4)"); return; }
+    if (la.kind === "exec") exec(la.cmd, la.val);
+  }, [exec, toast]);
 
   const insertHTML = useCallback((html: string) => exec("insertHTML", html), [exec]);
 
@@ -576,7 +625,39 @@ export function useEditor(toast: (m: string) => void) {
       toast("Нет доступа к буферу обмена. Используйте Ctrl+V");
     }
   };
-  const startPainter = () => {
+  const addClip = useCallback((text: string, html: string) => {
+    if (!text.trim() && !html.trim()) return;
+    const item: ClipItem = {
+      id: "c-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+      text,
+      html,
+      time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
+    };
+    setClipboardItems((prev) => {
+      if (prev[0] && prev[0].text === text && prev[0].html === html) return prev;
+      const pinned = prev.filter((x) => x.pinned);
+      const rest = prev.filter((x) => !x.pinned).slice(0, 18);
+      return [item, ...pinned, ...rest];
+    });
+  }, []);
+  const togglePinClip = useCallback((id: string) => {
+    setClipboardItems((prev) => prev.map((it) => (it.id === id ? { ...it, pinned: !it.pinned } : it)));
+  }, []);
+  const removeClip = useCallback((id: string) => {
+    setClipboardItems((prev) => prev.filter((it) => it.id !== id));
+  }, []);
+  const clearClips = useCallback(() => {
+    setClipboardItems((prev) => prev.filter((it) => it.pinned));
+  }, []);
+
+  const stopPainter = useCallback(() => {
+    painter.current = null;
+    painterModeRef.current = "off";
+    setPainterOn(false);
+    setPainterSticky(false);
+  }, []);
+  const startPainter = (sticky = false) => {
+    if (painterModeRef.current !== "off" && !sticky) { stopPainter(); return; }
     restore();
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount) return;
@@ -596,8 +677,10 @@ export function useEditor(toast: (m: string) => void) {
       letterSpacing: cs.letterSpacing === "normal" ? "" : cs.letterSpacing,
       textTransform: cs.textTransform === "none" ? "" : cs.textTransform,
     };
+    painterModeRef.current = sticky ? "sticky" : "once";
     setPainterOn(true);
-    toast("Выделите текст, к которому нужно применить формат");
+    setPainterSticky(sticky);
+    toast(sticky ? "Формат по образцу (липкий режим, Esc — выход)" : "Выделите текст, к которому нужно применить формат");
   };
   const applyPainter = () => {
     if (!painter.current) return;
@@ -625,10 +708,40 @@ export function useEditor(toast: (m: string) => void) {
         if (r.commonAncestorContainer.nodeType === 1 && (r.commonAncestorContainer as Element).closest?.(".smartart,svg,[contenteditable='false']")) return;
       }
     });
-    painter.current = null;
-    setPainterOn(false);
+    if (painterModeRef.current !== "sticky") stopPainter();
     refresh();
   };
+
+  const selectSimilarFormatting = useCallback(() => {
+    const root = ref.current;
+    const sel = window.getSelection();
+    if (!root || !sel || !sel.rangeCount) return;
+    const node = sel.anchorNode!;
+    const el = (node.nodeType === 3 ? node.parentElement : node) as HTMLElement;
+    const cs = getComputedStyle(el);
+    const sig = `${cs.fontFamily}|${cs.fontSize}|${cs.fontWeight}|${cs.color}`;
+    const blocks = Array.from(root.querySelectorAll<HTMLElement>("p,h1,h2,h3,h4,h5,h6,li"));
+    const matching = blocks.filter((b) => {
+      const bcs = getComputedStyle(b);
+      return `${bcs.fontFamily}|${bcs.fontSize}|${bcs.fontWeight}|${bcs.color}` === sig;
+    });
+    if (!matching.length) { toast("Похожих фрагментов не найдено"); return; }
+    const r = document.createRange();
+    r.setStartBefore(matching[0]);
+    r.setEndAfter(matching[matching.length - 1]);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    toast(`Выделено блоков с похожим форматом: ${matching.length}`);
+  }, [toast]);
+
+  const selectAllObjects = useCallback(() => {
+    const root = ref.current;
+    if (!root) return;
+    const objs = Array.from(root.querySelectorAll<HTMLElement>(".aw-shape, .smartart, img"));
+    if (!objs.length) { toast("Объектов в документе нет"); return; }
+    objs.forEach((o) => o.classList.add("sel"));
+    toast(`Выделено объектов: ${objs.length}`);
+  }, [toast]);
 
   const changeCase = (mode: "sentence" | "lower" | "upper" | "title" | "toggle") => {
     restore();
@@ -1038,6 +1151,56 @@ export function useEditor(toast: (m: string) => void) {
           return;
         }
       }
+      if (root.getAttribute("contenteditable") !== "false") {
+        // Custom user symbol shortcut (from SymbolModal)
+        const symChar = matchSymbolShortcut(e);
+        if (symChar) {
+          e.preventDefault();
+          document.execCommand("insertText", false, symChar);
+          computeStats();
+          refresh();
+          touch();
+          return;
+        }
+        // Custom style shortcut (from StyleEditorModal)
+        const stMatch = matchStyleShortcut(e);
+        if (stMatch) {
+          e.preventDefault();
+          applyBlock((el) => { applySemanticStyleToBlock(el, stMatch, root); });
+          touch();
+          return;
+        }
+        // AutoCorrect & AutoFormat As You Type
+        if (tryAutoCorrectOnKey(e, root)) {
+          computeStats();
+          refresh();
+          touch();
+          return;
+        }
+        // Next Paragraph Style on Enter
+        if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          const sl = window.getSelection();
+          const a = sl?.anchorNode;
+          const blk = (a && (a.nodeType === 3 ? a.parentElement : (a as HTMLElement))?.closest("p,h1,h2,h3,h4,h5,h6")) as HTMLElement | null;
+          const sid = blk?.getAttribute("data-style");
+          const curSt = sid ? getStyleById(sid) : undefined;
+          if (blk && root.contains(blk) && curSt?.nextStyle && curSt.nextStyle !== curSt.id) {
+            const nextSt = getStyleById(curSt.nextStyle);
+            if (nextSt) {
+              window.setTimeout(() => {
+                const s2 = window.getSelection();
+                const a2 = s2?.anchorNode;
+                const newBlk = (a2 && (a2.nodeType === 3 ? a2.parentElement : (a2 as HTMLElement))?.closest("p,h1,h2,h3,h4,h5,h6")) as HTMLElement | null;
+                if (newBlk && newBlk !== blk && root.contains(newBlk)) {
+                  applySemanticStyleToBlock(newBlk, nextSt, root);
+                  refresh();
+                  touch();
+                }
+              }, 0);
+            }
+          }
+        }
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase(), code = e.code;
       if (code === "KeyZ" || k === "z" || k === "я") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); }
@@ -1049,7 +1212,9 @@ export function useEditor(toast: (m: string) => void) {
       if (!sel || !sel.rangeCount || sel.isCollapsed) return;
       const d = document.createElement("div");
       d.appendChild(sel.getRangeAt(0).cloneContents());
-      internalClip = { text: sel.toString(), html: d.innerHTML };
+      const txt = sel.toString();
+      internalClip = { text: txt, html: d.innerHTML };
+      addClip(txt, d.innerHTML);
     };
     let plainNext = false; // Ctrl+Shift+V = paste as plain text
     const onKeyV = (e: KeyboardEvent) => { plainNext = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyV"; };
@@ -1106,12 +1271,20 @@ export function useEditor(toast: (m: string) => void) {
     fmt,
     block,
     hist,
+    histLabels,
     hasSel,
     stats,
     version,
     empty,
     painterOn,
+    painterSticky,
+    clipboardItems,
+    addClip,
+    togglePinClip,
+    removeClip,
+    clearClips,
     exec,
+    repeatLastAction,
     insertHTML,
     setFont,
     setSize,
@@ -1129,6 +1302,9 @@ export function useEditor(toast: (m: string) => void) {
     applyPasteMode,
     dismissPasteOptions,
     startPainter,
+    stopPainter,
+    selectSimilarFormatting,
+    selectAllObjects,
     changeCase,
     clearFormat,
     countMatches,
@@ -1148,6 +1324,7 @@ export function useEditor(toast: (m: string) => void) {
     batch,
     undo,
     redo,
+    undoTo,
   };
 }
 export type Ed = ReturnType<typeof useEditor>;

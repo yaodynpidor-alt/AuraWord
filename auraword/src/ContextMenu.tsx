@@ -5,7 +5,7 @@ import { Icon } from "./icons";
 import { FONTS, SIZES, STYLES } from "./useEditor";
 import { PALETTE, Sq } from "./ui";
 import { CM, type AppCtx, type MenuEntry } from "./types";
-import { currentCell, openParagraphDialog, tableOp } from "./Ribbon";
+import { cellsOfSelection as ribbonCellsOfSelection, openParagraphDialog, tableOp } from "./Ribbon";
 import { fontDialog } from "./dialogs";
 import { readSA } from "./smartart/dom";
 import { findNode } from "./smartart/model";
@@ -91,54 +91,128 @@ export function CtxMenuHost({ c, menu, close }: { c: AppCtx; menu: { x: number; 
     </div>
   );
 }
-const MINI_H = 38;
+const MINI_H = 74;
 
 /* =============================== mini toolbar =============================== */
-/** Mini Toolbar — geometry measured from Reference 08 (toolbar 573x38, combo 144x28, split buttons 28+18, separators at 402/467/527). */
+/** Mini Toolbar — 302px wide (exact match to .ctx-menu.ref), compact 2-row Fluent layout. */
 export function MiniToolbar({ c, x, y }: { c: AppCtx; x: number; y: number }) {
   const { ed } = c, f = ed.fmt;
   const ref = useRef<HTMLDivElement>(null);
   const [p, setP] = useState({ left: x, top: y });
   const [open, setOpen] = useState<string | null>(null);
-  const [lastFont, setLastFont] = useState("#ff0000"), [lastHl, setLastHl] = useState("#ffff00");
-  useLayoutEffect(() => { const w = ref.current?.offsetWidth ?? 573; setP({ left: Math.max(4, Math.min(x, window.innerWidth - w - 4)), top: Math.max(4, y) }); }, [x, y]);
+  const [lastFont, setLastFont] = useState("#c4314b"), [lastHl, setLastHl] = useState("#ffe000");
+  useLayoutEffect(() => {
+    const w = ref.current?.offsetWidth ?? 302;
+    const h = ref.current?.offsetHeight ?? MINI_H;
+    setP({
+      left: Math.max(4, Math.min(x, window.innerWidth - w - 4)),
+      top: Math.max(4, Math.min(y, window.innerHeight - h - 4)),
+    });
+  }, [x, y]);
   const fontShown = f.font.includes("(") ? f.font.replace(/\(.*$/, "(...") : f.font;
-  const btn = (key: string, left: number, w: number, title: string, body: React.ReactNode, fn: () => void, on = false, cls = "") => (
-    <button key={key} className={"mt-b " + cls + (on ? " on" : "")} style={{ left, width: w }} title={title} aria-label={title} aria-pressed={on || undefined} onClick={fn}>{body}</button>
-  );
-  const chev = (key: string, left: number, title: string) => btn(key + "-c", left, 18, title, <Icon name="chevD" size={12} color="#424242" sw={1} />, () => setOpen(open === key ? null : key), false, "mt-chev");
-  const sep = (left: number) => <span className="mt-sep" style={{ left }} />;
-  const PALETTE_MENU = (key: string, left: number, onPick: (col: string) => void) => open === key && (
-    <div className="mt-menu" style={{ left, top: 34 }}><div className="grid grid-cols-12 gap-[3px] p-2" style={{ width: 188 }}>{PALETTE.flat().map((col) => <button key={col} className="color-cell" style={{ background: col }} title={col} onClick={() => { onPick(col); setOpen(null); }} />)}</div></div>
-  );
-  return (
-    <div ref={ref} className="mini-tb" style={{ left: p.left, top: p.top }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("select,input")) e.preventDefault(); }} role="toolbar" aria-label="Мини-панель инструментов">
-      <div className="mt-combo" style={{ left: 7 }}>
-        <label className="mt-cell mt-font" title="Шрифт"><span className="mt-txt">{fontShown}</span><Icon name="chevD" size={12} color="#424242" sw={1} />
-          <select aria-label="Шрифт" value={FONTS.find((q) => q.label === f.font)?.label ?? ""} onChange={(e) => { const fo = FONTS.find((q) => q.label === e.target.value); if (fo) ed.setFont(fo.stack); }}>{!FONTS.some((q) => q.label === f.font) && <option value="">{f.font}</option>}{FONTS.map((q) => <option key={q.label}>{q.label}</option>)}</select></label>
-        <label className="mt-cell mt-size" title="Размер шрифта"><span className="mt-txt">{f.size}</span><Icon name="chevD" size={12} color="#424242" sw={1} />
-          <select aria-label="Размер шрифта" value={String(f.size)} onChange={(e) => ed.setSize(+e.target.value)}>{!SIZES.includes(f.size) && <option>{f.size}</option>}{SIZES.map((q) => <option key={q}>{q}</option>)}</select></label>
+  const palettePop = (key: string, onPick: (col: string) => void) =>
+    open === key && (
+      <div className="mt-menu mt-pal" role="group">
+        <div className="grid grid-cols-10 gap-[3px] p-2">
+          {PALETTE.flat().slice(0, 60).map((col) => (
+            <button key={col} className="color-cell" style={{ background: col }} title={col} onClick={() => { onPick(col); setOpen(null); }} />
+          ))}
+        </div>
       </div>
-      {btn("b", 158, 30, "Полужирный", <b>Ж</b>, () => ed.exec("bold"), f.bold, "mt-ch")}
-      {btn("i", 193, 30, "Курсив", <i>К</i>, () => ed.exec("italic"), f.italic, "mt-ch")}
-      {btn("u", 224, 30, "Подчёркнутый", <u>Ч</u>, () => ed.exec("underline"), f.underline, "mt-ch")}
-      {btn("fc", 258, 28, "Цвет шрифта", <><Icon name="fontColor" size={16} color="#242424" /><span className="mt-bar" style={{ background: lastFont }} /></>, () => ed.exec("foreColor", lastFont))}
-      {chev("fc", 286, "Цвета шрифта")}
-      {PALETTE_MENU("fc", 258, (col) => { setLastFont(col); ed.exec("foreColor", col); })}
-      {btn("hl", 311, 28, "Цвет выделения текста", <Icon name="mtHighlight" size={16} />, () => ed.exec("hiliteColor", lastHl))}
-      {chev("hl", 339, "Цвета выделения")}
-      {PALETTE_MENU("hl", 311, (col) => { setLastHl(col); ed.exec("hiliteColor", col); })}
-      {btn("fp", 364, 28, "Формат по образцу", <Icon name="mtBrush" size={16} />, () => ed.startPainter())}
-      {sep(402)}
-      {btn("ul", 411, 28, "Маркеры", <Icon name="mtBullets" size={16} color="#242424" />, () => ed.exec("insertUnorderedList"), f.ul)}
-      {chev("ul", 439, "Библиотека маркеров")}
-      {open === "ul" && <div className="mt-menu" style={{ left: 411, top: 34, width: 190 }}><button className="menu-item" onClick={() => { ed.exec("insertUnorderedList"); setOpen(null); }}><span className="mi-label">Маркированный список</span></button><button className="menu-item" onClick={() => { ed.exec("insertOrderedList"); setOpen(null); }}><span className="mi-label">Нумерованный список</span></button></div>}
-      {sep(467)}
-      {btn("st", 476, 28, "Стили", <Icon name="mtStyles" size={16} />, () => setOpen(open === "st" ? null : "st"))}
-      {chev("st", 501, "Стили")}
-      {open === "st" && <div className="mt-menu" style={{ left: 476, top: 34, width: 190, maxHeight: 320, overflowY: "auto" }}>{STYLES.map((q) => <button key={q.id} className="menu-item" onClick={() => { c.ed.applyStyle(q.id); setOpen(null); }}><span className="mi-label">{q.label}</span></button>)}</div>}
-      {sep(527)}
-      {btn("cm", 536, 28, "Создать примечание", <Icon name="ctxComment" size={16} color="#242424" />, () => c.addComment())}
+    );
+  return (
+    <div
+      ref={ref}
+      className="mini-tb"
+      style={{ left: p.left, top: p.top }}
+      onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("select,input")) e.preventDefault(); }}
+      role="toolbar"
+      aria-label="Мини-панель инструментов"
+    >
+      <div className="mt-row">
+        <div className="mt-combo">
+          <label className="mt-cell mt-font" title="Шрифт">
+            <span className="mt-txt">{fontShown}</span>
+            <Icon name="chevD" size={11} color="#616161" sw={1.1} />
+            <select aria-label="Шрифт" value={FONTS.find((q) => q.label === f.font)?.label ?? ""} onChange={(e) => { const fo = FONTS.find((q) => q.label === e.target.value); if (fo) ed.setFont(fo.stack); }}>
+              {!FONTS.some((q) => q.label === f.font) && <option value="">{f.font}</option>}
+              {FONTS.map((q) => <option key={q.label}>{q.label}</option>)}
+            </select>
+          </label>
+          <label className="mt-cell mt-size" title="Размер шрифта">
+            <span className="mt-txt">{f.size}</span>
+            <Icon name="chevD" size={11} color="#616161" sw={1.1} />
+            <select aria-label="Размер шрифта" value={String(f.size)} onChange={(e) => ed.setSize(+e.target.value)}>
+              {!SIZES.includes(f.size) && <option>{f.size}</option>}
+              {SIZES.map((q) => <option key={q}>{q}</option>)}
+            </select>
+          </label>
+        </div>
+        <button className="mt-b" title="Увеличить размер" aria-label="Увеличить размер" onClick={() => ed.bumpSize(1)}><Icon name="grow" size={15} color="#242424" /></button>
+        <button className="mt-b" title="Уменьшить размер" aria-label="Уменьшить размер" onClick={() => ed.bumpSize(-1)}><Icon name="shrink" size={15} color="#242424" /></button>
+        <div className="mt-split">
+          <button className="mt-b mt-main" title="Цвет шрифта" aria-label="Цвет шрифта" onClick={() => ed.exec("foreColor", lastFont)}>
+            <Icon name="fontColor" size={15} color="#242424" />
+            <span className="mt-bar" style={{ background: lastFont }} />
+          </button>
+          <button className="mt-b mt-chev" title="Цвета шрифта" aria-label="Цвета шрифта" onClick={() => setOpen(open === "fc" ? null : "fc")}>
+            <Icon name="chevD" size={10} color="#616161" sw={1.1} />
+          </button>
+          {palettePop("fc", (col) => { setLastFont(col); ed.exec("foreColor", col); })}
+        </div>
+        <div className="mt-split">
+          <button className="mt-b mt-main" title="Цвет выделения" aria-label="Цвет выделения" onClick={() => ed.exec("hiliteColor", lastHl)}>
+            <Icon name="mtHighlight" size={15} />
+          </button>
+          <button className="mt-b mt-chev" title="Цвета выделения" aria-label="Цвета выделения" onClick={() => setOpen(open === "hl" ? null : "hl")}>
+            <Icon name="chevD" size={10} color="#616161" sw={1.1} />
+          </button>
+          {palettePop("hl", (col) => { setLastHl(col); ed.exec("hiliteColor", col); })}
+        </div>
+      </div>
+
+      <div className="mt-row">
+        <button className={"mt-b mt-ch" + (f.bold ? " on" : "")} title="Полужирный" aria-label="Полужирный" aria-pressed={f.bold || undefined} onClick={() => ed.exec("bold")}><b>Ж</b></button>
+        <button className={"mt-b mt-ch" + (f.italic ? " on" : "")} title="Курсив" aria-label="Курсив" aria-pressed={f.italic || undefined} onClick={() => ed.exec("italic")}><i>К</i></button>
+        <button className={"mt-b mt-ch" + (f.underline ? " on" : "")} title="Подчёркнутый" aria-label="Подчёркнутый" aria-pressed={f.underline || undefined} onClick={() => ed.exec("underline")}><u>Ч</u></button>
+        <button className={"mt-b mt-ch" + (f.strike ? " on" : "")} title="Зачёркнутый" aria-label="Зачёркнутый" aria-pressed={f.strike || undefined} onClick={() => ed.exec("strikeThrough")}><s>ab</s></button>
+        <button className="mt-b" title="Формат по образцу" aria-label="Формат по образцу" onClick={() => ed.startPainter()}><Icon name="mtBrush" size={15} /></button>
+        <span className="mt-sep" />
+        <div className="mt-split">
+          <button className={"mt-b mt-main" + (f.ul ? " on" : "")} title="Маркеры" aria-label="Маркеры" aria-pressed={f.ul || undefined} onClick={() => ed.exec("insertUnorderedList")}>
+            <Icon name="mtBullets" size={15} color="#242424" />
+          </button>
+          <button className="mt-b mt-chev" title="Варианты списков" aria-label="Варианты списков" onClick={() => setOpen(open === "ul" ? null : "ul")}>
+            <Icon name="chevD" size={10} color="#616161" sw={1.1} />
+          </button>
+          {open === "ul" && (
+            <div className="mt-menu" style={{ width: 196 }}>
+              <button className="menu-item" onClick={() => { ed.exec("insertUnorderedList"); setOpen(null); }}><span className="mi-label">Маркированный список</span></button>
+              <button className="menu-item" onClick={() => { ed.exec("insertOrderedList"); setOpen(null); }}><span className="mi-label">Нумерованный список</span></button>
+            </div>
+          )}
+        </div>
+        <button className={"mt-b" + (f.ol ? " on" : "")} title="Нумерация" aria-label="Нумерация" aria-pressed={f.ol || undefined} onClick={() => ed.exec("insertOrderedList")}><Icon name="numbering" size={15} color="#242424" /></button>
+        <span className="mt-sep" />
+        <div className="mt-split">
+          <button className="mt-b mt-main" title="Стили" aria-label="Стили" onClick={() => setOpen(open === "st" ? null : "st")}>
+            <Icon name="mtStyles" size={15} />
+          </button>
+          <button className="mt-b mt-chev" title="Выбрать стиль" aria-label="Выбрать стиль" onClick={() => setOpen(open === "st" ? null : "st")}>
+            <Icon name="chevD" size={10} color="#616161" sw={1.1} />
+          </button>
+          {open === "st" && (
+            <div className="mt-menu mt-right" style={{ width: 200, maxHeight: 280, overflowY: "auto" }}>
+              {STYLES.map((q) => (
+                <button key={q.id} className="menu-item" onClick={() => { c.ed.applyStyle(q.id); setOpen(null); }}>
+                  <span className="mi-label">{q.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <button className="mt-b" title="Создать примечание" aria-label="Создать примечание" onClick={() => c.addComment()}><Icon name="ctxComment" size={15} color="#242424" /></button>
+      </div>
     </div>
   );
 }
@@ -341,13 +415,7 @@ function textMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
 }
 function markerMenu(c: AppCtx, li: HTMLElement): MenuEntry[] { return [...listMenu(c, li)]; }
 
-function cellsOfSelection(): HTMLTableCellElement[] {
-  const s = window.getSelection(); const cur = currentCell();
-  if (!s || !s.rangeCount || !cur) return cur ? [cur] : [];
-  const r = s.getRangeAt(0); const t = cur.closest("table")!;
-  const cs = Array.from(t.querySelectorAll<HTMLTableCellElement>("td,th")).filter((x) => r.intersectsNode(x));
-  return cs.length ? cs : [cur];
-}
+const cellsOfSelection = ribbonCellsOfSelection;
 function tableMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
   const cell = (t.closest("td,th") as HTMLTableCellElement | null) ?? null, table = t.closest("table") as HTMLTableElement;
   if (cell) caretIn(cell.contains(window.getSelection()?.anchorNode ?? null) ? window.getSelection()!.anchorNode! : cell);

@@ -156,15 +156,67 @@ export function sector(cx: number, cy: number, r0: number, r1: number, a0: numbe
 /** arrow on a ring (curved block arrow) */
 export function ringArrow(cx: number, cy: number, r: number, th: number, a0: number, a1: number): string {
   const span = a1 - a0;
-  if (span <= 2) return "";
-  const ro = r + th / 2, ri = r - th / 2;
+  if (span <= 2 || r <= 1) return "";
+  const safeTh = Math.max(2, Math.min(th, r * 1.4));
+  const ro = r + safeTh / 2, ri = Math.max(1, r - safeTh / 2);
   const maxHeadAng = Math.max(4, span * 0.42);
-  const ang = Math.min(maxHeadAng, (th * 0.92 / Math.max(1, r)) * (180 / Math.PI));
+  const ang = Math.min(maxHeadAng, (safeTh * 0.92 / Math.max(1, r)) * (180 / Math.PI));
   const ae = a1 - ang;
-  const flare = th * 0.34;
+  const flare = Math.min(safeTh * 0.34, Math.max(0, ri * 0.8));
   const [ox0, oy0] = polar(cx, cy, ro, a0), [ox1, oy1] = polar(cx, cy, ro, ae), [hx0, hy0] = polar(cx, cy, ro + flare, ae), [tx, ty] = polar(cx, cy, r, a1), [hx1, hy1] = polar(cx, cy, ri - flare, ae), [ix1, iy1] = polar(cx, cy, ri, ae), [ix0, iy0] = polar(cx, cy, ri, a0);
   const lg = ae - a0 > 180 ? 1 : 0;
   return `M${f(ox0)} ${f(oy0)}A${f(ro)} ${f(ro)} 0 ${lg} 1 ${f(ox1)} ${f(oy1)}L${f(hx0)} ${f(hy0)}L${f(tx)} ${f(ty)}L${f(hx1)} ${f(hy1)}L${f(ix1)} ${f(iy1)}A${f(ri)} ${f(ri)} 0 ${lg} 0 ${f(ix0)} ${f(iy0)}Z`;
+}
+/** Smooth curved arrow following an ellipse centered at (cx, cy) with radii (rx, ry), clockwise from 12 o'clock. */
+export function ellipseRingArrow(cx: number, cy: number, rx: number, ry: number, th: number, a0: number, a1: number): string {
+  const span = a1 - a0;
+  if (span <= 2 || Math.min(rx, ry) <= 4) return "";
+  if (Math.abs(rx - ry) < 1) return ringArrow(cx, cy, rx, th, a0, a1);
+  const safeTh = Math.max(2, Math.min(th, Math.min(rx, ry) * 0.85));
+  const flare = Math.min(safeTh * 0.34, Math.max(0, Math.min(rx, ry) * 0.4));
+  const headDeg = Math.min(Math.max(4, span * 0.38), (safeTh * 1.15 / Math.max(10, (rx + ry) * 0.5)) * (180 / Math.PI));
+  const ae = a1 - headDeg;
+  const ptAt = (deg: number, offset: number): [number, number] => {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    const vx = rx * Math.cos(rad), vy = ry * Math.sin(rad);
+    // Outward normal to the ellipse at parameter rad
+    const nx = Math.cos(rad) / Math.max(1, rx), ny = Math.sin(rad) / Math.max(1, ry);
+    const nl = Math.hypot(nx, ny) || 1;
+    return [cx + vx + (nx / nl) * offset, cy + vy + (ny / nl) * offset];
+  };
+  const steps = Math.max(6, Math.ceil((ae - a0) / 8));
+  const outer: [number, number][] = [];
+  const inner: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((ae - a0) * i) / steps;
+    outer.push(ptAt(a, safeTh / 2));
+    inner.push(ptAt(a, -safeTh / 2));
+  }
+  const headOut = ptAt(ae, safeTh / 2 + flare);
+  const tip = ptAt(a1, 0);
+  const headIn = ptAt(ae, -safeTh / 2 - flare);
+  const fmt = (p: [number, number]) => `${f(p[0])} ${f(p[1])}`;
+  return `M${fmt(outer[0])}` + outer.slice(1).map((p) => `L${fmt(p)}`).join("") + `L${fmt(headOut)}L${fmt(tip)}L${fmt(headIn)}` + inner.reverse().map((p) => `L${fmt(p)}`).join("") + "Z";
+}
+/** Intersection of ray from rectangle center (cx, cy) along (dx, dy) with rectangle [w x h]. */
+export function rayRectExit(cx: number, cy: number, w: number, h: number, dx: number, dy: number): [number, number] {
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [cx, cy];
+  const ux = dx / len, uy = dy / len;
+  const hw = Math.max(0.5, w / 2), hh = Math.max(0.5, h / 2);
+  const tx = Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : Infinity;
+  const ty = Math.abs(uy) > 1e-6 ? hh / Math.abs(uy) : Infinity;
+  const t = Math.min(tx, ty);
+  return [cx + ux * t, cy + uy * t];
+}
+/** Intersection of ray from ellipse center (cx, cy) along (dx, dy) with ellipse radii (rx, ry). */
+export function rayEllipseExit(cx: number, cy: number, rx: number, ry: number, dx: number, dy: number): [number, number] {
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [cx, cy];
+  const ux = dx / len, uy = dy / len;
+  const a = Math.max(0.5, rx), b = Math.max(0.5, ry);
+  const t = 1 / Math.hypot(ux / a, uy / b);
+  return [cx + ux * t, cy + uy * t];
 }
 export function gearPath(cx: number, cy: number, r: number, teeth: number, rot = 0, withHole = true): string {
   const ro = r, ri = r * 0.83;

@@ -63,6 +63,7 @@ export function readParagraph(el: HTMLElement): Rec {
 }
 
 export function openParagraphDialog(c: AppCtx) {
+  if (c.openParagraphModal) { c.openParagraphModal(); return; }
   const { ed } = c;
   const blocks = ed.selectedBlocks();
   if (!blocks.length) return c.toast("Установите курсор в абзац");
@@ -164,6 +165,7 @@ function stripAttr(root: HTMLElement, range: Range, attr: string, css: string[])
 }
 
 export function fontDialog(c: AppCtx) {
+  if (c.openFontModal) { c.openFontModal(); return; }
   const { ed } = c;
   ed.restore();
   const sel = window.getSelection();

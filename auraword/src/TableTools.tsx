@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Ed } from "./useEditor";
+import { buildCellGrid, type CellPos } from "./tableGrid";
 
 interface Props {
   editorRef: React.RefObject<HTMLDivElement | null>;
@@ -10,8 +11,6 @@ interface Props {
   selectedTable: HTMLTableElement | null;
 }
 
-type CellPos = { cell: HTMLTableCellElement; r0: number; r1: number; c0: number; c1: number };
-
 type DragState =
   | { kind: "col"; table: HTMLTableElement; colIdx: number; startX: number; guidePos: number; colEl: HTMLTableCellElement; nextEl: HTMLTableCellElement | null; startW: number; nextW: number; totalW: number }
   | { kind: "row"; table: HTMLTableElement; row: HTMLTableRowElement; startY: number; guidePos: number; startH: number }
@@ -21,38 +20,8 @@ const HIT = 5;
 const EDGE_SEL = 8;
 
 function colCellsAt(table: HTMLTableElement, idx: number): HTMLTableCellElement[] {
-  const out: HTMLTableCellElement[] = [];
-  for (const r of Array.from(table.rows)) {
-    const c = r.cells[idx];
-    if (c) out.push(c);
-  }
-  return out;
-}
-
-/** Map every cell of a table to its logical grid rectangle (respecting rowSpan/colSpan). */
-function buildCellGrid(table: HTMLTableElement): { list: CellPos[]; byCell: Map<HTMLTableCellElement, CellPos>; maxR: number; maxC: number } {
-  const occupied = new Set<string>();
-  const list: CellPos[] = [];
-  const byCell = new Map<HTMLTableCellElement, CellPos>();
-  let maxC = 0;
-  const rows = Array.from(table.rows);
-  rows.forEach((tr, r) => {
-    let c = 0;
-    for (const cell of Array.from(tr.cells)) {
-      while (occupied.has(`${r},${c}`)) c++;
-      const rs = Math.max(1, cell.rowSpan || 1);
-      const cs = Math.max(1, cell.colSpan || 1);
-      for (let dr = 0; dr < rs; dr++) {
-        for (let dc = 0; dc < cs; dc++) occupied.add(`${r + dr},${c + dc}`);
-      }
-      const pos: CellPos = { cell, r0: r, r1: r + rs - 1, c0: c, c1: c + cs - 1 };
-      list.push(pos);
-      byCell.set(cell, pos);
-      maxC = Math.max(maxC, c + cs);
-      c += cs;
-    }
-  });
-  return { list, byCell, maxR: rows.length, maxC };
+  const grid = buildCellGrid(table);
+  return grid.list.filter((p) => p.c0 === idx && p.c1 === idx).map((p) => p.cell);
 }
 
 export function clearCellSel(root?: HTMLElement | null) {
@@ -76,14 +45,30 @@ function applyAllTableSel(table: HTMLTableElement) {
 }
 
 function normalizeColWidths(table: HTMLTableElement) {
-  const first = table.rows[0];
-  if (!first) return;
+  const grid = buildCellGrid(table);
+  if (!grid.maxC) return;
   const total = table.getBoundingClientRect().width || 1;
-  const hasAll = Array.from(first.cells).every((c) => c.style.width);
-  if (!hasAll) {
-    Array.from(first.cells).forEach((c) => {
-      c.style.width = ((c.getBoundingClientRect().width / total) * 100).toFixed(2) + "%";
-    });
+  const widths = new Array<number>(grid.maxC).fill(0);
+  for (const p of grid.list) {
+    if (p.c0 === p.c1 && widths[p.c0] === 0) {
+      widths[p.c0] = p.cell.getBoundingClientRect().width;
+    }
+  }
+  const avg = widths.filter((w) => w > 0).reduce((a, b) => a + b, 0) / Math.max(1, widths.filter((w) => w > 0).length) || total / grid.maxC;
+  const pcts = widths.map((w) => ((w > 0 ? w : avg) / total) * 100);
+  const sum = pcts.reduce((a, b) => a + b, 0) || 1;
+  const norm = pcts.map((p) => (p / sum) * 100);
+  let cg = table.querySelector(":scope > colgroup");
+  if (!cg) {
+    cg = document.createElement("colgroup");
+    table.insertBefore(cg, table.firstChild);
+  }
+  cg.innerHTML = norm.map((p) => `<col style="width:${p.toFixed(2)}%">`).join("");
+  for (const p of grid.list) {
+    if (p.r0 === 0 || p.cell.style.width) {
+      const spanPct = norm.slice(p.c0, p.c1 + 1).reduce((a, b) => a + b, 0);
+      p.cell.style.width = spanPct.toFixed(2) + "%";
+    }
   }
   table.style.tableLayout = "fixed";
 }
@@ -119,13 +104,15 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
       const table = el.closest("table.wt") as HTMLTableElement | null;
       if (!table) return null;
       const r = el.getBoundingClientRect();
-      const row = el.parentElement as HTMLTableRowElement;
-      if (Math.abs(e.clientX - r.right) <= HIT && el.cellIndex < row.cells.length - 1) {
-        const next = row.cells[el.cellIndex + 1] ?? null;
+      const grid = buildCellGrid(table);
+      const pos = grid.byCell.get(el);
+      if (pos && Math.abs(e.clientX - r.right) <= HIT && pos.c1 < grid.maxC - 1) {
+        const nextPos = grid.list.find((p) => p.r0 <= pos.r0 && p.r1 >= pos.r0 && p.c0 === pos.c1 + 1);
+        const next = nextPos?.cell ?? null;
         return {
           kind: "col",
           table,
-          colIdx: el.cellIndex,
+          colIdx: pos.c1,
           startX: e.clientX,
           guidePos: r.right,
           colEl: el,
@@ -135,23 +122,28 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
           totalW: table.getBoundingClientRect().width || 1,
         };
       }
-      if (Math.abs(e.clientX - r.left) <= HIT && el.cellIndex > 0) {
-        const prev = row.cells[el.cellIndex - 1];
-        const pr = prev.getBoundingClientRect();
-        return {
-          kind: "col",
-          table,
-          colIdx: prev.cellIndex,
-          startX: e.clientX,
-          guidePos: r.left,
-          colEl: prev,
-          nextEl: el,
-          startW: pr.width,
-          nextW: r.width,
-          totalW: table.getBoundingClientRect().width || 1,
-        };
+      if (pos && Math.abs(e.clientX - r.left) <= HIT && pos.c0 > 0) {
+        const prevPos = grid.list.find((p) => p.r0 <= pos.r0 && p.r1 >= pos.r0 && p.c1 === pos.c0 - 1);
+        const prev = prevPos?.cell;
+        if (prev && prevPos) {
+          const pr = prev.getBoundingClientRect();
+          return {
+            kind: "col",
+            table,
+            colIdx: prevPos.c1,
+            startX: e.clientX,
+            guidePos: r.left,
+            colEl: prev,
+            nextEl: el,
+            startW: pr.width,
+            nextW: r.width,
+            totalW: table.getBoundingClientRect().width || 1,
+          };
+        }
       }
       if (Math.abs(e.clientY - r.bottom) <= HIT) {
+        const row = el.parentElement as HTMLTableRowElement | null;
+        if (!row) return null;
         return {
           kind: "row",
           table,
@@ -309,14 +301,24 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
         const dx = Math.max(minW - drag.startW, Math.min(maxDx, e.clientX - drag.startX));
         if (Math.abs(dx) > 1) {
           normalizeColWidths(drag.table);
+          const cg = drag.table.querySelector(":scope > colgroup");
           const w1 = ((drag.startW + dx) / drag.totalW) * 100;
-          const row0 = drag.table.rows[0];
-          if (row0?.cells[drag.colIdx]) row0.cells[drag.colIdx].style.width = w1.toFixed(2) + "%";
-          else colCellsAt(drag.table, drag.colIdx).forEach((c) => (c.style.width = w1.toFixed(2) + "%"));
-          if (drag.nextEl) {
-            const w2 = ((drag.nextW - dx) / drag.totalW) * 100;
-            if (row0?.cells[drag.colIdx + 1]) row0.cells[drag.colIdx + 1].style.width = w2.toFixed(2) + "%";
-            else colCellsAt(drag.table, drag.colIdx + 1).forEach((c) => (c.style.width = w2.toFixed(2) + "%"));
+          const w2 = drag.nextEl ? ((drag.nextW - dx) / drag.totalW) * 100 : null;
+          if (cg) {
+            const cols = Array.from(cg.querySelectorAll("col"));
+            if (cols[drag.colIdx]) cols[drag.colIdx].style.width = w1.toFixed(2) + "%";
+            if (w2 !== null && cols[drag.colIdx + 1]) cols[drag.colIdx + 1].style.width = w2.toFixed(2) + "%";
+          }
+          const grid = buildCellGrid(drag.table);
+          colCellsAt(drag.table, drag.colIdx).forEach((c) => {
+            const pos = grid.byCell.get(c);
+            if ((pos && pos.r0 === 0) || c.style.width) c.style.width = w1.toFixed(2) + "%";
+          });
+          if (w2 !== null) {
+            colCellsAt(drag.table, drag.colIdx + 1).forEach((c) => {
+              const pos = grid.byCell.get(c);
+              if ((pos && pos.r0 === 0) || c.style.width) c.style.width = w2.toFixed(2) + "%";
+            });
           }
           ed.bump();
           setRect(drag.table.getBoundingClientRect());
@@ -373,11 +375,10 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
   const addRowAtEnd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const last = activeTable.rows[activeTable.rows.length - 1];
-    if (!last) return;
-    const cols = Array.from(last.cells).reduce((s, c) => s + (c.colSpan || 1), 0);
+    const grid = buildCellGrid(activeTable);
+    if (!grid.maxR || !grid.maxC) return;
     const tr = document.createElement("tr");
-    for (let i = 0; i < cols; i++) {
+    for (let c = 0; c < grid.maxC; c++) {
       const td = document.createElement("td");
       td.innerHTML = "<br>";
       tr.appendChild(td);

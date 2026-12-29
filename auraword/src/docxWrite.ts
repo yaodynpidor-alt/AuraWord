@@ -35,7 +35,20 @@ export interface WriteOpts {
   /** editor comments → word/comments.xml (+ commentsExtended for replies / resolved); anchored by <span class="cm" data-cid> in the body */
   comments?: Comment[];
   /** page setup that used to be lost on save (DOCX-005): text columns, page colour (#rrggbb), page border, line numbering */
-  columns?: number; bgColor?: string; borders?: boolean; lineNumbers?: boolean;
+  columns?: number;
+  colWidthsCm?: number[];
+  colSpacingCm?: number;
+  colSep?: boolean;
+  bgColor?: string;
+  borders?: boolean;
+  pageBorderCfg?: import("./types").PageBorderConfig;
+  lineNumbers?: boolean;
+  lineNumRestart?: "continuous" | "newPage" | "newSection";
+  lineNumCountBy?: number;
+  lineNumDistCm?: number;
+  pageNumStart?: number;
+  gutter?: number;
+  mirrorMargins?: boolean;
 }
 export const NSW = {
   w: "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -72,7 +85,7 @@ export function cssPx(v: string | null | undefined): number | null {
 const tw = (px: number) => Math.round(px * 15);
 
 /* ---------------- run properties ---------------- */
-interface RPr { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; shd?: string; font?: string; sz?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean; hl?: string; link?: boolean }
+interface RPr { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; shd?: string; font?: string; sz?: number; spc?: number; scale?: number; kern?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean; hl?: string; link?: boolean }
 /** REV-01: tracked formatting change carried from the source document (w:rPrChange) */
 interface FmtChange { id: string; author: string; date: string; old: string }
 function rprXml(r: RPr, chg?: FmtChange): string {
@@ -88,6 +101,8 @@ function rprXml(r: RPr, chg?: FmtChange): string {
   if (r.vanish) x += "<w:vanish/>";
   if (r.color) x += `<w:color w:val="${r.color}"/>`;
   if (r.spc) x += `<w:spacing w:val="${r.spc}"/>`;
+  if (r.scale && r.scale !== 100) x += `<w:w w:val="${Math.round(r.scale)}"/>`;
+  if (r.kern) x += `<w:kern w:val="${Math.round(r.kern * 2)}"/>`;
   if (r.pos) x += `<w:position w:val="${r.pos}"/>`;
   if (r.sz) x += `<w:sz w:val="${r.sz}"/><w:szCs w:val="${r.sz}"/>`;
   if (r.hl) x += `<w:highlight w:val="${r.hl}"/>`;
@@ -119,6 +134,9 @@ function rprFromEl(el: HTMLElement, base: RPr): RPr {
   const dUlc = cssColor(el.getAttribute?.("data-ulc")); if (dUlc) r.ulc = dUlc;
   if (el.getAttribute?.("data-dstrike") === "1") { r.dstrike = true; r.strike = true; }
   if (el.getAttribute?.("data-vanish") === "1") r.vanish = true;
+  const dScale = el.getAttribute?.("data-scale"); if (dScale && +dScale) r.scale = Math.max(20, Math.min(400, +dScale));
+  const dKern = el.getAttribute?.("data-kern"); if (dKern && +dKern) r.kern = Math.max(1, +dKern);
+  const dPos = el.getAttribute?.("data-pos"); if (dPos && +dPos) r.pos = Math.round(+dPos * 2);
   const dFx = el.getAttribute?.("data-fx"); if (dFx) r.fx = dFx.split(/\s+/).filter(Boolean);
   const st = el.style;
   if (!st) return r;
@@ -141,7 +159,7 @@ function rprFromEl(el: HTMLElement, base: RPr): RPr {
 }
 
 /* ---------------- paragraph properties ---------------- */
-interface PInfo { style?: string; jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; bd?: Partial<Record<"top" | "left" | "bottom" | "right", { color: string; sz: number; val: string }>>; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; num?: { id: number; lvl: number }; rpr: RPr; tabs?: string }
+interface PInfo { style?: string; jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; bd?: Partial<Record<"top" | "left", { color: string; sz: number; val: string }> & Record<"bottom" | "right", { color: string; sz: number; val: string }>>; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; ctxSpace?: boolean; supLn?: boolean; noHyph?: boolean; outlineLvl?: number; frameDrop?: { mode: string; lines: number; hSpace: number }; num?: { id: number; lvl: number }; rpr: RPr; tabs?: string }
 const BLOCK = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "blockquote", "pre", "hr", "section", "article", "header", "footer", "figure", "figcaption", "address", "dl", "dd", "dt", "tbody", "thead", "tfoot", "tr", "td", "th", "main", "nav", "aside"]);
 const isBlock = (t: string) => BLOCK.has(t);
 function pXml(p: PInfo): string {
@@ -149,17 +167,23 @@ function pXml(p: PInfo): string {
   if (p.style) x += `<w:pStyle w:val="${p.style}"/>`;
   if (p.keepNext) x += "<w:keepNext/>";
   if (p.keepLines) x += "<w:keepLines/>";
+  if (p.frameDrop) x += `<w:framePr w:dropCap="${p.frameDrop.mode === "margin" ? "margin" : "drop"}" w:lines="${p.frameDrop.lines}" w:hSpace="${p.frameDrop.hSpace}" w:wrap="around"/>`;
   if (p.pageBreakBefore) x += "<w:pageBreakBefore/>";
   if (p.noWidow) x += '<w:widowControl w:val="0"/>';
   if (p.num) x += `<w:numPr><w:ilvl w:val="${p.num.lvl}"/><w:numId w:val="${p.num.id}"/></w:numPr>`;
+  if (p.supLn) x += "<w:suppressLineNumbers/>";
   if (p.bd && Object.keys(p.bd).length) x += `<w:pBdr>${(["top", "left", "bottom", "right"] as const).filter((s) => p.bd![s]).map((s) => `<w:${s} w:val="${p.bd![s]!.val}" w:sz="${p.bd![s]!.sz}" w:space="${s === "left" || s === "right" ? 4 : 1}" w:color="${p.bd![s]!.color}"/>`).join("")}</w:pBdr>`;
   else if (p.box) x += `<w:pBdr>${["top", "left", "bottom", "right"].map((s) => `<w:${s} w:val="single" w:sz="4" w:space="4" w:color="${p.box}"/>`).join("")}</w:pBdr>`;
   else if (p.bottom) x += `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="${p.bottom}"/></w:pBdr>`;
   if (p.shd) x += `<w:shd w:val="clear" w:color="auto" w:fill="${p.shd}"/>`;
+  if (p.tabs) x += p.tabs;
+  if (p.noHyph) x += "<w:suppressAutoHyphens/>";
   if (p.bidi) x += "<w:bidi/>";
   if (p.before !== undefined || p.after !== undefined || p.line !== undefined) x += `<w:spacing${p.before !== undefined ? ` w:before="${p.before}"` : ""}${p.after !== undefined ? ` w:after="${p.after}"` : ""}${p.line !== undefined ? ` w:line="${p.line}" w:lineRule="${p.lineRule ?? "auto"}"` : ""}/>`;
   if (p.indL !== undefined || p.indR !== undefined || p.first !== undefined || p.hanging !== undefined) x += `<w:ind${p.indL !== undefined ? ` w:left="${p.indL}"` : ""}${p.indR !== undefined ? ` w:right="${p.indR}"` : ""}${p.hanging ? ` w:hanging="${p.hanging}"` : p.first ? ` w:firstLine="${p.first}"` : ""}/>`;
+  if (p.ctxSpace) x += "<w:contextualSpacing/>";
   if (p.jc) x += `<w:jc w:val="${p.jc}"/>`;
+  if (p.outlineLvl !== undefined && p.outlineLvl >= 0 && p.outlineLvl <= 8) x += `<w:outlineLvl w:val="${p.outlineLvl}"/>`;
   return x ? `<w:pPr>${x}</w:pPr>` : "";
 }
 function pFromEl(el: HTMLElement, parent: PInfo): PInfo {
@@ -181,11 +205,34 @@ function pFromEl(el: HTMLElement, parent: PInfo): PInfo {
   const lh = st.lineHeight;
   if (lh && lh !== "normal") { if (/^[\d.]+$/.test(lh)) { p.line = Math.round(parseFloat(lh) * 240); p.lineRule = "auto"; } else if (lh.endsWith("%")) { p.line = Math.round((parseFloat(lh) / 100) * 240); p.lineRule = "auto"; } else { const px = cssPx(lh); if (px) { p.line = tw(px); p.lineRule = el.getAttribute("data-lh-rule") === "atLeast" ? "atLeast" : "exact"; } } }
   if (el.getAttribute("data-widow") === "0") p.noWidow = true;
+  if (el.getAttribute("data-ctx-space") === "1") p.ctxSpace = true;
+  if (el.getAttribute("data-sup-ln") === "1") p.supLn = true;
+  if (el.getAttribute("data-no-hyph") === "1") p.noHyph = true;
+  const dOut = el.getAttribute("data-outline");
+  if (dOut && +dOut >= 1 && +dOut <= 9) p.outlineLvl = +dOut - 1;
+  const dDc = el.getAttribute("data-dropcap");
+  if (dDc === "dropped" || dDc === "margin") {
+    p.frameDrop = {
+      mode: dDc,
+      lines: Math.max(1, Math.min(10, Number(el.getAttribute("data-dropcap-lines") || 3))),
+      hSpace: Math.round(Number(el.getAttribute("data-dropcap-dist") || 0.2) * 566.93),
+    };
+  }
+  const dTabs = el.getAttribute("data-tabs");
+  if (dTabs) {
+    try {
+      const arr = JSON.parse(dTabs) as { pos: number; align: string; leader: string }[];
+      if (Array.isArray(arr) && arr.length) {
+        const lMap: Record<string, string> = { none: "none", dots: "dot", dash: "hyphen", line: "underscore" };
+        p.tabs = `<w:tabs>${arr.map((t) => `<w:tab w:val="${esc(t.align || "left")}"${t.leader && t.leader !== "none" ? ` w:leader="${lMap[t.leader] || "dot"}"` : ""} w:pos="${Math.round((t.pos || 0) * 566.93)}"/>`).join("")}</w:tabs>`;
+      }
+    } catch { /* ignore */ }
+  }
   if (st.direction === "rtl" || el.getAttribute("dir") === "rtl") p.bidi = true;
   if (isBlock(tag)) { const bg = cssColor(st.backgroundColor); if (bg) p.shd = bg; }
   if (tag !== "table" && tag !== "td" && tag !== "th") {
     // per-side paragraph borders (CSS shorthand is expanded by the browser into the four sides)
-    const VAL: Record<string, string> = { solid: "single", dashed: "dashed", dotted: "dotted", double: "double" };
+    const VAL: Record<string, string> = { solid: "single", dashed: "dashed", dotted: "dotted", double: "double", groove: "threeDEngrave", ridge: "threeDEmboss", inset: "inset", outset: "outset" };
     const bd: NonNullable<PInfo["bd"]> = {};
     (["top", "left", "bottom", "right"] as const).forEach((side) => {
       const S = side[0].toUpperCase() + side.slice(1);
@@ -484,11 +531,27 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     if (cl.contains("secbrk")) {
       const bkRaw = (el.getAttribute("data-break") || "nextPage").toLowerCase();
       const bk = bkRaw === "continuous" ? "continuous" : bkRaw === "evenpage" ? "evenPage" : bkRaw === "oddpage" ? "oddPage" : "nextPage";
-      const [pwS, phS] = o.pageTwips ?? [11906, 16838];
-      const landS = o.orientation === "landscape";
+      let sp: Record<string, any> = {};
+      try { const raw = el.getAttribute("data-sec-page"); if (raw) sp = JSON.parse(raw); } catch { /* ignore */ }
+      let secHfXml = "";
+      try {
+        const link = el.getAttribute("data-sec-link");
+        const hfRaw = el.getAttribute("data-sec-hf");
+        if (link === "0" && hfRaw) {
+          const hfObj = JSON.parse(hfRaw) as Record<string, string>;
+          const entries: [string, "header" | "footer", "default" | "first" | "even"][] = [
+            ["header", "header", "default"], ["footer", "footer", "default"],
+            ["firstHeader", "header", "first"], ["firstFooter", "footer", "first"],
+            ["evenHeader", "header", "even"], ["evenFooter", "footer", "even"],
+          ];
+          for (const [key, kind, variant] of entries) {
+            if (hasHF(hfObj[key])) secHfXml += emitHFPart(kind, variant, hfObj[key]);
+          }
+        }
+      } catch { /* ignore */ }
       stats.paragraphs++;
       stats.sections = (stats.sections ?? 1) + 1;
-      return `<w:p><w:pPr><w:sectPr><w:type w:val="${bk}"/><w:pgSz w:w="${landS ? phS : pwS}" w:h="${landS ? pwS : phS}"${landS ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${o.margins.top}" w:right="${o.margins.right}" w:bottom="${o.margins.bottom}" w:left="${o.margins.left}" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:pPr></w:p>`;
+      return `<w:p><w:pPr>${buildSectPrXml(sp, secHfXml, "", bk)}</w:pPr></w:p>`;
     }
     if (cl.contains("colbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="column"/></w:r></w:p>`; }
     if (cl.contains("smartart")) { const x = hooks.smartArt?.(el, pkg); if (x) { stats.smartart++; const wr = el.getAttribute("data-wrap"); return `<w:p>${pXml({ rpr: {}, jc: wr === "center" ? "center" : wr === "right" ? "right" : undefined })}${x}</w:p>`; } stats.unsupported++; return ""; }
@@ -593,29 +656,82 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   };
 
   /* ---- assemble ---- */
-  let body = blocks(root, { rpr: {} });
-  if (!body) body = "<w:p/>";
-  const [pw, ph] = o.pageTwips ?? [11906, 16838];
-  const land = o.orientation === "landscape";
-  let hf = "";
+  const hasHF = (s?: string) => !!(s && (s.replace(/<[^>]*>|&nbsp;|\s/g, "") || /data-field/.test(s)));
   const fv: FieldValues = o.fieldValues ?? { page: 1, numpages: 1, section: 1, sectionpages: 1, filename: o.title ?? "", title: o.title ?? "", author: o.props?.author ?? "", subject: o.props?.subject ?? "", keywords: o.props?.keywords ?? "", comments: o.props?.comments ?? "" };
-  const mkHF = (kind: "header" | "footer", variant: "default" | "first" | "even", idx: number, html: string) => {
-    const part = `${kind}${idx}.xml`;
+  let hdrSeq = 1;
+  let ftrSeq = 1;
+  const emitHFPart = (kind: "header" | "footer", variant: "default" | "first" | "even", html: string): string => {
+    const seq = kind === "header" ? hdrSeq++ : ftrSeq++;
+    const part = `${kind}${seq}.xml`;
     const { xml, fields } = hfHtmlToOoxml(html, fv);
     stats.fields = (stats.fields ?? 0) + fields;
     pkg.addFile("word/" + part, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${kind === "header" ? "hdr" : "ftr"} xmlns:w="${NSW.w}" xmlns:r="${NSW.r}">${xml}</w:${kind === "header" ? "hdr" : "ftr"}>`);
     pkg.addContentType("/word/" + part, `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml`);
-    hf += `<w:${kind}Reference w:type="${variant}" r:id="${pkg.addRel(kind, part)}"/>`;
+    return `<w:${kind}Reference w:type="${variant}" r:id="${pkg.addRel(kind, part)}"/>`;
   };
-  const hasHF = (s?: string) => !!(s && (s.replace(/<[^>]*>|&nbsp;|\s/g, "") || /data-field/.test(s)));
-  if (hasHF(o.header)) mkHF("header", "default", 1, o.header!);
-  if (hasHF(o.footer)) mkHF("footer", "default", 1, o.footer!);
-  if (hasHF(o.headerFirst)) mkHF("header", "first", 2, o.headerFirst!);
-  if (hasHF(o.footerFirst)) mkHF("footer", "first", 2, o.footerFirst!);
-  if (hasHF(o.headerEven)) mkHF("header", "even", 3, o.headerEven!);
-  if (hasHF(o.footerEven)) mkHF("footer", "even", 3, o.footerEven!);
+  const buildSectPrXml = (sp: Record<string, any>, hfXml: string, extraPrefix: string, breakType?: string): string => {
+    const [pwDef, phDef] = o.pageTwips ?? [11906, 16838];
+    const pwS = sp.w ? Math.round(sp.w * 567) : pwDef;
+    const phS = sp.h ? Math.round(sp.h * 567) : phDef;
+    const landS = sp.landscape !== undefined ? !!sp.landscape : o.orientation === "landscape";
+    const wFinal = sp.w && sp.h ? pwS : landS ? phS : pwS;
+    const hFinal = sp.w && sp.h ? phS : landS ? pwS : phS;
+    const m = sp.margins
+      ? { top: Math.round((sp.margins.t ?? 2) * 567), right: Math.round((sp.margins.r ?? 2) * 567), bottom: Math.round((sp.margins.b ?? 2) * 567), left: Math.round((sp.margins.l ?? 2) * 567) }
+      : o.margins;
+    const gutTw = Math.round(((sp.gutter ?? o.gutter ?? 0) as number) * 567);
+    const hasBorders = sp.borders !== undefined ? !!sp.borders : !!o.borders;
+    const bCfg = (sp.pageBorderCfg ?? o.pageBorderCfg) as import("./types").PageBorderConfig | undefined;
+    let bdrXml = "";
+    if (hasBorders || bCfg) {
+      const col = (bCfg?.color || "#000000").replace("#", "").toUpperCase();
+      const sz = Math.max(2, Math.round((bCfg?.widthPt ?? 1) * 8));
+      const space = Math.max(0, Math.round(bCfg?.spacePt ?? 24));
+      const style = bCfg?.style ?? "single";
+      const sides = bCfg?.sides ?? { t: true, r: true, b: true, l: true };
+      const disp = bCfg?.firstOnly ? ' w:display="firstPage"' : "";
+      const mk = (s: string, on: boolean) => `<w:${s} w:val="${on ? style : "none"}"${on ? ` w:sz="${sz}" w:space="${space}" w:color="${col}"` : ""}/>`;
+      bdrXml = `<w:pgBorders w:offsetFrom="page"${disp}>${mk("top", sides.t)}${mk("left", sides.l)}${mk("bottom", sides.b)}${mk("right", sides.r)}</w:pgBorders>`;
+    }
+    const hasLN = sp.lineNumbers !== undefined ? !!sp.lineNumbers : !!o.lineNumbers;
+    const lnRestart = sp.lineNumRestart ?? o.lineNumRestart ?? "continuous";
+    const lnCountBy = Math.max(1, Math.round(sp.lineNumCountBy ?? o.lineNumCountBy ?? 1));
+    const lnDistTw = sp.lineNumDistCm ?? o.lineNumDistCm ? Math.round(((sp.lineNumDistCm ?? o.lineNumDistCm) as number) * 567) : 0;
+    const lnXml = hasLN ? `<w:lnNumType w:countBy="${lnCountBy}" w:restart="${lnRestart}"${lnDistTw ? ` w:distance="${lnDistTw}"` : ""}/>` : "";
+    const pgNumStart = sp.pageNumStart ?? o.pageNumStart;
+    const pnXml = pgNumStart !== undefined && pgNumStart !== null && Number.isFinite(+pgNumStart) ? `<w:pgNumType w:start="${Math.max(0, Math.round(+pgNumStart))}"/>` : "";
+    const colsN = Math.max(1, Math.min(12, Math.round((sp.columns ?? o.columns ?? 1) as number)));
+    const colSpTw = Math.round(((sp.colSpacingCm ?? o.colSpacingCm ?? 1.0) as number) * 567);
+    const colSep = sp.colSep !== undefined ? !!sp.colSep : !!o.colSep;
+    const colWidths = (sp.colWidthsCm ?? o.colWidthsCm) as number[] | undefined;
+    let colsXml = "";
+    if (colsN > 1) {
+      if (colWidths && colWidths.length === colsN) {
+        colsXml = `<w:cols w:num="${colsN}" w:space="${colSpTw}" w:equalWidth="0"${colSep ? ' w:sep="1"' : ""}>${colWidths.map((cw) => `<w:col w:w="${Math.max(300, Math.round(cw * 567))}" w:space="${colSpTw}"/>`).join("")}</w:cols>`;
+      } else {
+        colsXml = `<w:cols w:num="${colsN}" w:space="${colSpTw}"${colSep ? ' w:sep="1"' : ""}/>`;
+      }
+    } else {
+      colsXml = `<w:cols w:space="708"/>`;
+    }
+    const titlePgXml = sp.titlePg || (!breakType && (o.titlePg || hasHF(o.headerFirst) || hasHF(o.footerFirst))) ? "<w:titlePg/>" : "";
+    const typeXml = breakType ? `<w:type w:val="${breakType}"/>` : "";
+    // Schema order: headerReference/footerReference, footnotePr, endnotePr, type, pgSz, pgMar, pgBorders, lnNumType, pgNumType, cols, titlePg, docGrid
+    return `<w:sectPr>${hfXml}${extraPrefix}${typeXml}<w:pgSz w:w="${wFinal}" w:h="${hFinal}"${landS ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${m.top}" w:right="${m.right}" w:bottom="${m.bottom}" w:left="${m.left}" w:header="708" w:footer="708" w:gutter="${gutTw}"/>${bdrXml}${lnXml}${pnXml}${colsXml}${titlePgXml}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+  };
+
+  let body = blocks(root, { rpr: {} });
+  if (!body) body = "<w:p/>";
+  let hf = "";
+  if (hasHF(o.header)) hf += emitHFPart("header", "default", o.header!);
+  if (hasHF(o.footer)) hf += emitHFPart("footer", "default", o.footer!);
+  if (hasHF(o.headerFirst)) hf += emitHFPart("header", "first", o.headerFirst!);
+  if (hasHF(o.footerFirst)) hf += emitHFPart("footer", "first", o.footerFirst!);
+  if (hasHF(o.headerEven)) hf += emitHFPart("header", "even", o.headerEven!);
+  if (hasHF(o.footerEven)) hf += emitHFPart("footer", "even", o.footerEven!);
   let settingsNotes = "";
   const evenOddXml = o.evenAndOddHeaders || hasHF(o.headerEven) || hasHF(o.footerEven) ? "<w:evenAndOddHeaders/>" : "";
+  const mirrorXml = o.mirrorMargins ? "<w:mirrorMargins/>" : "";
   for (const k of ["fn", "en"] as NoteKind[]) {
     if (!noteOut[k].length) continue;
     const tag = k === "fn" ? "footnote" : "endnote";
@@ -631,12 +747,8 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     pkg.addFile("word/commentsExtended.xml", commentsExtendedXml(allCm)); pkg.addContentType("/word/commentsExtended.xml", CT_COMMENTS_EXT); pkg.addRel(REL_COMMENTS_EXT, "commentsExtended.xml");
   }
   const enPr = noteOut.en.length ? '<w:endnotePr><w:numFmt w:val="lowerRoman"/></w:endnotePr>' : "";
-  const bdr = (side: string) => `<w:${side} w:val="single" w:sz="8" w:space="24" w:color="auto"/>`;
-  // schema order inside w:sectPr: … pgSz, pgMar, paperSrc, pgBorders, lnNumType, pgNumType, cols, titlePg …
-  const pgExtra = (o.borders ? `<w:pgBorders w:offsetFrom="page">${["top", "left", "bottom", "right"].map(bdr).join("")}</w:pgBorders>` : "") + (o.lineNumbers ? '<w:lnNumType w:countBy="1" w:restart="continuous"/>' : "");
-  const titlePgXml = o.titlePg || hasHF(o.headerFirst) || hasHF(o.footerFirst) ? "<w:titlePg/>" : "";
   const bg = /^#?[0-9a-f]{6}$/i.test(o.bgColor ?? "") && !/^#?ffffff$/i.test(o.bgColor!) ? o.bgColor!.replace("#", "").toUpperCase() : "";
-  const sect = `<w:sectPr>${hf}${enPr}<w:pgSz w:w="${land ? ph : pw}" w:h="${land ? pw : ph}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${o.margins.top}" w:right="${o.margins.right}" w:bottom="${o.margins.bottom}" w:left="${o.margins.left}" w:header="708" w:footer="708" w:gutter="0"/>${pgExtra}<w:cols ${(o.columns ?? 1) > 1 ? `w:num="${o.columns}" w:space="567"` : 'w:space="708"'}/>${titlePgXml}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+  const sect = buildSectPrXml({}, hf, enPr);
   const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:m="${NS_M}">${bg ? `<w:background w:color="${bg}"/>` : ""}<w:body>${body}${sect}</w:body></w:document>`;
 
   const rootExtra: string[] = [];
@@ -657,8 +769,8 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   zip.file("word/document.xml", docXml);
   zip.file("word/styles.xml", mergeStylesXml(o.kept?.sourceStylesXml, STYLES_XML));
   zip.file("word/numbering.xml", num.xml());
-  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/>${evenOddXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
-  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, evenOdd: !!evenOddXml, settingsNotes, fallbackXml: fallbackSettings }));
+  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/>${evenOddXml}${mirrorXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, evenOdd: !!evenOddXml, settingsNotes: settingsNotes + mirrorXml, fallbackXml: fallbackSettings }));
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };
   zip.file("docProps/core.xml", coreXml(props, now));

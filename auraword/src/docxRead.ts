@@ -13,7 +13,28 @@ import { captureDrawing } from "./drawingKeep";
 export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>) => Promise<string | null> }
 export interface ReadResult {
   html: string;
-  page?: { columns?: number; color?: string; borders?: boolean; lineNumbers?: boolean; landscape: boolean; margins?: { t: number; r: number; b: number; l: number }; w?: number; h?: number; titlePg?: boolean; evenOddHeaders?: boolean };
+  page?: {
+    columns?: number;
+    colWidthsCm?: number[];
+    colSpacingCm?: number;
+    colSep?: boolean;
+    color?: string;
+    borders?: boolean;
+    pageBorderCfg?: import("./types").PageBorderConfig;
+    lineNumbers?: boolean;
+    lineNumRestart?: "continuous" | "newPage" | "newSection";
+    lineNumCountBy?: number;
+    lineNumDistCm?: number;
+    pageNumStart?: number;
+    gutter?: number;
+    mirrorMargins?: boolean;
+    landscape: boolean;
+    margins?: { t: number; r: number; b: number; l: number };
+    w?: number;
+    h?: number;
+    titlePg?: boolean;
+    evenOddHeaders?: boolean;
+  };
   /** header / footer as editor HTML (Word fields become data-field spans) */
   header?: string; footer?: string;
   headerFirst?: string; footerFirst?: string;
@@ -38,8 +59,8 @@ const wa = (e: Element | null | undefined, n: string) => (e ? e.getAttributeNS(W
 const onOff = (e: Element | undefined) => !!e && !["0", "false", "off"].includes((wa(e, "val") ?? "true").toLowerCase());
 const HLX: Record<string, string> = { yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000", darkBlue: "#000080", darkCyan: "#008080", darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000", white: "#ffffff" };
 
-interface RP { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; pt?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean }
-interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; shd?: string; box?: string; bottom?: string; bd?: string[]; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
+interface RP { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; pt?: number; spc?: number; scale?: number; kern?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean }
+interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; ctxSpace?: boolean; supLn?: boolean; noHyph?: boolean; outlineLvl?: number; tabsJson?: string; shd?: string; box?: string; bottom?: string; bd?: string[]; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
 function rpOf(r: Element | undefined): RP {
   const o: RP = {};
   if (!r) return o;
@@ -57,6 +78,8 @@ function rpOf(r: Element | undefined): RP {
   const rf = kid(r, "rFonts"); const font = wa(rf, "ascii") ?? wa(rf, "hAnsi"); if (font) o.font = font;
   const sz = wa(kid(r, "sz"), "val"); if (sz) o.pt = +sz / 2;
   const sp = wa(kid(r, "spacing"), "val"); if (sp) o.spc = +sp / 15;
+  const scW = wa(kid(r, "w"), "val"); if (scW && +scW && +scW !== 100) o.scale = +scW;
+  const krn = wa(kid(r, "kern"), "val"); if (krn && +krn) o.kern = +krn / 2;
   const caps = kid(r, "caps"); if (caps) o.caps = onOff(caps);
   const sc = kid(r, "smallCaps"); if (sc) o.smallCaps = onOff(sc);
   const v = kid(r, "vanish"); if (v) o.vanish = onOff(v);
@@ -89,6 +112,21 @@ function ppOf(p: Element | undefined): PP {
   if (kid(p, "pageBreakBefore") && onOff(kid(p, "pageBreakBefore"))) o.pageBreakBefore = true;
   if (kid(p, "keepLines")) o.keepLines = onOff(kid(p, "keepLines"));
   if (kid(p, "keepNext")) o.keepNext = onOff(kid(p, "keepNext"));
+  if (kid(p, "contextualSpacing") && onOff(kid(p, "contextualSpacing"))) o.ctxSpace = true;
+  if (kid(p, "suppressLineNumbers") && onOff(kid(p, "suppressLineNumbers"))) o.supLn = true;
+  if (kid(p, "suppressAutoHyphens") && onOff(kid(p, "suppressAutoHyphens"))) o.noHyph = true;
+  const ol = wa(kid(p, "outlineLvl"), "val"); if (ol !== null && +ol >= 0 && +ol <= 8) o.outlineLvl = +ol + 1;
+  const tEl = kid(p, "tabs");
+  if (tEl) {
+    const lMap: Record<string, string> = { dot: "dots", hyphen: "dash", underscore: "line" };
+    const ts = kids(tEl, "tab").map((t) => {
+      const posTw = Number(wa(t, "pos") || 0);
+      const val = wa(t, "val") || "left";
+      const ldr = wa(t, "leader") || "none";
+      return { pos: Math.round((posTw / 566.93) * 100) / 100, align: val, leader: lMap[ldr] || "none" };
+    }).filter((t) => t.pos > 0);
+    if (ts.length) o.tabsJson = JSON.stringify(ts);
+  }
   return o;
 }
 /** REV-01: w:id / w:author / w:date of a revision element → data-rev-* attributes (round-tripped verbatim by the writer) */
@@ -109,6 +147,11 @@ function ppAttrs(p: PP): string {
   let a = "";
   if (p.line !== undefined && p.lineRule === "atLeast") a += ' data-lh-rule="atLeast"';
   if (p.noWidow) a += ' data-widow="0"';
+  if (p.ctxSpace) a += ' data-ctx-space="1"';
+  if (p.supLn) a += ' data-sup-ln="1"';
+  if (p.noHyph) a += ' data-no-hyph="1"';
+  if (p.outlineLvl) a += ` data-outline="${p.outlineLvl}"`;
+  if (p.tabsJson) a += ` data-tabs="${escA(p.tabsJson)}"`;
   return a;
 }
 function ppCss(p: PP, inList: boolean): string {
@@ -140,8 +183,10 @@ function wrapRun(text: string, r: RP): string {
   if (r.spc) css.push(`letter-spacing:${px(r.spc)}`);
   if (r.caps) css.push("text-transform:uppercase");
   if (r.smallCaps) css.push("font-variant:small-caps");
-  if (r.pos) css.push(`vertical-align:${r.pos}pt`);
   const at: string[] = [];
+  if (r.pos) { css.push(`vertical-align:${r.pos}pt`); at.push(`data-pos="${r.pos}"`); }
+  if (r.scale) { at.push(`data-scale="${r.scale}"`); css.push(`display:inline-block;transform:scaleX(${r.scale / 100})`); }
+  if (r.kern) { at.push(`data-kern="${r.kern}"`); css.push("font-kerning:normal"); }
   if (r.u && r.ul) { at.push(`data-ul="${r.ul}"`); const st = ({ double: "double", dotted: "dotted", dash: "dashed", dashLong: "dashed", wave: "wavy", wavyDouble: "wavy", thick: "solid" } as Record<string, string>)[r.ul]; if (st) css.push(`text-decoration-line:underline;text-decoration-style:${st}`); if (r.ul === "thick") css.push("text-decoration-thickness:2px"); }
   if (r.u && r.ulc) { at.push(`data-ulc="${r.ulc}"`); css.push(`text-decoration-color:${r.ulc}`); }
   if (r.dstrike) at.push('data-dstrike="1"');
@@ -477,7 +522,10 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       const bType = (wa(kid(pSect, "type"), "val") ?? "nextPage").toLowerCase();
       const normType = bType === "continuous" ? "continuous" : bType === "evenpage" ? "evenPage" : bType === "oddpage" ? "oddPage" : "nextPage";
       const lbl = normType === "continuous" ? "Разрыв раздела (непрерывный)" : normType === "evenPage" ? "Разрыв раздела (чётная страница)" : normType === "oddPage" ? "Разрыв раздела (нечётная страница)" : "Разрыв раздела (со следующей страницы)";
-      secBrk = `<div class="secbrk" data-break="${normType}" contenteditable="false"><span>${lbl}</span></div>`;
+      const spJson = parseSectPrToMeta(pSect);
+      const secIdx = sectElsForHF.length;
+      sectElsForHF.push(pSect);
+      secBrk = `<div class="secbrk" data-break="${normType}" data-sec-idx="${secIdx}"${spJson ? ` data-sec-page="${escA(JSON.stringify(spJson))}"` : ""} contenteditable="false"><span>${lbl}</span></div>`;
     }
     if (body.every((b) => b === null)) {
       const inner = chunks.join("") || "<br>";
@@ -588,6 +636,76 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     }
     closeAll();
   }
+  const sectElsForHF: Element[] = [];
+  function parseSectPrToMeta(s: Element): Record<string, unknown> {
+    const meta: Record<string, unknown> = {};
+    const sz = kid(s, "pgSz"), mar = kid(s, "pgMar");
+    if (sz) {
+      const wTw = +(wa(sz, "w") ?? 11906), hTw = +(wa(sz, "h") ?? 16838);
+      const land = wa(sz, "orient") === "landscape" || wTw > hTw;
+      meta.landscape = land;
+      meta.w = +(wTw / 567).toFixed(2);
+      meta.h = +(hTw / 567).toFixed(2);
+    }
+    if (mar) {
+      meta.margins = {
+        t: +(+(wa(mar, "top") ?? 1134) / 567).toFixed(2),
+        r: +(+(wa(mar, "right") ?? 1134) / 567).toFixed(2),
+        b: +(+(wa(mar, "bottom") ?? 1134) / 567).toFixed(2),
+        l: +(+(wa(mar, "left") ?? 1134) / 567).toFixed(2),
+      };
+      const gut = +(wa(mar, "gutter") ?? 0);
+      if (gut > 0) meta.gutter = +(gut / 567).toFixed(2);
+    }
+    const cols = kid(s, "cols");
+    if (cols) {
+      const n = +(wa(cols, "num") ?? 1);
+      if (n > 1) meta.columns = Math.min(12, n);
+      const sp = wa(cols, "space");
+      if (sp) meta.colSpacingCm = +(+(sp) / 567).toFixed(2);
+      if (wa(cols, "sep") === "1" || wa(cols, "sep") === "true" || (cols.getAttributeNS(W, "sep") !== null && wa(cols, "sep") !== "0")) meta.colSep = true;
+      const colKids = kids(cols, "col");
+      if (colKids.length >= 2) {
+        meta.colWidthsCm = colKids.map((ck) => +(+(wa(ck, "w") ?? 0) / 567).toFixed(2));
+        if (!meta.columns) meta.columns = Math.min(12, colKids.length);
+      }
+    }
+    const pb = kid(s, "pgBorders");
+    if (pb) {
+      meta.borders = true;
+      const sideOn = (nm: string) => { const e = kid(pb, nm); return !!e && !["nil", "none"].includes(wa(e, "val") ?? ""); };
+      const sample = kid(pb, "top") ?? kid(pb, "left") ?? kid(pb, "bottom") ?? kid(pb, "right");
+      const rawStyle = (sample ? wa(sample, "val") : null) ?? "single";
+      const normStyle = rawStyle === "double" ? "double" : rawStyle === "dashed" ? "dashed" : rawStyle === "dotted" ? "dotted" : rawStyle === "thick" ? "thick" : rawStyle === "dotDash" ? "dotDash" : rawStyle === "triple" ? "triple" : "single";
+      const rawCol = sample ? wa(sample, "color") : null;
+      meta.pageBorderCfg = {
+        sides: { t: sideOn("top"), r: sideOn("right"), b: sideOn("bottom"), l: sideOn("left") },
+        style: normStyle,
+        color: rawCol && rawCol !== "auto" && /^[0-9a-f]{6}$/i.test(rawCol) ? "#" + rawCol.toLowerCase() : "#000000",
+        widthPt: sample && wa(sample, "sz") ? Math.max(0.5, +(wa(sample, "sz")!) / 8) : 1,
+        spacePt: sample && wa(sample, "space") ? +(wa(sample, "space")!) : 24,
+        firstOnly: wa(pb, "display") === "firstPage",
+      };
+    }
+    const ln = kid(s, "lnNumType");
+    if (ln) {
+      meta.lineNumbers = true;
+      const rst = wa(ln, "restart");
+      if (rst === "newPage" || rst === "newSection" || rst === "continuous") meta.lineNumRestart = rst;
+      const cb = wa(ln, "countBy");
+      if (cb && +cb > 0) meta.lineNumCountBy = +cb;
+      const dist = wa(ln, "distance");
+      if (dist && +dist > 0) meta.lineNumDistCm = +(+(dist) / 567).toFixed(2);
+    }
+    const pn = kid(s, "pgNumType");
+    if (pn) {
+      const st = wa(pn, "start");
+      if (st !== null && !isNaN(+st)) meta.pageNumStart = +st;
+    }
+    if (kid(s, "titlePg")) meta.titlePg = true;
+    return meta;
+  }
+
   const bodyEl = doc.getElementsByTagNameNS(W, "body")[0];
   body(bodyEl);
   // an empty trailing paragraph produced after the last table is harmless; Word always needs one
@@ -596,33 +714,59 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
 
   /* page setup + header/footer */
   const area = (k: "fn" | "en") => noteRefs[k].length ? `<div class="${k}-area">${k === "en" ? '<p class="note-head">Концевые сноски</p>' : "<hr>"}${noteRefs[k].map((t, i) => `<p class="note-item"><sup>${noteMark(k, i + 1)}</sup> ${t}</p>`).join("")}</div>` : "";
+  // Populate per-section HF metadata on intermediate .secbrk elements
+  for (let i = 0; i < sectElsForHF.length; i++) {
+    const sEl = sectElsForHF[i];
+    const hfObj: Record<string, string> = {};
+    let hasAnyRef = false;
+    for (const k of ["header", "footer"] as const) {
+      for (const variant of ["default", "first", "even"] as const) {
+        const ref = kids(sEl, k + "Reference").find((e) => (wa(e, "type") ?? "default") === variant);
+        const id = ref?.getAttributeNS(NSW.r, "id") ?? ref?.getAttribute("r:id");
+        if (id) {
+          hasAnyRef = true;
+          const x = await readRel(id);
+          if (x) {
+            const t = hfOoxmlToHtml(x);
+            if (t.html) {
+              const key = variant === "default" ? k : variant === "first" ? (k === "header" ? "firstHeader" : "firstFooter") : (k === "header" ? "evenHeader" : "evenFooter");
+              hfObj[key] = t.html;
+            }
+          }
+        }
+      }
+    }
+    const marker = `data-sec-idx="${i}"`;
+    if (hasAnyRef && Object.keys(hfObj).length) {
+      html = html.replace(marker, `${marker} data-sec-link="0" data-sec-hf="${escA(JSON.stringify(hfObj))}"`);
+    } else if (i > 0) {
+      html = html.replace(marker, `${marker} data-sec-link="1"`);
+    }
+  }
   const res: ReadResult = { html: html + area("fn") + area("en"), stats };
   const allSectCount = bodyEl.getElementsByTagNameNS(W, "sectPr").length;
   res.sectionsCount = Math.max(1, allSectCount);
   const sect = Array.from(bodyEl.children).filter((e) => e.localName === "sectPr").pop();
   let evenOdd = false;
+  let mirrorMargins = false;
   try {
     const sf = zip.file("word/settings.xml");
     if (sf) {
       const sd = parse(await sf.async("string"));
       evenOdd = sd.getElementsByTagNameNS(W, "evenAndOddHeaders").length > 0;
+      mirrorMargins = sd.getElementsByTagNameNS(W, "mirrorMargins").length > 0;
     }
   } catch { /* optional settings */ }
   if (sect) {
-    const sz = kid(sect, "pgSz"), mar = kid(sect, "pgMar");
-    if (sz) res.page = { landscape: wa(sz, "orient") === "landscape" || +(wa(sz, "w") ?? 0) > +(wa(sz, "h") ?? 1), w: +(wa(sz, "w") ?? 0) / 567, h: +(wa(sz, "h") ?? 0) / 567 };
-    if (res.page) {
-      const cols = kid(sect, "cols"), n = cols ? +(wa(cols, "num") ?? 1) : 1;
-      if (cols && n > 1) { res.page.columns = Math.min(3, n); if (n > 3) stats.unsupported++; }
-      if (kid(sect, "pgBorders")) res.page.borders = true;
-      if (kid(sect, "lnNumType")) res.page.lineNumbers = true;
-      if (kid(sect, "titlePg")) res.page.titlePg = true;
+    const parsed = parseSectPrToMeta(sect) as unknown as NonNullable<ReadResult["page"]>;
+    if (parsed.landscape !== undefined || parsed.w !== undefined) {
+      res.page = { ...parsed, landscape: !!parsed.landscape };
       if (evenOdd) res.page.evenOddHeaders = true;
+      if (mirrorMargins) res.page.mirrorMargins = true;
       const bgc = Array.from(bodyEl.parentElement?.children ?? []).find((e) => e.localName === "background");
       const col = bgc ? wa(bgc, "color") : undefined;
       if (col && /^[0-9a-f]{6}$/i.test(col)) res.page.color = "#" + col.toLowerCase();
     }
-    if (mar && res.page) res.page.margins = { t: +(wa(mar, "top") ?? 1134) / 567, r: +(wa(mar, "right") ?? 1134) / 567, b: +(wa(mar, "bottom") ?? 1134) / 567, l: +(wa(mar, "left") ?? 1134) / 567 };
     for (const k of ["header", "footer"] as const) {
       for (const variant of ["default", "first", "even"] as const) {
         const ref = kids(sect, k + "Reference").find((e) => (wa(e, "type") ?? "default") === variant);

@@ -16,13 +16,28 @@ import { embedExternalImages } from "./images";
 import { fillFields, fieldSpan, type FieldKind, type FieldValues } from "./fields";
 import { emptyProps, type DocProps } from "./docProps";
 import { newId, signature, parseSnapshot, historyKeyFor, versionStore, recents, hasFsAccess, pickSaveHandle, pickOpenHandle, type DocSnapshot, type FsHandle } from "./session";
-import { paginateEditorDOM, buildRustDocumentModel, hfForPage, buildPrintPageCss } from "./pagination";
+import { paginateEditorDOM, buildRustDocumentModel, hfForPage, buildPrintPageCss, pageOfCaret, type LayoutResult } from "./pagination";
+import { pageBgCss, pageBorderSideCss } from "./sections";
 import { useShapes } from "./shapes/useShapes";
 import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
 import { eqSpan, updateEq } from "./math/equation";
 import type { MathFormat } from "./math/math";
 import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
 import { FormatPane } from "./FormatPane";
+import { StylesPane } from "./StylesPane";
+import { FontModal } from "./modals/FontModal";
+import { SymbolModal } from "./modals/SymbolModal";
+import { ParagraphModal } from "./modals/ParagraphModal";
+import { BordersModal } from "./modals/BordersModal";
+import { ListModal } from "./modals/ListModal";
+import { DropCapModal } from "./modals/DropCapModal";
+import { StyleEditorModal, StyleOrganizerModal } from "./modals/StyleModal";
+import { ColumnsModal, PageSetupModal, PageBgBorderModal, WatermarkModal } from "./modals/LayoutModals";
+import { GoToModal, PasteSpecialModal, ClipboardPane, AdvFindModal } from "./modals/EditingModals";
+import { InsertTableModal, ConvertTextTableModal, TablePropsModal, TableSortModal, TableFormulaModal } from "./modals/TableModals";
+import { AutoCorrectModal } from "./autocorrect";
+import { applyDocTheme, applyThemeFontsCss, loadDocThemeId } from "./fonts";
+import { injectStyleSheet, type DocStyle } from "./stylesStore";
 import { FormattingMarks } from "./FormattingMarks";
 import { TableTools } from "./TableTools";
 import { CM, matchPageSize, pageCmOf, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
@@ -303,6 +318,31 @@ export default function App() {
   const [infoState, setInfoState] = useState<null | { title: string; body: ReactNode }>(null);
   const info = useCallback((t: string, body: ReactNode) => setInfoState({ title: t, body }), []);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [stylesPane, setStylesPane] = useState(false);
+  const [fontModalOpen, setFontModalOpen] = useState(false);
+  const [symbolModal, setSymbolModal] = useState<null | "symbols" | "emoji">(null);
+  const [paraModalOpen, setParaModalOpen] = useState(false);
+  const [bordersModalOpen, setBordersModalOpen] = useState(false);
+  const [listModal, setListModal] = useState<null | "bullets" | "numbers" | "multi">(null);
+  const [dropCapModalOpen, setDropCapModalOpen] = useState(false);
+  const [styleModal, setStyleModal] = useState<null | { editing?: DocStyle }>(null);
+  const [organizerOpen, setOrganizerOpen] = useState(false);
+  const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
+  const [columnsModalOpen, setColumnsModalOpen] = useState(false);
+  const [pageSetupModalOpen, setPageSetupModalOpen] = useState(false);
+  const [pageBgBorderModal, setPageBgBorderModal] = useState<null | "bg" | "border">(null);
+  const [watermarkModalOpen, setWatermarkModalOpen] = useState(false);
+  const [goToModalOpen, setGoToModalOpen] = useState(false);
+  const [pasteSpecialOpen, setPasteSpecialOpen] = useState(false);
+  const [clipboardPane, setClipboardPane] = useState(false);
+  const [advFindModal, setAdvFindModal] = useState<null | { replace: boolean }>(null);
+  const [insertTableOpen, setInsertTableOpen] = useState(false);
+  const [convertTblOpen, setConvertTblOpen] = useState(false);
+  const [tablePropsOpen, setTablePropsOpen] = useState(false);
+  const [tableSortOpen, setTableSortOpen] = useState(false);
+  const [tableFormulaOpen, setTableFormulaOpen] = useState(false);
+  const layoutRef = useRef<LayoutResult | null>(null);
+  const [caretLoc, setCaretLoc] = useState({ pageNumber: 1, sectionIndex: 0, lineNumber: 1 });
 
   const setTab = (t: string) => {
     setTabRaw(t);
@@ -311,6 +351,9 @@ export default function App() {
 
   /* ---- start-up: blank document, AutoRecover check, file passed by Windows ("Open with" / double click) ---- */
   useEffect(() => {
+    applyDocTheme(loadDocThemeId());
+    applyThemeFontsCss();
+    injectStyleSheet();
     ed.setHTML("<p><br></p>", true);
     document.execCommand("defaultParagraphSeparator", false, "p");
     (async () => {
@@ -400,8 +443,10 @@ export default function App() {
         if (cancelled) return;
         try {
           const res = paginateEditorDOM(edEl, page);
+          layoutRef.current = res;
           setPages(Math.max(1, res.pageCount));
           setSectionPages(res.sectionPageCounts);
+          setCaretLoc(pageOfCaret(edEl, res));
         } catch {
           setPages(Math.max(1, Math.ceil((el.offsetHeight - 2) / pageDims.h)));
         }
@@ -669,7 +714,20 @@ export default function App() {
     const [pw, ph] = pageCmOf(page);
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
     const r = await buildDocx(clone, {
-      columns: page.columns, bgColor: page.color, borders: page.borders, lineNumbers: page.lineNumbers,
+      columns: page.columns,
+      colWidthsCm: page.colWidthsCm,
+      colSpacingCm: page.colSpacingCm,
+      colSep: page.colSep,
+      bgColor: page.color,
+      borders: page.borders,
+      pageBorderCfg: page.pageBorderCfg,
+      lineNumbers: page.lineNumbers,
+      lineNumRestart: page.lineNumRestart,
+      lineNumCountBy: page.lineNumCountBy,
+      lineNumDistCm: page.lineNumDistCm,
+      pageNumStart: page.pageNumStart,
+      gutter: page.gutter,
+      mirrorMargins: page.mirrorMargins,
       titlePg: page.titlePg, evenAndOddHeaders: page.evenOddHeaders,
       comments, kept: keptRef.current, wrapDoc, title,
       header: hf.header, footer: hf.footer,
@@ -816,10 +874,20 @@ export default function App() {
             size: matched.size,
             landscape: matched.landscape,
             ...(matched.customCm ? { customCm: matched.customCm } : {}),
-            ...(r.page.columns ? { columns: r.page.columns as 1 | 2 | 3 } : {}),
+            ...(r.page.columns ? { columns: r.page.columns } : {}),
+            ...(r.page.colWidthsCm ? { colWidthsCm: r.page.colWidthsCm } : {}),
+            ...(r.page.colSpacingCm ? { colSpacingCm: r.page.colSpacingCm } : {}),
+            ...(r.page.colSep ? { colSep: true } : {}),
             ...(r.page.color ? { color: r.page.color } : {}),
             ...(r.page.borders ? { borders: true } : {}),
+            ...(r.page.pageBorderCfg ? { pageBorderCfg: r.page.pageBorderCfg } : {}),
             ...(r.page.lineNumbers ? { lineNumbers: true } : {}),
+            ...(r.page.lineNumRestart ? { lineNumRestart: r.page.lineNumRestart } : {}),
+            ...(r.page.lineNumCountBy ? { lineNumCountBy: r.page.lineNumCountBy } : {}),
+            ...(r.page.lineNumDistCm ? { lineNumDistCm: r.page.lineNumDistCm } : {}),
+            ...(r.page.pageNumStart !== undefined ? { pageNumStart: r.page.pageNumStart } : {}),
+            ...(r.page.gutter ? { gutter: r.page.gutter } : {}),
+            ...(r.page.mirrorMargins ? { mirrorMargins: true } : {}),
             ...(r.page.titlePg ? { titlePg: true } : {}),
             ...(r.page.evenOddHeaders ? { evenOddHeaders: true } : {}),
             ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}),
@@ -964,6 +1032,7 @@ export default function App() {
         else if (k === "p" || e.code === "KeyP") { e.preventDefault(); printDoc(); }
         else if (k === "f" || e.code === "KeyF") { e.preventDefault(); openFind(false); }
         else if (k === "h" || e.code === "KeyH") { e.preventDefault(); openFind(true); }
+        else if (k === "g" || e.code === "KeyG") { e.preventDefault(); setGoToModalOpen(true); }
         else if (k === "d" || e.code === "KeyD") {
           if (sh.sel.length && !inField) { e.preventDefault(); sh.duplicate(); }
           else if (inEdFocus) { e.preventDefault(); fontDialog(ctx); }
@@ -975,6 +1044,14 @@ export default function App() {
         else if (e.code === "KeyR" && inEdFocus) { e.preventDefault(); ed.exec("justifyRight"); }
         else if (e.code === "KeyJ" && inEdFocus) { e.preventDefault(); ed.exec("justifyFull"); }
         else if (e.key === "Enter") { e.preventDefault(); ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); }
+      }
+      if (e.ctrlKey && e.altKey && !e.shiftKey && (k === "v" || e.code === "KeyV")) {
+        e.preventDefault();
+        setPasteSpecialOpen(true);
+      }
+      if (e.key === "F4" && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        ed.repeatLastAction();
       }
       if (e.ctrlKey && e.shiftKey && !e.altKey) {
         if (e.code === "KeyS") { e.preventDefault(); void saveAs(); }
@@ -1041,7 +1118,7 @@ export default function App() {
         }
       }
       if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "=" || e.code === "Equal")) { e.preventDefault(); if (!askState) openEquation(null); }
-      if (e.key === "Escape") { setMini(null); }
+      if (e.key === "Escape") { setMini(null); if (ed.painterOn) ed.stopPainter(); }
       if (e.altKey && (k === "q" || k === "й" || k === "ы")) { e.preventDefault(); document.getElementById("cmd-search")?.focus(); }
       if (e.key === "Escape" && view.immersive) toggleView("immersive");
     };
@@ -1067,6 +1144,30 @@ export default function App() {
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
     spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct, sh, openEquation, insertField,
     formatPane, setFormatPane, docxMode, setDocxMode,
+    stylesPane, setStylesPane,
+    openFontModal: () => setFontModalOpen(true),
+    openSymbolModal: (t = "symbols") => setSymbolModal(t),
+    openParagraphModal: () => setParaModalOpen(true),
+    openBordersModal: () => setBordersModalOpen(true),
+    openListModal: (t = "bullets") => setListModal(t),
+    openDropCapModal: () => setDropCapModalOpen(true),
+    openStyleModal: (editing) => setStyleModal({ editing }),
+    openOrganizerModal: () => setOrganizerOpen(true),
+    openAutoCorrectModal: () => setAutoCorrectOpen(true),
+    openColumnsModal: () => setColumnsModalOpen(true),
+    openPageSetupModal: () => setPageSetupModalOpen(true),
+    openPageBgBorderModal: (t = "bg") => setPageBgBorderModal(t),
+    openWatermarkModal: () => setWatermarkModalOpen(true),
+    openGoToModal: () => setGoToModalOpen(true),
+    openPasteSpecialModal: () => setPasteSpecialOpen(true),
+    clipboardPane,
+    setClipboardPane,
+    openAdvFindModal: (replace = false) => setAdvFindModal({ replace }),
+    openInsertTableModal: () => setInsertTableOpen(true),
+    openConvertTextTableModal: () => setConvertTblOpen(true),
+    openTablePropsModal: () => setTablePropsOpen(true),
+    openTableSortModal: () => setTableSortOpen(true),
+    openTableFormulaModal: () => setTableFormulaOpen(true),
   };
   function commentAct(id: string, act: "delete" | "resolve" | "reply" | "goto") {
     if (act === "delete") deleteComment(id);
@@ -1108,8 +1209,20 @@ export default function App() {
   const headings = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("h1,h2,h3") ?? []);
   void ed.version;
 
-  const pageNum = Math.min(pages, Math.max(1, Math.floor((canvasRef.current?.scrollTop ?? 0) / (pageDims.h * zoomF)) + 1));
+  const pageNum = Math.min(pages, Math.max(1, caretLoc.pageNumber));
   const [, force] = useState(0);
+  useEffect(() => {
+    const onSel = () => {
+      const edEl = ed.ref.current;
+      const lr = layoutRef.current;
+      if (edEl && lr) {
+        const next = pageOfCaret(edEl, lr);
+        setCaretLoc((prev) => (prev.pageNumber === next.pageNumber && prev.sectionIndex === next.sectionIndex && prev.lineNumber === next.lineNumber ? prev : next));
+      }
+    };
+    document.addEventListener("selectionchange", onSel);
+    return () => document.removeEventListener("selectionchange", onSel);
+  }, [ed.ref]);
 
   const tabsToShow = [...TABS, ...(view.headers ? ["Колонтитулы"] : []), ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
   const dictLabel: Record<DictState, string> = { ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" };
@@ -1182,6 +1295,7 @@ export default function App() {
               <MenuItem label="Линейка" checked={view.ruler} onClick={() => toggleView("ruler")} />
               <MenuItem label="Особый колонтитул на 1-й стр." checked={!!page.titlePg} onClick={() => setPage({ titlePg: !page.titlePg })} />
               <MenuItem label="Разные для чётных и нечётных" checked={!!page.evenOddHeaders} onClick={() => setPage({ evenOddHeaders: !page.evenOddHeaders })} />
+              <MenuItem label="Автозамена и автоформат…" onClick={() => { setAutoCorrectOpen(true); close(); }} />
               <MenuSep />
               <MenuItem icon="trash" label="Очистить локальные данные (автосохранение и версии)" onClick={() => { localStorage.removeItem(LS_DOC); versionStore.clearAll(); toast("Локальные данные удалены"); close(); }} />
             </div>
@@ -1286,13 +1400,67 @@ export default function App() {
           {view.ruler && <Ruler c={ctx} width={pageDims.w * zoomF} />}
           <div className="page-outer" style={{ width: pageDims.w * zoomF, height: pages * pageDims.h * zoomF }}>
             <div className="page-scale" style={{ width: pageDims.w, transform: `scale(${zoomF})` }}>
-              <div ref={pageRef} className={"page" + (page.borders ? " bordered" : "")} style={{ width: pageDims.w, minHeight: pages * pageDims.h, background: page.color }} onMouseDown={onSheetMouseDown}>
+              <div
+                ref={pageRef}
+                className={"page" + (page.borders && !page.pageBorderCfg ? " bordered" : "")}
+                style={{
+                  width: pageDims.w,
+                  minHeight: pages * pageDims.h,
+                  background: pageBgCss(page),
+                  borderTop: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "t") : undefined,
+                  borderRight: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "r") : undefined,
+                  borderBottom: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "b") : undefined,
+                  borderLeft: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "l") : undefined,
+                }}
+                onMouseDown={onSheetMouseDown}
+              >
+                {page.watermark && page.watermark.kind !== "none" && Array.from({ length: pages }, (_, wk) => (
+                  <div
+                    key={`wm-${wk}`}
+                    aria-hidden
+                    style={{
+                      position: "absolute",
+                      top: wk * pageDims.h,
+                      left: 0,
+                      width: pageDims.w,
+                      height: pageDims.h,
+                      display: "grid",
+                      placeItems: "center",
+                      pointerEvents: "none",
+                      overflow: "hidden",
+                      zIndex: 0,
+                    }}
+                  >
+                    {page.watermark?.kind === "text" ? (
+                      <span
+                        style={{
+                          fontSize: `${page.watermark.sizePt ?? 72}pt`,
+                          fontWeight: 700,
+                          color: page.watermark.color ?? "#a0a0a0",
+                          opacity: page.watermark.opacity ?? 0.3,
+                          transform: page.watermark.diagonal !== false ? "rotate(-35deg)" : "none",
+                          whiteSpace: "nowrap",
+                          userSelect: "none",
+                        }}
+                      >
+                        {page.watermark.text}
+                      </span>
+                    ) : page.watermark?.image ? (
+                      <img src={page.watermark.image} alt="" style={{ maxWidth: "70%", maxHeight: "70%", opacity: page.watermark.opacity ?? 0.3, userSelect: "none" }} />
+                    ) : null}
+                  </div>
+                ))}
                 <FormattingMarks editorRef={ed.ref} pageRef={pageRef} active={view.marks} zoom={zoomF} version={ed.version} />
-                <div ref={innerRef} className="page-inner" style={{ padding: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${m.l * CM}px` }}>
+                <div ref={innerRef} className="page-inner" style={{ position: "relative", zIndex: 1, padding: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${(m.l + (page.gutter ?? 0)) * CM}px` }}>
                   <div
                     ref={ed.ref}
                     className={`editor ${page.lineNumbers ? "ln" : ""} ${view.marks ? "marks" : ""} mk-${markup}`}
-                    style={{ columnCount: page.columns, columnGap: "1cm" }}
+                    style={{
+                      columnCount: page.columns,
+                      columnGap: `${page.colSpacingCm ?? 1}cm`,
+                      columnRule: page.colSep && page.columns > 1 ? "1px solid #cbd5e1" : undefined,
+                      hyphens: page.hyphens === "auto" ? "auto" : "none",
+                    }}
                     contentEditable={mode !== "view"}
                     suppressContentEditableWarning
                     spellCheck={spell}
@@ -1364,13 +1532,24 @@ export default function App() {
             </div>
           </aside>
         )}
+        {stylesPane && (
+          <StylesPane
+            ctx={ctx}
+            onClose={() => setStylesPane(false)}
+            onEditStyle={(st) => setStyleModal({ editing: st })}
+            onOpenOrganizer={() => setOrganizerOpen(true)}
+          />
+        )}
+        {clipboardPane && <ClipboardPane c={ctx} onClose={() => setClipboardPane(false)} />}
         <FormatPane c={ctx} />
       </div>
 
       {/* ===== status bar ===== */}
       <footer className="statusbar no-print">
         <div className="sb-left">
-          <span>Страница {pageNum} из {pages}</span>
+          <span style={{ cursor: "pointer" }} onClick={() => setGoToModalOpen(true)} title="Нажмите для перехода (Ctrl+G)">
+            Страница {pageNum} из {pages} · Раздел {caretLoc.sectionIndex + 1} · Строка {caretLoc.lineNumber}
+          </span>
           <span>Число слов: {ed.stats.words}</span>
           <span>{langLabel}</span>
           <span>{spell ? "Орфография: браузер" : "Орфография: выкл."}</span>
@@ -1547,6 +1726,27 @@ export default function App() {
           </div>
         </div>
       )}
+      {fontModalOpen && <FontModal ctx={ctx} onClose={() => setFontModalOpen(false)} />}
+      {symbolModal && <SymbolModal ctx={ctx} initialTab={symbolModal} onClose={() => setSymbolModal(null)} />}
+      {paraModalOpen && <ParagraphModal ctx={ctx} onClose={() => setParaModalOpen(false)} onOpenBorders={() => setBordersModalOpen(true)} />}
+      {bordersModalOpen && <BordersModal ctx={ctx} onClose={() => setBordersModalOpen(false)} />}
+      {listModal && <ListModal ctx={ctx} initialTab={listModal} onClose={() => setListModal(null)} />}
+      {dropCapModalOpen && <DropCapModal ctx={ctx} onClose={() => setDropCapModalOpen(false)} />}
+      {styleModal && <StyleEditorModal ctx={ctx} editing={styleModal.editing} onClose={() => setStyleModal(null)} />}
+      {organizerOpen && <StyleOrganizerModal ctx={ctx} onClose={() => setOrganizerOpen(false)} />}
+      {autoCorrectOpen && <AutoCorrectModal ctx={ctx} onClose={() => setAutoCorrectOpen(false)} />}
+      {columnsModalOpen && <ColumnsModal c={ctx} onClose={() => setColumnsModalOpen(false)} />}
+      {pageSetupModalOpen && <PageSetupModal c={ctx} onClose={() => setPageSetupModalOpen(false)} />}
+      {pageBgBorderModal && <PageBgBorderModal c={ctx} initialTab={pageBgBorderModal} onClose={() => setPageBgBorderModal(null)} />}
+      {watermarkModalOpen && <WatermarkModal c={ctx} onClose={() => setWatermarkModalOpen(false)} />}
+      {goToModalOpen && <GoToModal c={ctx} layout={layoutRef.current} onClose={() => setGoToModalOpen(false)} />}
+      {pasteSpecialOpen && <PasteSpecialModal c={ctx} onClose={() => setPasteSpecialOpen(false)} />}
+      {advFindModal && <AdvFindModal c={ctx} initialReplace={advFindModal.replace} onClose={() => setAdvFindModal(null)} />}
+      {insertTableOpen && <InsertTableModal c={ctx} onClose={() => setInsertTableOpen(false)} />}
+      {convertTblOpen && <ConvertTextTableModal c={ctx} onClose={() => setConvertTblOpen(false)} />}
+      {tablePropsOpen && <TablePropsModal c={ctx} onClose={() => setTablePropsOpen(false)} />}
+      {tableSortOpen && <TableSortModal c={ctx} onClose={() => setTableSortOpen(false)} />}
+      {tableFormulaOpen && <TableFormulaModal c={ctx} onClose={() => setTableFormulaOpen(false)} />}
     </div>
   );
 }

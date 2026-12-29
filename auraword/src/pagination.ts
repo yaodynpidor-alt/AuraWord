@@ -1,6 +1,7 @@
 /* Deterministic page layout / pagination engine (mirrors auraword-core::layout).
  * Replaces naive Math.ceil(totalHeight / pageHeight) with real block/line/table/section/footnote layout. */
 import { CM, pageCmOf, type HFState, type PageSettings, type SectionBreakKind } from "./types";
+import { getSecBrks, getSectionPage } from "./sections";
 
 export type BreakReason =
   | "start"
@@ -76,7 +77,7 @@ export function geometryPx(page: PageSettings): { pw: number; ph: number; cw: nu
   const [wCm, hCm] = pageCmOf(page);
   const pw = Math.max(76, (page.landscape ? hCm : wCm) * CM);
   const ph = Math.max(76, (page.landscape ? wCm : hCm) * CM);
-  const cw = Math.max(24, pw - (Math.max(0, page.margins.l) + Math.max(0, page.margins.r)) * CM);
+  const cw = Math.max(24, pw - (Math.max(0, page.margins.l) + Math.max(0, page.margins.r) + Math.max(0, page.gutter ?? 0)) * CM);
   const ch = Math.max(24, ph - (Math.max(0, page.margins.t) + Math.max(0, page.margins.b)) * CM);
   return { pw, ph, cw, ch };
 }
@@ -301,10 +302,147 @@ export function paginateSections(sectionsInput: LayoutSectionInput[]): LayoutRes
   return { pageCount: pages.length, pages, sectionPageCounts };
 }
 
-/** Measure live editor DOM blocks and run deterministic pagination. */
+/** Measure actual visual line heights of a block using DOM Range.getClientRects(), with safe fallback. */
+export function measureLineHeights(el: HTMLElement): number[] {
+  const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+  const rawH = Math.max(12, el.getBoundingClientRect().height || el.offsetHeight || 20);
+  const pt = cs ? parseFloat(cs.paddingTop) || 0 : 0;
+  const pb = cs ? parseFloat(cs.paddingBottom) || 0 : 0;
+  const innerH = Math.max(12, rawH - pt - pb);
+  const lh = cs ? parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14.67) * 1.25 : 20;
+
+  if (typeof document !== "undefined" && typeof document.createRange === "function") {
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = Array.from(range.getClientRects()).filter((r) => r.height > 1 && r.width >= 0);
+      if (rects.length > 0) {
+        // Group client rects belonging to the same visual line by vertical center / top band
+        const bands: { top: number; bottom: number }[] = [];
+        for (const r of rects) {
+          const mid = r.top + r.height / 2;
+          const match = bands.find((b) => mid >= b.top - 3 && mid <= b.bottom + 3);
+          if (match) {
+            match.top = Math.min(match.top, r.top);
+            match.bottom = Math.max(match.bottom, r.bottom);
+          } else {
+            bands.push({ top: r.top, bottom: r.bottom });
+          }
+        }
+        if (bands.length > 0) {
+          bands.sort((a, b) => a.top - b.top);
+          const heights = bands.map((b, idx) => {
+            if (idx < bands.length - 1) {
+              const step = bands[idx + 1].top - b.top;
+              return Math.max(10, step > 0 && step < lh * 3 ? step : Math.max(b.bottom - b.top, lh));
+            }
+            return Math.max(10, b.bottom - b.top);
+          });
+          return heights;
+        }
+      }
+    } catch { /* fallback below */ }
+  }
+
+  const lineCount = Math.max(1, Math.round(innerH / Math.max(10, lh)));
+  return new Array(lineCount).fill(innerH / lineCount);
+}
+
+export interface CaretLocation {
+  pageNumber: number;
+  sectionIndex: number;
+  lineNumber: number;
+}
+
+/** Determine the exact 1-based pageNumber, sectionIndex, and lineNumber for the current selection caret. */
+export function pageOfCaret(root: HTMLElement, layout: LayoutResult): CaretLocation {
+  const fallback: CaretLocation = { pageNumber: 1, sectionIndex: 0, lineNumber: 1 };
+  if (typeof window === "undefined" || !layout.pages.length) return fallback;
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || !root.contains(sel.anchorNode)) return fallback;
+
+  // Map anchor node to its top-level element inside `root`
+  let top: Node | null = sel.anchorNode;
+  while (top && top.parentNode !== root) top = top.parentNode;
+  if (!top) return fallback;
+
+  const children = Array.from(root.children);
+  let secIdx = 0;
+  let bi = 0;
+  for (const ch of children) {
+    const el = ch as HTMLElement;
+    const tag = el.tagName?.toLowerCase();
+    if (!tag || el.classList.contains("fn-area") || el.classList.contains("en-area")) continue;
+    if (el === top) break;
+    if (el.classList.contains("secbrk")) {
+      secIdx++;
+      bi = 0;
+      continue;
+    }
+    bi++;
+  }
+
+  // Estimate line offset within block using caret rect
+  let lineInBlock = 0;
+  try {
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    const el = top as HTMLElement;
+    if (r.height > 0 && el.getBoundingClientRect) {
+      const er = el.getBoundingClientRect();
+      const lines = measureLineHeights(el);
+      let acc = er.top;
+      for (let i = 0; i < lines.length; i++) {
+        if (r.top < acc + lines[i] * 0.85) { lineInBlock = i; break; }
+        acc += lines[i];
+        lineInBlock = i;
+      }
+    }
+  } catch { /* ignore */ }
+
+  // Find exact LayoutPage matching (secIdx, bi, lineInBlock)
+  let foundPage: LayoutPage | undefined;
+  for (const p of layout.pages) {
+    if (p.sectionIndex !== secIdx) continue;
+    for (const item of p.items) {
+      if (item.blockIndex === bi) {
+        if (item.lineStart !== undefined && item.lineEnd !== undefined) {
+          if (lineInBlock >= item.lineStart && lineInBlock < item.lineEnd) {
+            foundPage = p;
+            break;
+          }
+        } else {
+          foundPage = p;
+          break;
+        }
+      }
+    }
+    if (foundPage) break;
+  }
+  if (!foundPage) {
+    foundPage = layout.pages.find((p) => p.sectionIndex === secIdx) ?? layout.pages[0];
+  }
+
+  // Compute approximate 1-based line number on that page
+  let lineNumber = lineInBlock + 1;
+  for (const item of foundPage.items) {
+    if (item.blockIndex < bi) {
+      if (item.lineStart !== undefined && item.lineEnd !== undefined) lineNumber += item.lineEnd - item.lineStart;
+      else lineNumber += 1;
+    }
+  }
+  return { pageNumber: foundPage.pageNumber, sectionIndex: foundPage.sectionIndex, lineNumber: Math.max(1, lineNumber) };
+}
+
+/** Measure live editor DOM blocks and run deterministic pagination with per-section page settings. */
 export function paginateEditorDOM(root: HTMLElement, page: PageSettings): LayoutResult {
   const sections: LayoutSectionInput[] = [];
-  let current: LayoutSectionInput = { page, blocks: [] };
+  const brks = getSecBrks(root);
+  let secIdx = 0;
+  let current: LayoutSectionInput = {
+    page: getSectionPage(root, page, 0),
+    pageNumStart: getSectionPage(root, page, 0).pageNumStart,
+    blocks: [],
+  };
 
   const fnArea = root.querySelector<HTMLElement>(".fn-area");
   const fnCount = fnArea ? fnArea.querySelectorAll(".note-item").length : 0;
@@ -322,7 +460,9 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
     if (el.classList.contains("secbrk")) {
       const bk = (el.getAttribute("data-break") || "nextPage") as SectionBreakKind;
       sections.push(current);
-      current = { page, breakKind: bk, blocks: [] };
+      secIdx++;
+      const nextPg = getSectionPage(root, page, Math.min(secIdx, brks.length));
+      current = { page: nextPg, breakKind: bk, pageNumStart: nextPg.pageNumStart, blocks: [] };
       continue;
     }
     if (tag === "table") {
@@ -332,7 +472,7 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
         rows: rows.map((tr) => ({
           heightPx: Math.max(20, tr.getBoundingClientRect().height || tr.offsetHeight || 24),
           isHeader: tr.parentElement?.tagName.toLowerCase() === "thead",
-          cantSplit: tr.style.breakInside === "avoid" || tr.style.pageBreakInside === "avoid",
+          cantSplit: tr.style.breakInside === "avoid" || tr.style.pageBreakInside === "avoid" || tr.getAttribute("data-cant-split") === "1",
         })),
       });
       continue;
@@ -346,15 +486,13 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
       continue;
     }
     const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
-    const rawH = Math.max(12, el.getBoundingClientRect().height || el.offsetHeight || 20);
     const mt = cs ? parseFloat(cs.marginTop) || 0 : 0;
     const mb = cs ? parseFloat(cs.marginBottom) || 0 : 0;
-    const lh = cs ? parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14.67) * 1.25 : 20;
-    const lineCount = Math.max(1, Math.round(rawH / Math.max(10, lh)));
+    const lineHeightsPx = measureLineHeights(el);
     const fnRefs = Array.from(el.querySelectorAll("sup.fnref")).map((s, idx) => s.textContent?.trim() || `${current.blocks.length}-${idx}`);
     current.blocks.push({
       kind: "paragraph",
-      lineHeightsPx: new Array(lineCount).fill(rawH / lineCount),
+      lineHeightsPx,
       spaceBeforePx: mt,
       spaceAfterPx: mb,
       widowControl: el.getAttribute("data-widow") !== "0",
@@ -370,14 +508,18 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
   return paginateSections(sections);
 }
 
-/** Generate dynamic @page print CSS matching document dimensions, orientation, and margins. */
+/** Generate dynamic @page print CSS matching document dimensions, orientation, margins, gutter, and mirror margins. */
 export function buildPrintPageCss(page: PageSettings): string {
   const [wCm, hCm] = pageCmOf(page);
   const w = page.landscape ? hCm : wCm;
   const h = page.landscape ? wCm : hCm;
   const m = page.margins;
+  const gut = page.gutter ?? 0;
   const bg = page.color && !/^#?ffffff$/i.test(page.color) ? page.color : "#ffffff";
-  return `@media print { @page { size: ${w}cm ${h}cm; margin: ${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm; } body, .page { background: ${bg} !important; } }`;
+  const mirror = page.mirrorMargins
+    ? ` @page :left { margin-left: ${m.r}cm; margin-right: ${m.l + gut}cm; } @page :right { margin-left: ${m.l + gut}cm; margin-right: ${m.r}cm; }`
+    : "";
+  return `@media print { @page { size: ${w}cm ${h}cm; margin: ${m.t}cm ${m.r}cm ${m.b}cm ${m.l + gut}cm; }${mirror} body, .page { background: ${bg} !important; } }`;
 }
 
 /* ---------------- Rust core IPC model builder ---------------- */
@@ -417,29 +559,33 @@ export function buildRustDocumentModel(
   page: PageSettings,
   meta: { id?: string; title?: string; header?: string; footer?: string } = {}
 ): RustDocumentPayload {
-  const [wCm, hCm] = pageCmOf(page);
-  const makePage = () => ({
-    size_name: page.size,
-    width_cm: wCm,
-    height_cm: hCm,
-    landscape: page.landscape,
-    margins: { top: page.margins.t, right: page.margins.r, bottom: page.margins.b, left: page.margins.l, header: 1.25, footer: 1.25 },
-    columns: page.columns,
-    color: page.color || null,
-    borders: page.borders,
-    line_numbers: page.lineNumbers,
-  });
+  const makePage = (pg: PageSettings) => {
+    const [pwCm, phCm] = pageCmOf(pg);
+    return {
+      size_name: pg.size,
+      width_cm: pwCm,
+      height_cm: phCm,
+      landscape: pg.landscape,
+      margins: { top: pg.margins.t, right: pg.margins.r, bottom: pg.margins.b, left: pg.margins.l, header: 1.25, footer: 1.25 },
+      columns: pg.columns,
+      color: pg.color || null,
+      borders: pg.borders,
+      line_numbers: pg.lineNumbers,
+    };
+  };
 
   const sections: RustDocumentPayload["sections"] = [];
+  const brks = getSecBrks(root);
   let secIdx = 1;
+  const pg0 = getSectionPage(root, page, 0);
   let current: RustDocumentPayload["sections"][number] = {
     id: `sec-${secIdx}`,
     break_kind: "nextPage",
-    page: makePage(),
+    page: makePage(pg0),
     headers_footers: {
       default_header: meta.header ?? "",
       default_footer: meta.footer ?? "",
-      title_pg: !!page.titlePg,
+      title_pg: !!pg0.titlePg,
       link_to_previous: true,
     },
     blocks: [],
@@ -470,15 +616,16 @@ export function buildRustDocumentModel(
       const bk = (el.getAttribute("data-break") || "nextPage") as SectionBreakKind;
       sections.push(current);
       secIdx++;
+      const nextPg = getSectionPage(root, page, Math.min(secIdx - 1, brks.length));
       current = {
         id: `sec-${secIdx}`,
         break_kind: bk,
-        page: makePage(),
+        page: makePage(nextPg),
         headers_footers: {
           default_header: meta.header ?? "",
           default_footer: meta.footer ?? "",
-          title_pg: !!page.titlePg,
-          link_to_previous: true,
+          title_pg: !!nextPg.titlePg,
+          link_to_previous: el.getAttribute("data-sec-link") !== "0",
         },
         blocks: [],
       };

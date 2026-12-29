@@ -17,20 +17,58 @@ export interface HFState {
   evenHeader?: string;
   evenFooter?: string;
 }
+export interface PageBgConfig {
+  kind: "solid" | "gradient" | "pattern" | "image";
+  value: string;
+}
+export interface PageBorderConfig {
+  sides: { t: boolean; r: boolean; b: boolean; l: boolean };
+  style: "single" | "double" | "dashed" | "dotted" | "thick" | "dotDash" | "triple";
+  color: string;
+  widthPt: number;
+  spacePt: number;
+  firstOnly?: boolean;
+  art?: string;
+}
+export interface WatermarkConfig {
+  kind: "none" | "text" | "image";
+  text?: string;
+  color?: string;
+  font?: string;
+  sizePt?: number;
+  opacity?: number;
+  diagonal?: boolean;
+  image?: string;
+}
 export interface PageSettings {
   size: PageSize;
   /** Portrait [widthCm, heightCm] when the document uses a non-preset OOXML w:pgSz */
   customCm?: [number, number];
   landscape: boolean;
   margins: { t: number; r: number; b: number; l: number }; // cm
-  columns: 1 | 2 | 3;
+  gutter?: number; // cm (w:gutter)
+  mirrorMargins?: boolean; // w:mirrorMargins
+  columns: number; // 1..12 (kept number so arbitrary counts work)
+  colWidthsCm?: number[];
+  colSpacingCm?: number;
+  colSep?: boolean; // w:sep
   color: string;
+  pageBg?: PageBgConfig;
   borders: boolean;
+  pageBorderCfg?: PageBorderConfig;
   lineNumbers: boolean;
+  lineNumRestart?: "continuous" | "newPage" | "newSection";
+  lineNumCountBy?: number;
+  lineNumDistCm?: number;
+  pageNumStart?: number;
+  hyphens?: "none" | "auto";
+  watermark?: WatermarkConfig;
   /** Different first-page header/footer (w:titlePg) */
   titlePg?: boolean;
   /** Different odd and even page headers/footers (w:evenAndOddHeaders) */
   evenOddHeaders?: boolean;
+  /** Paper source / tray metadata */
+  paperSource?: string;
 }
 export const PAGE_CM: Record<PageSize, [number, number]> = {
   A4: [21, 29.7],
@@ -152,6 +190,31 @@ export interface AppCtx {
   setFormatPane: (b: boolean) => void;
   docxMode: DocxSmartArtMode;
   setDocxMode: (m: DocxSmartArtMode) => void;
+  stylesPane: boolean;
+  setStylesPane: (b: boolean) => void;
+  openFontModal: () => void;
+  openSymbolModal: (tab?: "symbols" | "emoji") => void;
+  openParagraphModal: () => void;
+  openBordersModal: () => void;
+  openListModal: (tab?: "bullets" | "numbers" | "multi") => void;
+  openDropCapModal: () => void;
+  openStyleModal: (style?: import("./stylesStore").DocStyle) => void;
+  openOrganizerModal: () => void;
+  openAutoCorrectModal: () => void;
+  openColumnsModal: () => void;
+  openPageSetupModal: () => void;
+  openPageBgBorderModal: (tab?: "bg" | "border") => void;
+  openWatermarkModal: () => void;
+  openGoToModal: () => void;
+  openPasteSpecialModal: () => void;
+  clipboardPane: boolean;
+  setClipboardPane: (b: boolean) => void;
+  openAdvFindModal: (replace?: boolean) => void;
+  openInsertTableModal: () => void;
+  openConvertTextTableModal: () => void;
+  openTablePropsModal: () => void;
+  openTableSortModal: () => void;
+  openTableFormulaModal: () => void;
 }
 export type DocxSmartArtMode = "office" | "compat" | "visual";
 

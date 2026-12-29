@@ -5,6 +5,17 @@
  * - Double-click toggles cm ↔ inches. Every drag commits one logical Undo step modifying paragraph CSS. */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { CM, type AppCtx } from "./types";
+import { parseTabsAttr, type TabStop } from "./modals/ParagraphModal";
+
+const TAB_TYPES: TabStop["align"][] = ["left", "center", "right", "decimal", "bar"];
+const TAB_LABELS: Record<TabStop["align"], string> = {
+  left: "По левому краю (L)",
+  center: "По центру (┴)",
+  right: "По правому краю (┘)",
+  decimal: "По разделителю (┴.)",
+  bar: "С чертой (│)",
+};
+const TAB_GLYPHS: Record<TabStop["align"], string> = { left: "∟", center: "┴", right: "┘", decimal: "┴.", bar: "│" };
 
 const BLOCKS = "P,H1,H2,H3,H4,H5,H6,LI,BLOCKQUOTE,PRE,DIV";
 function selectedBlocks(root: HTMLElement): HTMLElement[] {
@@ -61,7 +72,7 @@ function MarkerRect() {
 
 const fmtVal = (px: number, unit: Unit) => {
   const v = unit === "cm" ? px / CM : px / 96;
-  return `${v.toFixed(unit === "cm" ? 2 : 2).replace(".", ",")} ${unit === "cm" ? "см" : "дюйм"}`;
+  return `${v.toFixed(2).replace(".", ",")} ${unit === "cm" ? "см" : "дюйм"}`;
 };
 
 const H = 20;
@@ -71,6 +82,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   const z = zoom / 100;
   const m = page.margins;
   const [unit, setUnit] = useState<Unit>("cm");
+  const [tabType, setTabType] = useState<TabStop["align"]>("left");
   const [guide, setGuide] = useState<null | { x: number; label: string }>(null);
   const [, force] = useState(0);
   const drag = useRef<null | { kind: string; blocks: HTMLElement[]; L: number; F: number; R: number; w: number }>(null);
@@ -88,10 +100,21 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   const L = cs ? parseFloat(cs.marginLeft) || 0 : 0;
   const F = cs ? parseFloat(cs.textIndent) || 0 : 0;
   const R = cs ? parseFloat(cs.marginRight) || 0 : 0;
+  const tabs: TabStop[] = first ? parseTabsAttr(first.getAttribute("data-tabs")) : [];
   const contentW = pageDims.w - (m.l + m.r) * CM;
   const x0 = m.l * CM * z;
   const step = unit === "cm" ? CM / 10 : 96 / 16;
   const snap = (v: number) => Math.round(v / step) * step;
+
+  const saveTabs = (list: TabStop[], targetBlocks: HTMLElement[]) => {
+    const sorted = [...list].sort((a, b) => a.pos - b.pos);
+    for (const b of targetBlocks) {
+      if (sorted.length) b.setAttribute("data-tabs", JSON.stringify(sorted));
+      else b.removeAttribute("data-tabs");
+    }
+    ed.bump();
+    force((n) => n + 1);
+  };
 
   const begin = (kind: string) => (e: ReactPointerEvent) => {
     if (!first) return;
@@ -154,6 +177,51 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
     window.addEventListener("pointerup", up);
   };
 
+  const dragTab = (idx: number) => (e: ReactPointerEvent) => {
+    if (!first) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rulerEl = (e.currentTarget as HTMLElement).closest(".ruler")!;
+    const rect = rulerEl.getBoundingClientRect();
+    const targetBlocks = [...blocks];
+    let curTabs = [...tabs];
+    const mv = (ev: PointerEvent) => {
+      const dy = ev.clientY - rect.bottom;
+      if (dy > 24) {
+        setGuide({ x: ev.clientX - rect.left, label: "Удалить табуляцию" });
+        return;
+      }
+      const px = Math.max(0, Math.min(contentW, snap((ev.clientX - rect.left) / z - m.l * CM)));
+      const cm = +(px / CM).toFixed(2);
+      curTabs = curTabs.map((t, i) => (i === idx ? { ...t, pos: cm } : t));
+      for (const b of targetBlocks) b.setAttribute("data-tabs", JSON.stringify(curTabs));
+      setGuide({ x: x0 + px * z, label: `${TAB_GLYPHS[curTabs[idx].align]} ${fmtVal(px, unit)}` });
+      force((n) => n + 1);
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+      setGuide(null);
+      if (ev.clientY - rect.bottom > 24) {
+        saveTabs(curTabs.filter((_, i) => i !== idx), targetBlocks);
+      } else {
+        saveTabs(curTabs, targetBlocks);
+      }
+    };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+  };
+
+  const onRulerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!first || (e.target as HTMLElement).closest(".ru-m, .ru-edge, .ru-tab-btn, .ru-tab-m")) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = snap((e.clientX - rect.left) / z - m.l * CM);
+    if (px < 4 || px > contentW - 4) return;
+    const cm = +(px / CM).toFixed(2);
+    if (tabs.some((t) => Math.abs(t.pos - cm) < 0.25)) return;
+    saveTabs([...tabs, { pos: cm, align: tabType, leader: "none" }], blocks);
+  };
+
   const leftM = Math.max(0, Math.min(width, m.l * CM * z));
   const rightM = Math.max(0, Math.min(width, m.r * CM * z));
   const rightSeam = width - rightM;
@@ -204,12 +272,13 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   const rightLeft = x0 + (contentW - R) * z - 5.5;
 
   return (
-    <div className="ruler-wrap no-print" style={{ width }}>
+    <div className="ruler-wrap no-print" style={{ width, position: "relative" }}>
       <div
         className="ruler"
         style={{ width }}
+        onClick={onRulerClick}
         onDoubleClick={() => setUnit(unit === "cm" ? "in" : "cm")}
-        title={`Линейка (${unit === "cm" ? "см" : "дюймы"}) — двойной щелчок переключает единицы`}
+        title={`Линейка (${unit === "cm" ? "см" : "дюймы"}) — клик ставит табуляцию, двойной клик меняет единицы`}
       >
         <svg className="ruler-svg" width={width} height={H} viewBox={`0 0 ${width} ${H}`} aria-hidden>
           <rect x="0.5" y="0.5" width={Math.max(0, width - 1)} height={H - 1} rx="1.5" fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" shapeRendering="crispEdges" />
@@ -218,6 +287,28 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
           {rightM > 1 && <line x1={seamR} y1="1" x2={seamR} y2={H - 1} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
           {svgTicks}
         </svg>
+
+        <button
+          type="button"
+          className="ru-tab-btn"
+          style={{ position: "absolute", left: 2, top: 1, width: 18, height: 18, padding: 0, border: "1px solid #b5b5b5", borderRadius: 2, background: "#f5f5f5", fontSize: 11, fontWeight: 700, cursor: "pointer", display: "grid", placeItems: "center", zIndex: 6 }}
+          onClick={(e) => { e.stopPropagation(); setTabType(TAB_TYPES[(TAB_TYPES.indexOf(tabType) + 1) % TAB_TYPES.length]); }}
+          title={`Тип табуляции: ${TAB_LABELS[tabType]} (клик меняет)`}
+        >
+          {TAB_GLYPHS[tabType]}
+        </button>
+
+        {tabs.map((t, idx) => (
+          <div
+            key={`${idx}-${t.pos}`}
+            className="ru-tab-m"
+            style={{ position: "absolute", left: x0 + t.pos * CM * z - 5, top: 3, width: 10, height: 14, fontSize: 11, fontWeight: 700, color: "#1f2937", cursor: "ew-resize", textAlign: "center", lineHeight: "14px", zIndex: 5, userSelect: "none" }}
+            onPointerDown={dragTab(idx)}
+            title={`Табуляция ${TAB_LABELS[t.align]} на ${t.pos} см (перетащите вниз для удаления)`}
+          >
+            {TAB_GLYPHS[t.align]}
+          </div>
+        ))}
 
         <div className="ru-edge" style={{ left: leftM - 3 }} onPointerDown={dragMargin("l")} title="Левое поле" />
         <div className="ru-edge" style={{ left: rightSeam - 3 }} onPointerDown={dragMargin("r")} title="Правое поле" />

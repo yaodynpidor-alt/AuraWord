@@ -1,5 +1,5 @@
 import { flatten, mkNode, type SANode } from "./model";
-import { gearPath, polar, ringArrow, sector, type Shp } from "./shapes";
+import { ellipseRingArrow, gearPath, polar, rayEllipseExit, rayRectExit, ringArrow, sector, type Shp } from "./shapes";
 function ptsBox(pts: [number, number][]): { x: number; y: number; w: number; h: number } {
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const x = Math.min(...xs), y = Math.min(...ys);
@@ -57,6 +57,37 @@ const N = (nd: SANode, kind: string, x: number, y: number, w: number, h: number,
 const NB = (nd: SANode, kind: string, x: number, y: number, w: number, h: number, ci: number, o: Partial<Shp> = {}): Shp => N(nd, kind, x, y, w, h, ci, { bullets: bulletsOf(nd), ...o });
 const C = (kind: string, x: number, y: number, w: number, h: number, ci: number, o: Partial<Shp> = {}): Shp => ({ kind, x, y, w, h, role: "conn", ci, noText: true, arrow: true, ...o });
 const LINE = (pts: [number, number][], ci = 0, o: Partial<Shp> = {}): Shp => ({ kind: "line", x: 0, y: 0, w: 0, h: 0, role: "line", ci, pts, noText: true, arrow: true, ...o });
+/** Draw a block arrow strictly from edge point `p0` toward edge point `p1` with exact atan2 heading. */
+function arrowBetween(p0: [number, number], p1: [number, number], ci: number, o: { pad?: number; maxLen?: number; minLen?: number; maxTh?: number } = {}): Shp | null {
+  const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+  const dist = Math.hypot(dx, dy);
+  const pad = o.pad ?? 2;
+  const avail = dist - pad * 2;
+  if (avail < 6) return null;
+  const len = Math.max(o.minLen ?? 8, Math.min(o.maxLen ?? avail, avail));
+  const th = Math.max(7, Math.min(o.maxTh ?? 18, len * 0.52));
+  const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+  const rot = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return C("rightArrow", mx - len / 2, my - th / 2, len, th, ci, { rot });
+}
+/** Draw two parallel opposing arrows between `p0` and `p1`, offset strictly along the perpendicular normal vector. */
+function doubleArrowsBetween(p0: [number, number], p1: [number, number], ci: number, o: { pad?: number; maxLen?: number; maxTh?: number } = {}): Shp[] {
+  const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+  const dist = Math.hypot(dx, dy);
+  const pad = o.pad ?? 2;
+  const avail = dist - pad * 2;
+  if (avail < 8) return [];
+  const len = Math.max(10, Math.min(o.maxLen ?? avail, avail));
+  const singleTh = Math.max(6, Math.min((o.maxTh ?? 18) * 0.45, len * 0.34));
+  const off = singleTh * 0.65;
+  const nx = -dy / dist, ny = dx / dist;
+  const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+  const rot = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return [
+    C("rightArrow", mx + nx * off - len / 2, my + ny * off - singleTh / 2, len, singleTh, ci, { rot }),
+    C("leftArrow", mx - nx * off - len / 2, my - ny * off - singleTh / 2, len, singleTh, ci, { rot }),
+  ];
+}
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 function gridPos(n: number, W: number, H: number, aspect: number, gapF = 0.1) {
@@ -359,8 +390,9 @@ const vProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
       else if (col < cols - 1) {
         const nx = xBase + (col + 1) * (cw + cg), ny = y0 + h / 2;
         const midX = x + cw + cg / 2;
-        out.push(LINE([[x + cw, y + h / 2], [midX, y + h / 2], [midX, ny], [nx - 4, ny]], i, { lineW: 2, op: 0.7 }));
-        out.push(C("rightArrow", nx - 14, ny - 6, 12, 12, i));
+        const aw = Math.min(12, Math.max(8, cg * 0.42));
+        out.push(LINE([[x + cw, y + h / 2], [midX, y + h / 2], [midX, ny], [nx - aw - 1, ny]], i, { lineW: 2, op: 0.7 }));
+        out.push(C("rightArrow", nx - aw - 2, ny - 6, aw, 12, i));
       }
     }
   });
@@ -369,50 +401,64 @@ const vProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
 const altFlow: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length;
   if (n > 6) {
-    const cols = Math.ceil(n / 2), cg = 10, rg = 18;
+    const cols = Math.ceil(n / 2), cg = 14, rg = 22;
     const w = (W - (cols - 1) * cg) / cols, h = Math.min((H - rg - 20) / 2, 110);
     const out: Shp[] = [];
+    const arrows: Shp[] = [];
     nodes.forEach((nd, i) => {
       const r = Math.floor(i / cols), c = i % cols;
       const inRow = Math.min(cols, n - r * cols);
       const x = (W - (inRow * w + (inRow - 1) * cg)) / 2 + c * (w + cg);
       const y = (H - (2 * h + rg)) / 2 + r * (h + rg);
       out.push(NB(nd, "round", x, y, w, h, i));
-      if (i < n - 1 && c < inRow - 1) out.push(C("rightArrow", x + w + 1, y + h / 2 - 6, cg - 2, 12, i));
+      if (i < n - 1) {
+        if (c < inRow - 1) {
+          arrows.push(C("rightArrow", x + w + 1, y + h / 2 - 6, cg - 2, 12, i));
+        } else {
+          // Turn connector from end of row 0 to start of row 1
+          const nextInRow = Math.min(cols, n - (r + 1) * cols);
+          const nx = (W - (nextInRow * w + (nextInRow - 1) * cg)) / 2;
+          const ny = y + h + rg;
+          const midY = y + h + rg / 2;
+          out.push(LINE([[x + w / 2, y + h], [x + w / 2, midY], [nx + w / 2, midY], [nx + w / 2, ny - 10]], i, { lineW: 1.75, op: 0.7 }));
+          arrows.push(C("downArrow", nx + w / 2 - 6, ny - 12, 12, 10, i));
+        }
+      }
     });
-    return out;
+    return [...out, ...arrows];
   }
   if (n === 1) {
     const w = Math.min(260, W * 0.62), h = Math.min(132, H * 0.52);
     return [NB(nodes[0], "round", (W - w) / 2, (H - h) / 2, w, h, 0)];
   }
-  const gapX = n > 1 ? Math.min(n >= 5 ? 14 : 20, W * 0.035) : 0;
+  const gapX = n > 1 ? Math.min(n >= 5 ? 16 : 24, W * 0.042) : 0;
   const w = Math.min(180, (W - gapX * (n - 1) - 4) / Math.max(1, n));
-  const h = Math.min(H * 0.41, Math.max(76, w * 0.74));
+  const h = Math.min(H * 0.40, Math.max(72, w * 0.72));
   const totalW = n * w + Math.max(0, n - 1) * gapX;
   const x0 = (W - totalW) / 2;
   const out: Shp[] = [];
-  const gapY = Math.min(40, H * 0.11);
+  const arrows: Shp[] = [];
+  const gapY = Math.min(44, Math.max(24, H * 0.13));
   nodes.forEach((nd, i) => {
     const up = i % 2 === 0;
     const x = x0 + i * (w + gapX);
     const y = up ? H / 2 - gapY / 2 - h : H / 2 + gapY / 2;
+    out.push(NB(nd, "round", x, y, w, h, i));
     if (i < n - 1) {
       const nextUp = (i + 1) % 2 === 0;
       const nx = x0 + (i + 1) * (w + gapX);
       const ny = nextUp ? H / 2 - gapY / 2 - h : H / 2 + gapY / 2;
-      const sx = x + w * 0.85, sy = up ? y + h : y;
-      const ex = nx + w * 0.15, ey = nextUp ? ny + h : ny;
-      const mx = (sx + ex) / 2, my = (sy + ey) / 2;
-      const dx = ex - sx, dy = ey - sy;
-      const dist = Math.hypot(dx, dy);
-      const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-      const len = Math.max(18, dist - 8), th = Math.min(18, Math.max(12, len * 0.34));
-      out.push(C("rightArrow", mx - len / 2, my - th / 2, len, th, i, { rot: ang }));
+      const c0x = x + w / 2, c0y = y + h / 2;
+      const c1x = nx + w / 2, c1y = ny + h / 2;
+      const dx = c1x - c0x, dy = c1y - c0y;
+      const p0 = rayRectExit(c0x, c0y, w, h, dx, dy);
+      const p1 = rayRectExit(c1x, c1y, w, h, -dx, -dy);
+      const a = arrowBetween(p0, p1, i, { pad: 2, maxLen: 46, maxTh: 16 });
+      if (a) arrows.push(a);
+      else out.push(LINE([p0, p1], i, { lineW: 2, op: 0.7 }));
     }
-    out.push(NB(nd, "round", x, y, w, h, i));
   });
-  return out;
+  return [...out, ...arrows];
 };
 const chevronProc = (kind: "chev" | "closed"): LayoutDef["build"] => ({ nodes, W, H }) => {
   const n = nodes.length, rows = n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
@@ -446,10 +492,13 @@ const chevronProc = (kind: "chev" | "closed"): LayoutDef["build"] => ({ nodes, W
 };
 const blockProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length, rows = n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
-  const bgH = rows === 1 ? Math.min(H * 0.72, 260) : Math.min(H * 0.92, 330);
+  const bgH = rows === 1 ? Math.min(H * 0.54, 184) : Math.min(H * 0.72, 232);
   const out: Shp[] = [{ kind: "rightArrow", x: 0, y: (H - bgH) / 2, w: W, h: bgH, role: "bg", ci: 0, noText: true, arrow: true }];
-  const shaftW = W * 0.86, startX = W * 0.025;
-  const g = 8, rg = 10, w = (shaftW - (cols - 1) * g) / cols, h = rows === 1 ? bgH * 0.56 : Math.min(bgH * 0.43, 120);
+  // Match shapes.ts rightArrow head length so cards never spill into the triangular tip while keeping ample shaft width.
+  const arrowHead = Math.min(bgH * 0.44, W * 0.38);
+  const startX = Math.max(6, W * 0.015);
+  const shaftW = Math.max(40, W - arrowHead - startX - 2);
+  const g = 6, rg = 10, w = (shaftW - (cols - 1) * g) / cols, h = rows === 1 ? Math.max(bgH * 0.60, 74) : Math.max(bgH * 0.42, 72);
   const y0 = (H - (rows * h + (rows - 1) * rg)) / 2;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
@@ -479,6 +528,8 @@ const contArrow: LayoutDef["build"] = ({ nodes, W, H }) => {
   const out: Shp[] = [];
   const bandH = H / rows, gap = 6;
   const ah = Math.min(bandH * 0.15, 24);
+  const arrowHead = Math.min(ah * 0.44, W * 0.38);
+  const usableW = Math.max(60, W - arrowHead - 10);
   const stemH = Math.min(20, bandH * 0.10);
   const cardH = Math.min(bandH * 0.52, bandH - ah - stemH - 20);
   const groupH = cardH + stemH + ah;
@@ -487,14 +538,14 @@ const contArrow: LayoutDef["build"] = ({ nodes, W, H }) => {
     const ay = r * bandH + topOff + cardH + stemH + ah / 2;
     out.push({ kind: "rightArrow", x: 0, y: ay - ah / 2, w: W, h: ah, role: "bg", ci: 0, noText: true, arrow: true });
   }
-  const w = (W * 0.92 - (cols - 1) * gap) / cols;
+  const w = (usableW - (cols - 1) * gap) / cols;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
-    const x0 = (W * 0.92 - (inRow * w + (inRow - 1) * gap)) / 2;
+    const x0 = Math.max(4, (usableW - (inRow * w + (inRow - 1) * gap)) / 2);
     const x = x0 + c * (w + gap), y = r * bandH + topOff;
     const ay = r * bandH + topOff + cardH + stemH + ah / 2;
-    out.push(LINE([[x + w / 2, ay - 9], [x + w / 2, y + cardH]], i, { lineW: 1.5, op: 0.65 }));
+    out.push(LINE([[x + w / 2, ay - 8], [x + w / 2, y + cardH]], i, { lineW: 1.5, op: 0.65 }));
     out.push({ nid: nd.id, kind: "round", x, y, w, h: cardH, role: "child", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l", va: "m" });
     out.push({ kind: "ellipse", x: x + w / 2 - 8, y: ay - 8, w: 16, h: 16, role: "accent", ci: i, noText: true, arrow: true });
   });
@@ -521,13 +572,17 @@ const procArrows: LayoutDef["build"] = ({ nodes, W, H }) => {
   return out;
 };
 const timeline = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
-  const n = nodes.length, w = W / n, ym = n === 1 ? H * 0.64 : H / 2, ah = 14;
+  const n = nodes.length, ym = n === 1 ? H * 0.64 : H / 2, ah = 14;
+  const arrowHead = Math.min(ah * 0.44, W * 0.38);
+  const usableW = Math.max(40, W - arrowHead - 12);
+  const w = usableW / n;
   const out: Shp[] = [{ kind: "rightArrow", x: 0, y: ym - ah / 2, w: W, h: ah, role: "bg", ci: 0, noText: true, arrow: true }];
   if (n === 1) {
+    const cx = usableW / 2;
     const bw = Math.min(260, W * 0.56), bh = Math.min(H * 0.36, 120);
-    const bx = (W - bw) / 2, by = ym - 24 - bh;
-    out.push(LINE([[W / 2, ym - 9], [W / 2, by + bh]], 0, { lineW: 1.5, op: 0.7 }));
-    out.push({ kind: "ellipse", x: W / 2 - 9, y: ym - 9, w: 18, h: 18, role: "accent", ci: 0, noText: true, arrow: true });
+    const bx = Math.max(4, cx - bw / 2), by = ym - 24 - bh;
+    out.push(LINE([[cx, ym - 9], [cx, by + bh]], 0, { lineW: 1.5, op: 0.7 }));
+    out.push({ kind: "ellipse", x: cx - 9, y: ym - 9, w: 18, h: 18, role: "accent", ci: 0, noText: true, arrow: true });
     if (circle) out.push(N(nodes[0], "round", bx, by, bw, bh, 0, { bullets: bulletsOf(nodes[0]) }));
     else out.push({ nid: nodes[0].id, kind: "rect", x: bx, y: by, w: bw, h: bh, role: "label", ci: 0, text: nodes[0].text, bullets: bulletsOf(nodes[0]), va: "b", bold: false });
     return out;
@@ -536,7 +591,7 @@ const timeline = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
   const topW = Math.min(196, Math.max(24, (W - Math.max(0, topCount - 1) * 8 - 8) / Math.max(1, topCount)));
   const botW = botCount ? Math.min(196, Math.max(24, (W - Math.max(0, botCount - 1) * 8 - 8) / botCount)) : topW;
   nodes.forEach((nd, i) => {
-    const cx = i * w + w / 2, up = i % 2 === 0;
+    const cx = 4 + i * w + w / 2, up = i % 2 === 0;
     const rowIdx = Math.floor(i / 2), rowCnt = up ? topCount : botCount;
     const bw = Math.min(circle ? w * 1.68 : Math.min(W * 0.34, w * 1.72), up ? topW : botW);
     const slotW = (W - 8) / Math.max(1, rowCnt);
@@ -564,9 +619,10 @@ const steps = (up: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
   const n = nodes.length;
   if (n > 6) {
     // Two-band diagonal progression so dense steps (>=7) remain wide and legible (>= 9px).
-    const cols = Math.ceil(n / 2), cg = 12, rg = 16;
+    const cols = Math.ceil(n / 2), cg = 14, rg = 22;
     const w = (W - (cols - 1) * cg) / cols, h = Math.min((H - rg - 24) / 2, 108);
     const out: Shp[] = [];
+    const arrows: Shp[] = [];
     nodes.forEach((nd, i) => {
       const r = Math.floor(i / cols), c = i % cols;
       const inRow = Math.min(cols, n - r * cols);
@@ -574,31 +630,54 @@ const steps = (up: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
       const slope = inRow > 1 ? ((up ? inRow - 1 - c : c) / (inRow - 1)) * 12 : 0;
       const y = (H - (2 * h + rg + 12)) / 2 + r * (h + rg) + slope;
       out.push(NB(nd, "rect", x, y, w, h, i));
-      if (i < n - 1 && c < inRow - 1) out.push(C("rightArrow", x + w + 2, y + h / 2 - 5, cg - 4, 10, i));
+      if (i < n - 1) {
+        if (c < inRow - 1) {
+          arrows.push(C("rightArrow", x + w + 2, y + h / 2 - 5, cg - 4, 10, i));
+        } else {
+          const nextInRow = Math.min(cols, n - (r + 1) * cols);
+          const nx = (W - (nextInRow * w + (nextInRow - 1) * cg)) / 2;
+          const nSlope = nextInRow > 1 ? ((up ? nextInRow - 1 : 0) / (nextInRow - 1)) * 12 : 0;
+          const ny = (H - (2 * h + rg + 12)) / 2 + (r + 1) * (h + rg) + nSlope;
+          const midY = (y + h + ny) / 2;
+          out.push(LINE([[x + w / 2, y + h], [x + w / 2, midY], [nx + w / 2, midY], [nx + w / 2, ny - 10]], i, { lineW: 1.75, op: 0.65 }));
+          arrows.push(C("downArrow", nx + w / 2 - 6, ny - 12, 12, 10, i));
+        }
+      }
     });
-    return out;
+    return [...out, ...arrows];
   }
-  const gapX = n > 1 ? Math.min(n >= 5 ? 14 : 24, W * 0.04) : 0;
+  const gapX = n > 1 ? Math.min(n >= 5 ? 16 : 26, W * 0.045) : 0;
   const w = n === 1 ? Math.min(W * 0.6, 260) : (W - (n - 1) * gapX) / n;
   const h = Math.max(54, Math.min((H - 12) / (n * 0.78 + 0.3), 96));
   const stepY = n > 1 ? (H - h - 8) / (n - 1) : 0;
   const out: Shp[] = [];
+  const arrows: Shp[] = [];
   nodes.forEach((nd, i) => {
     const k = up ? i : n - 1 - i;
     const x = n === 1 ? (W - w) / 2 : i * (w + gapX);
     const y = n === 1 ? (H - h) / 2 : H - 4 - h - k * stepY;
+    out.push(NB(nd, "round", x, y, w, h, i));
     if (i < n - 1) {
       const nk = up ? i + 1 : n - 2 - i;
       const nx = (i + 1) * (w + gapX);
       const ny = H - 4 - h - nk * stepY;
       const mx = x + w + gapX / 2;
-      out.push(LINE([[x + w, y + h / 2], [mx, y + h / 2], [mx, ny + h / 2], [nx, ny + h / 2]], i, { lineW: 2.5, op: 0.55 }));
-      const aw = Math.min(gapX * 0.72, 16), ah = Math.min(18, Math.max(12, Math.abs(stepY) * 0.5));
-      out.push(C(up ? "upArrow" : "downArrow", mx - aw / 2, (y + ny + h) / 2 - ah / 2, aw, ah, i));
+      const yA = y + h / 2, yB = ny + h / 2;
+      const midY = (yA + yB) / 2;
+      const aw = Math.min(gapX * 0.78, 16);
+      const ah = Math.min(20, Math.max(12, Math.abs(stepY) * 0.46));
+      if (Math.abs(yB - yA) > ah + 6) {
+        const yTop = midY - ah / 2, yBot = midY + ah / 2;
+        out.push(LINE([[x + w, yA], [mx, yA], [mx, up ? yBot : yTop]], i, { lineW: 2.2, op: 0.6 }));
+        out.push(LINE([[mx, up ? yTop : yBot], [mx, yB], [nx, yB]], i, { lineW: 2.2, op: 0.6 }));
+        arrows.push(C(up ? "upArrow" : "downArrow", mx - aw / 2, yTop, aw, ah, i));
+      } else {
+        const a = arrowBetween([x + w, yA], [nx, yB], i, { pad: 2, maxTh: 14 });
+        if (a) arrows.push(a);
+      }
     }
-    out.push(NB(nd, "round", x, y, w, h, i));
   });
-  return out;
+  return [...out, ...arrows];
 };
 const snake = (round: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
   const n = nodes.length;
@@ -615,8 +694,8 @@ const snake = (round: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
     out.push(NB(nd, round ? "round" : "rect", x, y, w, h, i));
     if (i < n - 1) {
       const lastInRow = cI === cols - 1;
-      if (!lastInRow) out.push(C("rightArrow", r % 2 ? x - gx * 0.85 : x + w + gx * 0.15, y + h / 2 - w * 0.11, gx * 0.7, w * 0.22, i, { rot: r % 2 ? 180 : 0 }));
-      else out.push(C("downArrow", x + w / 2 - w * 0.11, y + h + gy * 0.12, w * 0.22, gy * 0.76, i));
+      if (!lastInRow) out.push(C(r % 2 ? "leftArrow" : "rightArrow", r % 2 ? x - gx * 0.85 : x + w + gx * 0.15, y + h / 2 - Math.min(16, w * 0.11), gx * 0.7, Math.min(32, w * 0.22), i));
+      else out.push(C("downArrow", x + w / 2 - Math.min(14, w * 0.11), y + h + gy * 0.12, Math.min(28, w * 0.22), gy * 0.76, i));
     }
   });
   return out;
@@ -699,40 +778,39 @@ const cycleBuild = (kind: "basic" | "text" | "block" | "nondir" | "cont" | "mult
     if (kind === "block") return [NB(nd, "rect", cx - bw / 2, cy - bh / 2, bw, bh, 0)];
     return [NB(nd, "round", cx - bw / 2, cy - bh / 2, bw, bh, 0, kind === "nondir" ? { role: "child" } : {})];
   }
-  // Elliptical orbit with wide cards gives 2x horizontal label space for Russian/German text.
   const useWide = W >= H * 1.05 || n >= 4;
   if (useWide) {
-    const bw = Math.min(W * 0.31, Math.max(88, (W * 0.92) / Math.max(2, Math.ceil(n / 2) + 0.5)));
-    const bh = Math.min(H * 0.25, Math.max(46, Math.min(72, (H * 0.78) / Math.max(2, Math.ceil(n / 2)))));
-    const Rx = Math.max(24, W / 2 - bw / 2 - 6);
-    const Ry = Math.max(22, H / 2 - bh / 2 - 6);
-    const ringR = Math.min(Rx, Ry) * 0.88;
+    const bw = Math.min(W * 0.30, Math.max(82, (W * 0.90) / Math.max(2, Math.ceil(n / 2) + 0.55)));
+    const bh = Math.min(H * 0.24, Math.max(42, Math.min(68, (H * 0.76) / Math.max(2, Math.ceil(n / 2)))));
+    const Rx = Math.max(26, W / 2 - bw / 2 - 8);
+    const Ry = Math.max(24, H / 2 - bh / 2 - 8);
     const pts = nodes.map((_, i) => {
       const a = n === 2 ? (i === 0 ? 270 : 90) : (i * 360) / n, rad = ((a - 90) * Math.PI) / 180;
       return { a, rad, x: cx + Rx * Math.cos(rad), y: cy + Ry * Math.sin(rad) };
     });
+    const arrows: Shp[] = [];
     if (kind === "nondir" && n > 1) {
       out.push({ kind: "ellipse", x: cx - Rx, y: cy - Ry, w: Rx * 2, h: Ry * 2, role: "line", ci: 0, noText: true, arrow: true, op: 0.65, lineW: 2.5 });
     } else if (kind === "cont" && n > 1) {
+      const th = Math.max(9, Math.min(18, Math.min(Rx, Ry) * 0.22));
       for (let i = 0; i < n; i++) {
-        const a0 = (i * 360) / n + 14, a1 = ((i + 1) * 360) / n - 14;
-        const ad = ringArrow(cx, cy, Math.max(24, ringR * 0.76), Math.max(10, Math.min(18, ringR * 0.2)), a0, a1);
+        const a0 = n === 2 ? (i === 0 ? 290 : 110) : (i * 360) / n + 14;
+        const a1 = n === 2 ? (i === 0 ? 430 : 250) : ((i + 1) * 360) / n - 14;
+        const ad = ellipseRingArrow(cx, cy, Rx, Ry, th, a0, a1);
         if (ad) out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d: ad, role: "conn", ci: i, noText: true, arrow: true });
       }
     } else if (n > 1) {
       nodes.forEach((_, i) => {
         const p0 = pts[i], p1 = pts[(i + 1) % n];
         const dx = p1.x - p0.x, dy = p1.y - p0.y;
-        const dist = Math.hypot(dx, dy);
-        const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
-        const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
-        const len = Math.max(14, Math.min(28, dist * 0.22));
-        const th = Math.max(9, Math.min(16, len * 0.56));
+        const e0 = rayRectExit(p0.x, p0.y, bw, bh, dx, dy);
+        const e1 = rayRectExit(p1.x, p1.y, bw, bh, -dx, -dy);
         if (kind === "multi") {
-          out.push(C("rightArrow", mx - len / 2, my - th * 0.56, len, th * 0.46, i, { rot: ang }));
-          out.push(C("leftArrow", mx - len / 2, my + th * 0.1, len, th * 0.46, i, { rot: ang }));
+          arrows.push(...doubleArrowsBetween(e0, e1, i, { pad: 3, maxLen: 36, maxTh: 16 }));
         } else {
-          out.push(C("rightArrow", mx - len / 2, my - th / 2, len, th, i, { rot: ang }));
+          const a = arrowBetween(e0, e1, i, { pad: 3, maxLen: 36, maxTh: 16 });
+          if (a) arrows.push(a);
+          else out.push(LINE([e0, e1], i, { lineW: 2, op: 0.7 }));
         }
       });
     }
@@ -742,21 +820,45 @@ const cycleBuild = (kind: "basic" | "text" | "block" | "nondir" | "cont" | "mult
       else if (kind === "block") out.push(NB(nd, "rect", p.x - bw / 2, p.y - bh / 2, bw, bh, i));
       else out.push(N(nd, "round", p.x - bw / 2, p.y - bh / 2, bw, bh, i, kind === "nondir" ? { role: "child" } : {}));
     });
+    out.push(...arrows);
     return out;
   }
-  const { R, d } = ring(n, W, H, 0.58);
-  if (kind === "nondir" && n > 1) out.push({ kind: "path", x: cx - R, y: cy - R, w: 2 * R, h: 2 * R, d: `M${cx - R} ${cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`, role: "line", ci: 0, noText: true, arrow: true, op: 0.65, lineW: 2.5 });
-  nodes.forEach((nd, i) => {
-    const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
-    if (n > 1 && kind !== "nondir") {
-      const half = 180 / n;
-      const [ax, ay] = polar(cx, cy, R, a + half), s = Math.max(12, Math.min(24, d * 0.34));
-      if (kind === "multi") { out.push(C("rightArrow", ax - s * 0.65, ay - s * 0.52, s * 1.3, s * 0.44, i, { rot: a + half })); out.push(C("leftArrow", ax - s * 0.65, ay + s * 0.08, s * 1.3, s * 0.44, i, { rot: a + half })); }
-      else out.push(C("rightArrow", ax - s * 0.65, ay - s * 0.45, s * 1.3, s * 0.9, i, { rot: a + half }));
-    }
-    const bw = d * 1.18, bh = d * 0.78;
-    out.push(NB(nd, "round", px - bw / 2, py - bh / 2, bw, bh, i));
+  const { R, d } = ring(n, W, H, 0.56);
+  const bw = d * 1.16, bh = d * 0.76;
+  const pts = nodes.map((_, i) => {
+    const a = n === 2 ? (i === 0 ? 270 : 90) : (i * 360) / n;
+    const [px, py] = polar(cx, cy, R, a);
+    return { a, x: px, y: py };
   });
+  const arrows: Shp[] = [];
+  if (kind === "nondir" && n > 1) {
+    out.push({ kind: "path", x: cx - R, y: cy - R, w: 2 * R, h: 2 * R, d: `M${cx - R} ${cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`, role: "line", ci: 0, noText: true, arrow: true, op: 0.65, lineW: 2.5 });
+  } else if (kind === "cont" && n > 1) {
+    const th = Math.max(8, Math.min(16, R * 0.24));
+    for (let i = 0; i < n; i++) {
+      const a0 = n === 2 ? (i === 0 ? 295 : 115) : (i * 360) / n + 18;
+      const a1 = n === 2 ? (i === 0 ? 425 : 245) : ((i + 1) * 360) / n - 18;
+      const ad = ringArrow(cx, cy, R, th, a0, a1);
+      if (ad) out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d: ad, role: "conn", ci: i, noText: true, arrow: true });
+    }
+  } else if (n > 1) {
+    nodes.forEach((_, i) => {
+      const p0 = pts[i], p1 = pts[(i + 1) % n];
+      const dx = p1.x - p0.x, dy = p1.y - p0.y;
+      const e0 = rayRectExit(p0.x, p0.y, bw, bh, dx, dy);
+      const e1 = rayRectExit(p1.x, p1.y, bw, bh, -dx, -dy);
+      if (kind === "multi") arrows.push(...doubleArrowsBetween(e0, e1, i, { pad: 2, maxLen: 28, maxTh: 14 }));
+      else {
+        const a = arrowBetween(e0, e1, i, { pad: 2, maxLen: 28, maxTh: 14 });
+        if (a) arrows.push(a);
+      }
+    });
+  }
+  nodes.forEach((nd, i) => {
+    const p = pts[i];
+    out.push(NB(nd, kind === "block" ? "rect" : "round", p.x - bw / 2, p.y - bh / 2, bw, bh, i));
+  });
+  out.push(...arrows);
   return out;
 };
 const segCycle: LayoutDef["build"] = ({ nodes, W, H }) => {
@@ -919,8 +1021,8 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
     const sx0 = x0 + cd + 2, tx1 = sX - 2;
     if (kind === "basic") out.push(LINE([[sx0, cy], [tx1, cy]], 0, { lineW: 1.75 }));
     else {
-      const s = Math.max(14, Math.min(24, gap * 0.7));
-      out.push(C("rightArrow", (sx0 + tx1) / 2 - s / 2, cy - s * 0.28, s, s * 0.56, 0, { rot: kind === "conv" ? 180 : 0 }));
+      const s = Math.max(14, Math.min(24, gap * 0.72));
+      out.push(C(kind === "conv" ? "leftArrow" : "rightArrow", (sx0 + tx1) / 2 - s / 2, cy - s * 0.28, s, s * 0.56, 0));
     }
     out.push({ nid: around[0].id, kind: "round", x: sX, y: cy - sh / 2, w: sw, h: sh, role: kind === "conv" ? "child" : "node", ci: 1, text: around[0].text });
     const cw = cd * 0.72, ch = cd * 0.66;
@@ -928,30 +1030,34 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
     return out;
   }
   const useEllipse = W >= H * 1.05 && n >= 2;
-  const Rx = useEllipse ? Math.max(cd / 2 + sw / 2 + 18, W / 2 - sw / 2 - 4) : Math.max(cd / 2 + sh / 2 + 8, R0 - sw / 2 - 4);
-  const Ry = useEllipse ? Math.max(cd / 2 + sh / 2 + 8, H / 2 - sh / 2 - 4) : Math.max(cd / 2 + sh / 2 + 8, R0 - sh / 2 - 4);
+  const Rx = useEllipse ? Math.max(cd / 2 + sw / 2 + 20, W / 2 - sw / 2 - 4) : Math.max(cd / 2 + sw / 2 + 12, R0 - sw / 2 - 4);
+  const Ry = useEllipse ? Math.max(cd / 2 + sh / 2 + 12, H / 2 - sh / 2 - 4) : Math.max(cd / 2 + sh / 2 + 12, R0 - sh / 2 - 4);
+  const arrows: Shp[] = [];
   around.forEach((nd, i) => {
     const a = n === 2 ? (i === 0 ? 270 : 90) : (i * 360) / n, rad = ((a - 90) * Math.PI) / 180;
     const px = cx + Rx * Math.cos(rad), py = cy + Ry * Math.sin(rad);
-    const sx0 = cx + (cd / 2 + 2) * Math.cos(rad), sy0 = cy + (cd / 2 + 2) * Math.sin(rad);
-    const tx1 = cx + (Rx - sw * 0.44) * Math.cos(rad), ty1 = cy + (Ry - sh * 0.44) * Math.sin(rad);
+    const dx = px - cx, dy = py - cy;
+    // Exact center-ellipse exit and spoke-rectangle exit so arrows NEVER pierce nodes or tilt off-axis on ellipses.
+    const cEdge = rayEllipseExit(cx, cy, cd / 2, cd / 2, dx, dy);
+    const sEdge = rayRectExit(px, py, sw, sh, -dx, -dy);
     if (kind === "basic") {
-      out.push(LINE([[sx0, sy0], [tx1, ty1]], i, { lineW: 1.75 }));
+      out.push(LINE([cEdge, sEdge], i, { lineW: 1.75 }));
       out.push({ nid: nd.id, kind: "round", x: px - sw / 2, y: py - sh / 2, w: sw, h: sh, role: "node", ci: i + 1, text: nd.text });
     } else if (kind === "conv") {
-      const s = Math.max(12, Math.min(22, Math.hypot(tx1 - sx0, ty1 - sy0) * 0.68));
-      const mx = (sx0 + tx1) / 2, my = (sy0 + ty1) / 2;
-      out.push(C("rightArrow", mx - s / 2, my - s * 0.28, s, s * 0.56, i, { rot: a + 90 }));
+      const ar = arrowBetween(sEdge, cEdge, i, { pad: 2, maxLen: 36, maxTh: 15 });
+      if (ar) arrows.push(ar);
+      else out.push(LINE([sEdge, cEdge], i, { lineW: 1.75 }));
       out.push({ nid: nd.id, kind: "round", x: px - sw / 2, y: py - sh / 2, w: sw, h: sh, role: "child", ci: i + 1, text: nd.text });
     } else {
-      const s = Math.max(12, Math.min(22, Math.hypot(tx1 - sx0, ty1 - sy0) * 0.68));
-      const mx = (sx0 + tx1) / 2, my = (sy0 + ty1) / 2;
-      out.push(C("rightArrow", mx - s / 2, my - s * 0.28, s, s * 0.56, i, { rot: a + 270 }));
+      const ar = arrowBetween(cEdge, sEdge, i, { pad: 2, maxLen: 36, maxTh: 15 });
+      if (ar) arrows.push(ar);
+      else out.push(LINE([cEdge, sEdge], i, { lineW: 1.75 }));
       out.push({ nid: nd.id, kind: "round", x: px - sw / 2, y: py - sh / 2, w: sw, h: sh, role: "node", ci: i + 1, text: nd.text });
     }
   });
   const cw = cd * 0.72, ch = cd * 0.66;
   out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, tb: [cx - cw / 2, cy - ch / 2, cw, ch] });
+  out.push(...arrows);
   return centerVertical(out);
 };
 
@@ -1367,39 +1473,54 @@ const arrowsRel = (kind: "opposing" | "conv" | "div" | "counter"): LayoutDef["bu
   }
   const items = kind === "conv" ? nodes.slice(0, -1) : nodes.slice(1), hub = kind === "conv" ? nodes[nodes.length - 1] : nodes[0], n = Math.max(1, items.length);
   const cols = n > 6 ? 2 : 1, rows = Math.ceil(n / cols);
-  const h = Math.min((H - (rows - 1) * 8) / rows, 60), y0 = (H - (rows * h + (rows - 1) * 8)) / 2;
-  const hubCy = H / 2, hubW = W * (cols > 1 ? 0.28 : 0.32), areaW = W * (cols > 1 ? 0.54 : 0.3);
+  const rg = 8;
+  const h = Math.min((H - (rows - 1) * rg) / rows, 60), y0 = (H - (rows * h + (rows - 1) * rg)) / 2;
+  const hubY = H * 0.22, hubH = H * 0.56, hubCy = hubY + hubH / 2;
+  const hubW = W * (cols > 1 ? 0.28 : 0.32), areaW = W * (cols > 1 ? 0.54 : 0.36);
   const iw = cols > 1 ? (areaW - 18) / 2 : areaW;
   const hx = kind === "conv" ? W - hubW : 0, ix0 = kind === "conv" ? 0 : W - areaW;
-  // Draw connector lines from EVERY item (including both columns when n > 6) to the hub so no node looks orphaned.
+  const arrows: Shp[] = [];
+  // Draw connector lines from EVERY item (including both columns when n > 6) to the hub without crossing inside boxes.
   if (cols > 1) {
     const busX = kind === "conv" ? ix0 + areaW + (hx - (ix0 + areaW)) / 2 : hubW + (ix0 - hubW) / 2;
-    const ys = items.map((_, i) => y0 + (i % rows) * (h + 8) + h / 2);
+    const ys = items.map((_, i) => y0 + (i % rows) * (h + rg) + h / 2);
     out.push(LINE([[busX, Math.min(...ys)], [busX, Math.max(...ys)]], 0, { lineW: 1.75, op: 0.6 }));
-    const hubEdge = kind === "conv" ? hx - 2 : hubW + 2;
-    out.push(LINE([[busX, hubCy], [hubEdge, hubCy]], 0, { lineW: 2, op: 0.75 }));
-    const headLen = Math.max(10, Math.min(18, Math.abs(hubEdge - busX) * 0.7));
-    out.push(C("rightArrow", kind === "conv" ? hx - headLen - 1 : hubW + 1, hubCy - 8, headLen, 16, 0, { rot: 0 }));
+    const hubEdge = kind === "conv" ? hx : hubW;
+    const headLen = Math.max(10, Math.min(18, Math.abs(hubEdge - busX) * 0.72));
+    const tailX = kind === "conv" ? hubEdge - headLen - 1 : hubEdge + headLen + 1;
+    out.push(LINE([[busX, hubCy], [tailX, hubCy]], 0, { lineW: 2, op: 0.75 }));
+    arrows.push(C("rightArrow", kind === "conv" ? hx - headLen - 1 : hubW + 1, hubCy - 8, headLen, 16, 0));
     items.forEach((_, i) => {
       const c = Math.floor(i / rows), r = i % rows;
-      const x = ix0 + c * (iw + 18), y = y0 + r * (h + 8) + h / 2;
-      const ex = kind === "conv" ? x + iw : x;
-      if (c === (kind === "conv" ? 1 : 0)) {
+      const x = ix0 + c * (iw + 18), y = y0 + r * (h + rg) + h / 2;
+      const innerCol = kind === "conv" ? 1 : 0;
+      if (c === innerCol) {
+        const ex = kind === "conv" ? x + iw : x;
         out.push(LINE([[ex, y], [busX, y]], i + 1, { lineW: 1.5, op: 0.65 }));
       } else {
-        // Outer column connects cleanly via small stub into the inter-column gap + top/bottom bus offset so every node is visibly wired.
-        const stubY = y + (r === 0 ? -h * 0.5 - 3 : h * 0.5 + 3);
-        out.push(LINE([[x + iw / 2, y], [x + iw / 2, stubY], [busX, stubY], [busX, y]], i + 1, { lineW: 1.3, op: 0.5 }));
+        // Outer column exits from the top/bottom edge (never across the card interior) into the row gutter and bus.
+        const edgeY = r === 0 ? y - h / 2 : y + h / 2;
+        const stubY = r === 0 ? Math.max(2, edgeY - 3) : Math.min(H - 2, edgeY + 3);
+        out.push(LINE([[x + iw / 2, edgeY], [x + iw / 2, stubY], [busX, stubY], [busX, y]], i + 1, { lineW: 1.3, op: 0.5 }));
       }
     });
   }
-  out.push(N(hub, "round", hx, H * 0.22, hubW, H * 0.56, 0));
+  out.push(N(hub, "round", hx, hubY, hubW, hubH, 0));
   items.forEach((nd, i) => {
     const c = Math.floor(i / rows), r = i % rows;
-    const x = ix0 + c * (iw + 18), y = y0 + r * (h + 8);
+    const x = ix0 + c * (iw + 18), y = y0 + r * (h + rg);
     out.push(N(nd, "round", x, y, iw, h, i + 1, { bullets: undefined }));
-    if (cols === 1) out.push(C("rightArrow", W * 0.34, y + h / 2 - 12, W * 0.3, 24, i + 1, { rot: 0 }));
+    if (cols === 1) {
+      // Exact angled edge-to-edge arrow connecting each item directly to the facing edge of the hub.
+      const itemEdge: [number, number] = [kind === "conv" ? x + iw : x, y + h / 2];
+      const hubAnchorY = Math.max(hubY + 12, Math.min(hubY + hubH - 12, y + h / 2));
+      const hubEdge: [number, number] = [kind === "conv" ? hx : hx + hubW, hubAnchorY];
+      const ar = arrowBetween(itemEdge, hubEdge, i + 1, { pad: 3, maxLen: Math.hypot(hubEdge[0] - itemEdge[0], hubEdge[1] - itemEdge[1]) - 6, maxTh: 18 });
+      if (ar) arrows.push(ar);
+      else out.push(LINE([itemEdge, hubEdge], i + 1, { lineW: 2, op: 0.75 }));
+    }
   });
+  out.push(...arrows);
   return out;
 };
 const venn = (kind: "basic" | "linear" | "stacked"): LayoutDef["build"] => ({ nodes, W, H }) => {
@@ -1540,17 +1661,21 @@ const matrix = (kind: "basic" | "titled" | "grid" | "cycle"): LayoutDef["build"]
       out.push(C("leftArrow", x0 + w + 6, H / 2 + 2, gap - 12, 10, 1));
       return out;
     }
-    const ringR = Math.min(W, H) * 0.16, th = Math.max(10, ringR * 0.34);
-    const gapX = ringR * 2 + th * 1.4 + 12, gapY = ringR * 2 + th * 1.4 + 12;
+    const ringR = Math.max(18, Math.min(W, H) * 0.145);
+    const th = Math.max(8, Math.min(16, ringR * 0.34));
+    const gap = Math.min(Math.min(W, H) * 0.56, ringR * 2 + th * 1.5 + 14);
+    const gapX = gap, gapY = gap;
     const w = Math.max(40, (W - gapX) / 2), h = Math.max(32, (H - gapY) / 2);
     q.forEach((nd, i) => out.push(NB(nd, "round", cells[i][0] * (w + gapX), cells[i][1] * (h + gapY), w, h, i)));
     const cx = W / 2, cy = H / 2;
-    for (let i = 0; i < 4; i++) {
-      const a0 = i * 90 + 10, a1 = (i + 1) * 90 - 10;
+    const arcs: [number, number][] = q.length === 3
+      ? [[325, 395], [60, 205], [240, 305]] // bridge occupied quadrants (TL->TR->BL->TL)
+      : [[325, 395], [55, 125], [145, 215], [235, 305]];
+    arcs.forEach(([a0, a1], i) => {
       const d = ringArrow(cx, cy, ringR, th, a0, a1);
-      if (d) out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d, role: "conn", ci: i, noText: true, arrow: true });
-    }
-    const hub = ringR * 0.56;
+      if (d) out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d, role: "conn", ci: i % q.length, noText: true, arrow: true });
+    });
+    const hub = ringR * 0.52;
     out.push({ kind: "ellipse", x: cx - hub, y: cy - hub, w: hub * 2, h: hub * 2, role: "accent", ci: 0, noText: true, arrow: true });
     return out;
   }
