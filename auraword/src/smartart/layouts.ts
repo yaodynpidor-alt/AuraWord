@@ -1,5 +1,21 @@
 import { flatten, mkNode, type SANode } from "./model";
 import { gearPath, polar, ringArrow, sector, type Shp } from "./shapes";
+function ptsBox(pts: [number, number][]): { x: number; y: number; w: number; h: number } {
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(1, Math.max(...xs) - x), h: Math.max(1, Math.max(...ys) - y) };
+}
+function sectorBox(cx: number, cy: number, r0: number, r1: number, a0: number, a1: number): { x: number; y: number; w: number; h: number } {
+  const pts: [number, number][] = [];
+  if (r0 === 0) pts.push([cx, cy]);
+  const steps = Math.max(8, Math.ceil(Math.abs(a1 - a0) / 10));
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    pts.push(polar(cx, cy, r1, a));
+    if (r0 > 0) pts.push(polar(cx, cy, r0, a));
+  }
+  return ptsBox(pts);
+}
 
 export type Cat = "list" | "process" | "cycle" | "hierarchy" | "relationship" | "matrix" | "pyramid" | "picture";
 export const CATS: { id: Cat; name: string }[] = [
@@ -73,12 +89,14 @@ const vBlockList: LayoutDef["build"] = ({ nodes, W, H }) => {
   return out;
 };
 const vBoxList: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const n = nodes.length, ph = Math.min(H / (2 * n + 0.45 * (n - 1)), 40), bh = ph * 1.5, g = ph * 0.45, tot = n * (ph / 2 + bh) + (n - 1) * g, out: Shp[] = [];
-  let y = (H - tot) / 2;
+  const n = nodes.length, cols = n > 5 ? 2 : 1, rows = Math.ceil(n / cols);
+  const cg = 12, rg = 8, cw = (W - (cols - 1) * cg) / cols;
+  const bandH = (H - (rows - 1) * rg) / rows, ph = Math.max(18, Math.min(34, bandH * 0.36)), bh = Math.max(16, bandH - ph);
+  const out: Shp[] = [];
   nodes.forEach((nd, i) => {
-    out.push({ nid: nd.id, kind: "rect", x: W * 0.02, y: y + ph / 2, w: W * 0.96, h: bh, role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l", tb: [W * 0.08, y + ph, W * 0.84, bh - ph * 0.5] });
-    out.push(N(nd, "round", W * 0.06, y, W * 0.55, ph, i, { bullets: undefined }));
-    y += ph / 2 + bh + g;
+    const col = Math.floor(i / rows), row = i % rows, x = col * (cw + cg), y = row * (bandH + rg);
+    out.push(N(nd, "roundTop", x, y, cw, ph, i, { bullets: undefined }));
+    out.push({ nid: nd.id, kind: "rect", x, y: y + ph, w: cw, h: bh, role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l", va: "t" });
   });
   return out;
 };
@@ -151,11 +169,14 @@ const vChevronList: LayoutDef["build"] = ({ nodes, W, H }) => {
   return out;
 };
 const sqAccent: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const n = nodes.length, g = 10, h = Math.min((H - (n - 1) * g) / n, 70), y0 = (H - (n * h + (n - 1) * g)) / 2, out: Shp[] = [];
+  const n = nodes.length, cols = n > 6 ? 2 : 1, rows = Math.ceil(n / cols);
+  const cg = 12, rg = 6, cw = (W - (cols - 1) * cg) / cols;
+  const h = Math.min((H - (rows - 1) * rg) / rows, 56), y0 = (H - (rows * h + (rows - 1) * rg)) / 2, out: Shp[] = [];
+  const aw = Math.max(14, Math.min(26, h * 0.55));
   nodes.forEach((nd, i) => {
-    const y = y0 + i * (h + g);
-    out.push({ kind: "rect", x: 0, y, w: h * 0.45, h, role: "accent", ci: i, noText: true, arrow: true });
-    out.push({ nid: nd.id, kind: "rect", x: h * 0.45 + 4, y, w: W - h * 0.45 - 4, h, role: "child", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l" });
+    const col = Math.floor(i / rows), row = i % rows, x = col * (cw + cg), y = y0 + row * (h + rg);
+    out.push({ kind: "rect", x, y, w: aw, h, role: "accent", ci: i, noText: true, arrow: true });
+    out.push({ nid: nd.id, kind: "rect", x: x + aw + 4, y, w: cw - aw - 4, h, role: "child", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l" });
   });
   return out;
 };
@@ -303,7 +324,12 @@ const equation = (vertical: boolean): LayoutDef["build"] => ({ nodes, W, H }) =>
 
 /* ================= CYCLE ================= */
 function ring(n: number, W: number, H: number, dF = 0.55) {
-  const R0 = Math.min(W, H) / 2, d = n === 1 ? R0 * 1.4 : Math.min(R0 * dF, R0 * 2 * Math.sin(Math.PI / n) * 0.78), R = n === 1 ? 0 : R0 - d / 2 - 4;
+  const R0 = Math.min(W, H) / 2;
+  if (n <= 1) return { cx: W / 2, cy: H / 2, R: 0, d: R0 * 1.4, R0 };
+  const s = Math.sin(Math.PI / n) * 0.72;
+  const maxD = (2 * (R0 - 4) * s) / (1 + s);
+  const d = Math.min(R0 * dF, maxD);
+  const R = R0 - d / 2 - 4;
   return { cx: W / 2, cy: H / 2, R, d, R0 };
 }
 const cycleBuild = (kind: "basic" | "text" | "block" | "nondir" | "cont" | "multi"): LayoutDef["build"] => ({ nodes, W, H }) => {
@@ -311,7 +337,7 @@ const cycleBuild = (kind: "basic" | "text" | "block" | "nondir" | "cont" | "mult
   if (kind === "nondir" && n > 1) out.push({ kind: "path", x: cx - R, y: cy - R, w: 2 * R, h: 2 * R, d: `M${cx - R} ${cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`, role: "line", ci: 0, noText: true, arrow: true, op: 0.5 });
   nodes.forEach((nd, i) => {
     const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
-    if (kind === "block") out.push(NB(nd, "round", px - d * 0.75, py - d * 0.45, d * 1.5, d * 0.9, i));
+    if (kind === "block") { const bw = d * 1.05, bh = d * 0.78; out.push(NB(nd, "round", px - bw / 2, py - bh / 2, bw, bh, i)); }
     else if (kind === "text") out.push(N(nd, "ellipse", px - d / 2, py - d / 2, d, d, i, { role: "child" }));
     else out.push(NB(nd, "ellipse", px - d / 2, py - d / 2, d, d, i));
     if (n > 1 && kind !== "nondir") {
@@ -329,33 +355,82 @@ const cycleBuild = (kind: "basic" | "text" | "block" | "nondir" | "cont" | "mult
   return out;
 };
 const segCycle: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 2, r0 = R * 0.36, gap = n > 1 ? 2.5 : 0, out: Shp[] = [];
+  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 6, r0 = R * 0.44, gap = n > 1 ? 3.5 : 0, out: Shp[] = [];
   nodes.forEach((nd, i) => {
-    const a0 = (i * 360) / n + gap, a1 = ((i + 1) * 360) / n - gap, am = (a0 + a1) / 2, [tx, ty] = polar(cx, cy, (R + r0) / 2, am), bw = Math.min(R * 0.7, R * 2 * Math.sin(Math.PI / n) * 0.55 + 20);
-    out.push(N(nd, "path", cx - R, cy - R, 2 * R, 2 * R, i, { d: n === 1 ? sector(cx, cy, r0, R, 0, 359.9) : sector(cx, cy, r0, R, a0, a1), tb: [tx - bw / 2, ty - bw * 0.3, bw, bw * 0.6] }));
+    const a0 = (i * 360) / n + gap, a1 = ((i + 1) * 360) / n - gap, am = (a0 + a1) / 2;
+    const bb = n === 1 ? { x: cx - R, y: cy - R, w: 2 * R, h: 2 * R } : sectorBox(cx, cy, r0, R, a0, a1);
+    const [tx, ty] = polar(cx, cy, (R + r0) / 2, am);
+    const chord = 2 * ((R + r0) / 2) * Math.sin(Math.PI / Math.max(2, n));
+    const bw = Math.max(36, Math.min(R * 0.62, chord * 0.66)), bh = Math.max(24, Math.min((R - r0) * 0.62, bw * 0.56));
+    out.push(N(nd, "path", bb.x, bb.y, bb.w, bb.h, i, { d: n === 1 ? sector(cx, cy, r0, R, 0, 359.9) : sector(cx, cy, r0, R, a0, a1), tb: [tx - bw / 2, ty - bh / 2, bw, bh] }));
   });
   return out;
 };
 const pie: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 2, out: Shp[] = [];
+  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 4, out: Shp[] = [];
   nodes.forEach((nd, i) => {
-    const a0 = (i * 360) / n, a1 = ((i + 1) * 360) / n, am = (a0 + a1) / 2, [tx, ty] = polar(cx, cy, R * 0.62, am), bw = Math.min(R * 0.9, R * 2 * Math.sin(Math.PI / n) * 0.6 + 24);
-    out.push(N(nd, "path", cx - R, cy - R, 2 * R, 2 * R, i, { d: n === 1 ? sector(cx, cy, 0, R, 0, 359.9) : sector(cx, cy, 0, R, a0, a1), tb: [tx - bw / 2, ty - bw * 0.3, bw, bw * 0.6] }));
+    const a0 = (i * 360) / n, a1 = ((i + 1) * 360) / n, am = (a0 + a1) / 2;
+    const bb = n === 1 ? { x: cx - R, y: cy - R, w: 2 * R, h: 2 * R } : sectorBox(cx, cy, 0, R, a0, a1);
+    const [tx, ty] = polar(cx, cy, R * 0.68, am);
+    const chord = 2 * R * 0.68 * Math.sin(Math.PI / Math.max(2, n));
+    const bw = Math.max(28, Math.min(R * 0.62, chord * 0.72)), bh = Math.max(20, Math.min(R * 0.42, bw * 0.62));
+    out.push(N(nd, "path", bb.x, bb.y, bb.w, bb.h, i, { d: n === 1 ? sector(cx, cy, 0, R, 0, 359.9) : sector(cx, cy, 0, R, a0, a1), tb: [tx - bw / 2, ty - bh / 2, bw, bh] }));
   });
   return out;
 };
 function radialItems(nodes: SANode[]) { const c = nodes[0]; return { c, around: c.children.length ? c.children : nodes.slice(1) }; }
 const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"] => ({ nodes, W, H }) => {
   const { c, around } = radialItems(nodes), n = around.length, out: Shp[] = [];
-  const R0 = Math.min(W, H) / 2, cd = R0 * (kind === "venn" ? 0.78 : 0.64), od = n ? Math.min(R0 * 0.56, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.7) : 0, R = R0 - od / 2 - 3, cx = W / 2, cy = H / 2;
+  const R0 = Math.min(W, H) / 2, cx = W / 2, cy = H / 2;
+  if (kind === "venn") {
+    const cd = R0 * 0.78, od = n ? Math.min(R0 * 0.56, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.7) : 0, R = R0 - od / 2 - 3;
+    around.forEach((nd, i) => {
+      const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
+      out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text, op: 0.6, ta: "c" });
+    });
+    out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, op: 0.9 });
+    return out;
+  }
+  const cd = R0 * (kind === "conv" ? 0.5 : kind === "diverge" ? 0.6 : 0.68);
+  const sinT = n > 1 ? Math.sin(Math.PI / n) * 0.74 : 0.74;
+  const maxOd = n > 1 ? (2 * (R0 - 4) * sinT) / (1 + sinT) : R0 * 0.56;
+  const od = n ? Math.min(R0 * (kind === "conv" ? 0.48 : 0.52), maxOd) : 0;
+  const R = R0 - od / 2 - 4;
+  if (kind === "basic") {
+    const sw = od * 1.05, sh = od * 0.78;
+    around.forEach((nd, i) => {
+      const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
+      const [sx0, sy0] = polar(cx, cy, cd / 2 + 2, a), [sx1, sy1] = polar(cx, cy, Math.max(cd / 2 + 4, R - Math.min(sw, sh) / 2 - 2), a);
+      out.push(LINE([[sx0, sy0], [sx1, sy1]], i));
+      out.push({ nid: nd.id, kind: "round", x: px - sw / 2, y: py - sh / 2, w: sw, h: sh, role: "node", ci: i + 1, text: nd.text });
+    });
+    out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text });
+    return out;
+  }
+  if (kind === "conv") {
+    const rw = Math.min(W * 0.28, Math.max(od * 1.15, 42)), rh = Math.max(24, Math.min(od * 0.74, (H - 12) / Math.max(2, Math.ceil(n / 2) + 1)));
+    const Rx = Math.min(W / 2 - rw / 2 - 4, R0 * 0.92), Ry = Math.min(H / 2 - rh / 2 - 4, R0 * 0.88);
+    around.forEach((nd, i) => {
+      const a = (i * 360) / n, rad = ((a - 90) * Math.PI) / 180;
+      const px = cx + Rx * Math.cos(rad), py = cy + Ry * Math.sin(rad);
+      const s = Math.max(12, Math.min(26, (Math.min(Rx, Ry) - cd / 2 - rh / 2) * 0.75));
+      const [ax, ay] = polar(cx, cy, cd / 2 + s * 0.55 + 2, a);
+      out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: a + 270 }));
+      out.push({ nid: nd.id, kind: "round", x: px - rw / 2, y: py - rh / 2, w: rw, h: rh, role: "child", ci: i + 1, text: nd.text });
+    });
+    out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text });
+    return out;
+  }
   around.forEach((nd, i) => {
     const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
-    if (kind === "venn") { out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text, op: 0.6, ta: "c" }); return; }
-    const [ax, ay] = polar(cx, cy, (R + cd / 2 + od / 2) / 2, a), s = Math.max(10, (R - cd / 2 - od / 2) * 0.8);
-    out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: kind === "conv" ? a + 270 : a + 90 }));
+    const gap = R - cd / 2 - od / 2;
+    if (gap > 10) {
+      const [ax, ay] = polar(cx, cy, cd / 2 + gap / 2, a), s = Math.min(gap * 0.78, 28);
+      out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: a + 90 }));
+    }
     out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text });
   });
-  out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, op: kind === "venn" ? 0.9 : undefined });
+  out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text });
   return out;
 };
 
@@ -436,21 +511,30 @@ const hierLevels: LayoutDef["build"] = ({ nodes, W, H }) => {
 /* ================= RELATIONSHIP ================= */
 const balance: LayoutDef["build"] = ({ nodes, W, H }) => {
   const out: Shp[] = [], bw = W * 0.4, bh = H * 0.58, by = H * 0.08;
-  out.push({ kind: "poly", x: W / 2 - 24, y: H * 0.78, w: 48, h: H * 0.18, pts: [[W / 2, H * 0.74], [W / 2 + 26, H * 0.96], [W / 2 - 26, H * 0.96]], role: "accent", ci: 0, noText: true, arrow: true });
-  out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: [[W * 0.06, H * 0.69], [W * 0.94, H * 0.69], [W * 0.94, H * 0.74], [W * 0.06, H * 0.74]], role: "accent", ci: 0, noText: true, arrow: true });
+  const fulPts: [number, number][] = [[W / 2, H * 0.75], [W / 2 + 26, H * 0.96], [W / 2 - 26, H * 0.96]];
+  const beamPts: [number, number][] = [[W * 0.06, H * 0.69], [W * 0.94, H * 0.69], [W * 0.94, H * 0.74], [W * 0.06, H * 0.74]];
+  out.push({ kind: "poly", ...ptsBox(fulPts), pts: fulPts, role: "accent", ci: 0, noText: true, arrow: true });
+  out.push({ kind: "poly", ...ptsBox(beamPts), pts: beamPts, role: "accent", ci: 0, noText: true, arrow: true });
   nodes.slice(0, 2).forEach((nd, i) => out.push(NB(nd, "round", i ? W - bw - W * 0.04 : W * 0.04, by, bw, bh, i, { va: "m" })));
   return out;
 };
 const funnel: LayoutDef["build"] = ({ nodes, W, H }) => {
   const out: Shp[] = [], items = nodes.length > 1 ? nodes.slice(0, -1) : [], last = nodes[nodes.length - 1], n = items.length;
-  out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: [[W * 0.22, H * 0.33], [W * 0.78, H * 0.33], [W * 0.56, H * 0.84], [W * 0.44, H * 0.84]], role: "bg", ci: 0, noText: true, arrow: true });
-  const d = Math.min(H * 0.38, W * 0.6 / Math.max(1, n) * 1.4);
-  items.forEach((nd, i) => { const x = W / 2 - (n * d * 0.78 + d * 0.22) / 2 + i * d * 0.78; out.push({ nid: nd.id, kind: "ellipse", x, y: H * 0.02 + (i % 2) * 8, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.82 }); });
+  const fPts: [number, number][] = [[W * 0.22, H * 0.38], [W * 0.78, H * 0.38], [W * 0.56, H * 0.83], [W * 0.44, H * 0.83]];
+  out.push({ kind: "poly", ...ptsBox(fPts), pts: fPts, role: "bg", ci: 0, noText: true, arrow: true });
+  const gap = 8, d = Math.min(H * 0.32, (W * 0.9 - Math.max(0, n - 1) * gap) / Math.max(1, n));
+  const rowW = n * d + Math.max(0, n - 1) * gap;
+  items.forEach((nd, i) => { const x = (W - rowW) / 2 + i * (d + gap); out.push({ nid: nd.id, kind: "ellipse", x, y: H * 0.03, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.92 }); });
   out.push(N(last, "round", W * 0.3, H * 0.86, W * 0.4, H * 0.13, n, { bullets: undefined }));
   return out;
 };
 const gears: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const R = Math.min(W, H) / 2, specs = [{ cx: W * 0.5 - R * 0.3, cy: H * 0.5 + R * 0.12, r: R * 0.58, t: 12, rot: 0 }, { cx: W * 0.5 + R * 0.62, cy: H * 0.5 - R * 0.42, r: R * 0.44, t: 9, rot: 20 }, { cx: W * 0.5 + R * 0.68, cy: H * 0.5 + R * 0.58, r: R * 0.34, t: 7, rot: 8 }];
+  const R = Math.min(W, H) / 2;
+  const specs = [
+    { cx: W * 0.5 - R * 0.85, cy: H * 0.5, r: R * 0.52, t: 12, rot: 0 },
+    { cx: W * 0.5 + R * 0.22, cy: H * 0.5 - R * 0.44, r: R * 0.40, t: 9, rot: 20 },
+    { cx: W * 0.5 + R * 0.28, cy: H * 0.5 + R * 0.46, r: R * 0.36, t: 8, rot: 10 },
+  ];
   return nodes.slice(0, 3).map((nd, i) => { const s = specs[i]; return N(nd, "path", s.cx - s.r, s.cy - s.r, 2 * s.r, 2 * s.r, i, { d: gearPath(s.cx, s.cy, s.r, s.t, s.rot), tb: [s.cx - s.r * 0.45, s.cy - s.r * 0.3, s.r * 0.9, s.r * 0.6] }); });
 };
 const arrowsRel = (kind: "opposing" | "conv" | "div" | "counter"): LayoutDef["build"] => ({ nodes, W, H }) => {
@@ -500,7 +584,12 @@ const target: LayoutDef["build"] = ({ nodes, W, H }) => {
   return out;
 };
 const circleRel: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const { c, around } = radialItems(nodes), n = around.length, R0 = Math.min(W, H) / 2, cd = R0 * 0.8, od = n ? Math.min(R0 * 0.62, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.9) : 0, R = R0 - od / 2 - 2, out: Shp[] = [];
+  const { c, around } = radialItems(nodes), n = around.length, R0 = Math.min(W, H) / 2, out: Shp[] = [];
+  const sinT = n > 1 ? Math.sin(Math.PI / n) * 0.72 : 0.72;
+  const maxOd = n > 1 ? (2 * (R0 - 4) * sinT) / (1 + sinT) : R0 * 0.56;
+  const od = n ? Math.min(R0 * 0.54, maxOd) : 0;
+  const R = n ? R0 - od / 2 - 4 : 0;
+  const cd = n ? Math.min(R0 * 0.66, Math.max(36, 2 * (R - od / 2 - 4))) : R0 * 1.1;
   around.forEach((nd, i) => { const [px, py] = polar(W / 2, H / 2, R, (i * 360) / n); out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text }); });
   out.push({ nid: c.id, kind: "ellipse", x: W / 2 - cd / 2, y: H / 2 - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text });
   return out;
@@ -508,12 +597,24 @@ const circleRel: LayoutDef["build"] = ({ nodes, W, H }) => {
 
 /* ================= MATRIX ================= */
 const matrix = (kind: "basic" | "titled" | "grid" | "cycle"): LayoutDef["build"] => ({ nodes, W, H }) => {
-  const out: Shp[] = [], q = kind === "titled" ? nodes.slice(1, 5) : nodes.slice(0, 4), g = kind === "grid" ? 0 : 8, w = Math.min((W - g) / 2, ((H - g) / 2) / 0.7), h = Math.min(w * 0.7, (H - g) / 2), x0 = (W - (2 * w + g)) / 2, y0 = (H - (2 * h + g)) / 2;
+  const out: Shp[] = [], q = kind === "titled" ? nodes.slice(1, 5) : nodes.slice(0, 4);
   const cells = [[0, 0], [1, 0], [0, 1], [1, 1]];
-  q.forEach((nd, i) => out.push(NB(nd, kind === "cycle" ? "round" : "rect", x0 + cells[i][0] * (w + g), y0 + cells[i][1] * (h + g), w, h, i, kind === "grid" ? { role: "child" } : {})));
+  if (kind === "titled") {
+    const th = H * 0.19, g = 8, availH = H - th - g, w = (W - g) / 2, h = (availH - g) / 2, y0 = th + g;
+    if (nodes[0]) out.push(N(nodes[0], "round", 0, 0, W, th, 4, { bullets: undefined }));
+    q.forEach((nd, i) => out.push(NB(nd, "rect", cells[i][0] * (w + g), y0 + cells[i][1] * (h + g), w, h, i)));
+    return out;
+  }
+  if (kind === "cycle") {
+    const r = Math.min(W, H) * 0.14, gapX = r * 2 + 12, gapY = r * 2 + 12;
+    const w = (W - gapX) / 2, h = (H - gapY) / 2;
+    q.forEach((nd, i) => out.push(NB(nd, "round", cells[i][0] * (w + gapX), cells[i][1] * (h + gapY), w, h, i)));
+    out.push({ kind: "ellipse", x: W / 2 - r, y: H / 2 - r, w: r * 2, h: r * 2, role: "accent", ci: 4, noText: true, arrow: true });
+    return out;
+  }
+  const g = kind === "grid" ? 0 : 8, w = Math.min((W - g) / 2, ((H - g) / 2) / 0.7), h = Math.min(w * 0.7, (H - g) / 2), x0 = (W - (2 * w + g)) / 2, y0 = (H - (2 * h + g)) / 2;
+  q.forEach((nd, i) => out.push(NB(nd, "rect", x0 + cells[i][0] * (w + g), y0 + cells[i][1] * (h + g), w, h, i, kind === "grid" ? { role: "child" } : {})));
   if (kind === "grid") { out.push(LINE([[W / 2, y0], [W / 2, y0 + 2 * h]], 0, { lineW: 3 } as Partial<Shp>)); out.push(LINE([[x0, H / 2], [x0 + 2 * w, H / 2]], 0)); }
-  if (kind === "titled" && nodes[0]) { const tw = w * 0.8, th = h * 0.5; out.push(N(nodes[0], "round", W / 2 - tw / 2, H / 2 - th / 2, tw, th, 4, { bullets: undefined })); }
-  if (kind === "cycle") out.push({ kind: "ellipse", x: W / 2 - h * 0.3, y: H / 2 - h * 0.3, w: h * 0.6, h: h * 0.6, role: "accent", ci: 4, noText: true, arrow: true });
   return out;
 };
 
@@ -530,10 +631,16 @@ const pyramid = (kind: "basic" | "inv" | "seg" | "list"): LayoutDef["build"] => 
     const pts: [number, number][] = [[cx - w0 / 2, y0], [cx + w0 / 2, y0], [cx + w1 / 2, y1], [cx - w1 / 2, y1]];
     const tw = Math.max(Math.min(w0, w1) * 0.8, 0), small = Math.min(w0, w1) < 8;
     if (kind === "seg") {
-      const cnt = 2 * i + 1, step = (w1 - 0) / cnt;
-      for (let k = 0; k < cnt; k++) { const up = k % 2 === 0; const xl = cx - w1 / 2 + k * (w1 / (cnt + 0)) ; void step; const tri: [number, number][] = up ? [[xl + (w1 / cnt) / 2, y0], [xl + w1 / cnt, y1], [xl, y1]] : [[xl, y0], [xl + w1 / cnt, y0], [xl + (w1 / cnt) / 2, y1]]; if (cnt > 1) { out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: tri, role: "node", ci: i, noText: true, arrow: true, op: 0.95 }); } }
-      if (cnt === 1) out.push({ kind: "poly", x: 0, y: 0, w: W, h: H, pts: [[cx, y0], [cx + w1 / 2, y1], [cx - w1 / 2, y1]], role: "node", ci: i, noText: true, arrow: true });
-      out.push({ nid: nd.id, kind: "rect", x: W * 0.62 + (kind === "seg" ? 0 : 0), y: y0, w: W * 0.38, h: rh, role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
+      const pcx = W * 0.28, pw = W * 0.54, sw1 = (y1 / H) * pw;
+      const cnt = 2 * i + 1;
+      for (let k = 0; k < cnt; k++) {
+        const up = k % 2 === 0, cellW = sw1 / cnt, xl = pcx - sw1 / 2 + k * cellW;
+        const tri: [number, number][] = up
+          ? [[xl + cellW / 2, y0], [xl + cellW, y1], [xl, y1]]
+          : [[xl, y0], [xl + cellW, y0], [xl + cellW / 2, y1]];
+        out.push({ kind: "poly", ...ptsBox(tri), pts: tri, role: "node", ci: i, noText: true, arrow: true, op: 0.95 });
+      }
+      out.push({ nid: nd.id, kind: "rect", x: W * 0.58, y: y0, w: W * 0.42, h: rh, role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
       return;
     }
     const pk = small && kind === "basic" ? "poly" : "poly";
@@ -544,8 +651,15 @@ const pyramid = (kind: "basic" | "inv" | "seg" | "list"): LayoutDef["build"] => 
 
 /* ================= PICTURE ================= */
 const picAccent: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const n = nodes.length, g = 10, h = Math.min((H - (n - 1) * g) / n, 88), y0 = (H - (n * h + (n - 1) * g)) / 2, out: Shp[] = [];
-  nodes.forEach((nd, i) => { const y = y0 + i * (h + g); out.push({ nid: nd.id, kind: "ellipse", x: 0, y, w: h, h, role: "accent", ci: i, pic: true, noText: true }); out.push(N(nd, "round", h * 0.6, y + h * 0.12, W - h * 0.6, h * 0.76, i, { bullets: bulletsOf(nd), ta: "l", tb: [h * 0.6 + h * 0.5, y + h * 0.14, W - h * 1.2, h * 0.72] })); });
+  const n = nodes.length, cols = n > 6 ? 2 : 1, rows = Math.ceil(n / cols);
+  const cg = 12, rg = 8, cw = (W - (cols - 1) * cg) / cols;
+  const h = Math.min((H - (rows - 1) * rg) / rows, 84), y0 = (H - (rows * h + (rows - 1) * rg)) / 2, out: Shp[] = [];
+  const d = Math.max(20, Math.min(h, cw * 0.28));
+  nodes.forEach((nd, i) => {
+    const col = Math.floor(i / rows), row = i % rows, x = col * (cw + cg), y = y0 + row * (h + rg);
+    out.push({ nid: nd.id, kind: "ellipse", x, y: y + (h - d) / 2, w: d, h: d, role: "accent", ci: i, pic: true, noText: true });
+    out.push(N(nd, "round", x + d + 6, y + 1, cw - d - 6, h - 2, i, { bullets: bulletsOf(nd), ta: "l" }));
+  });
   return out;
 };
 const picCaption = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
@@ -555,11 +669,12 @@ const picCaption = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) =>
 };
 const picBend: LayoutDef["build"] = ({ nodes, W, H }) => gridPos(nodes.length, W, H, 1.15, 0.12).cells.flatMap((p, i) => { const d = Math.min(p.h * 0.62, p.w * 0.7); return [{ nid: nodes[i].id, kind: "ellipse", x: p.x + (p.w - d) / 2, y: p.y, w: d, h: d, role: "accent" as const, ci: i, pic: true, noText: true } as Shp, N(nodes[i], "rect", p.x, p.y + d + 4, p.w, p.h - d - 4, i, { role: "label", bullets: undefined })]; });
 const picCallout: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const { c, around } = radialItems(nodes), n = around.length, D = Math.min(H, W * 0.5), out: Shp[] = [];
-  out.push({ nid: c.id, kind: "ellipse", x: 0, y: (H - D) / 2, w: D, h: D, role: "accent", ci: 0, pic: true, noText: true });
-  out.push(N(c, "ellipse", D * 0.28, (H - D) / 2 + D * 0.62, D * 0.8, D * 0.32, 0, { bullets: undefined }));
-  const h = Math.min((H - (n - 1) * 8) / Math.max(1, n), 60);
-  around.forEach((nd, i) => out.push(N(nd, "round", D + 22, (H - (n * h + (n - 1) * 8)) / 2 + i * (h + 8), W - D - 22, h, i + 1, { ta: "l" })));
+  const { c, around } = radialItems(nodes), n = around.length, colW = W * 0.38, D = Math.min(H * 0.72, colW * 0.92), out: Shp[] = [];
+  const capH = Math.max(28, Math.min(52, H - D - 14)), topY = (H - D - 8 - capH) / 2;
+  out.push({ nid: c.id, kind: "ellipse", x: (colW - D) / 2, y: topY, w: D, h: D, role: "accent", ci: 0, pic: true, noText: true });
+  out.push(N(c, "round", 4, topY + D + 8, colW - 8, capH, 0, { bullets: undefined }));
+  const h = Math.min((H - (n - 1) * 6) / Math.max(1, n), 60);
+  around.forEach((nd, i) => out.push(N(nd, "round", colW + 14, (H - (n * h + (n - 1) * 6)) / 2 + i * (h + 6), W - colW - 14, h, i + 1, { ta: "l" })));
   return out;
 };
 const picTitled: LayoutDef["build"] = ({ nodes, W, H }) => {

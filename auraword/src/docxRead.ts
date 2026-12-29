@@ -284,7 +284,36 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           const dp = c.getElementsByTagNameNS(NSW.wp, "docPr")[0];
           const wpx = ext ? Math.round(+ext.getAttribute("cx")! / 9525) : 0, hpx = ext ? Math.round(+ext.getAttribute("cy")! / 9525) : 0;
           stats.images++;
-          parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${wpx ? ` style="width:${wpx}px;height:${hpx}px"` : ""}>`, blocks: [] });
+          const anchorEl = c.getElementsByTagNameNS(NSW.wp, "anchor")[0];
+          const extraAttrs: string[] = [];
+          const imgCss: string[] = [];
+          if (wpx) { imgCss.push(`width:${wpx}px`); imgCss.push(`height:${hpx}px`); }
+          if (anchorEl) {
+            const behindDoc = anchorEl.getAttribute("behindDoc") === "1";
+            const hasSquare = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapSquare").length > 0;
+            const hasTight = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTight").length > 0;
+            const hasNone = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapNone").length > 0;
+            const wrapMode = hasTight ? "tight" : hasSquare ? "square" : hasNone ? (behindDoc ? "behind" : "infront") : "square";
+            extraAttrs.push(`data-wrap="${wrapMode}"`);
+            const posH = anchorEl.getElementsByTagNameNS(NSW.wp, "positionH")[0];
+            const alEl = posH?.getElementsByTagNameNS(NSW.wp, "align")[0];
+            const poH = posH?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+            if (alEl?.textContent) {
+              const al = alEl.textContent.trim();
+              if (al === "left" || al === "right" || al === "center") {
+                extraAttrs.push(`data-align-h="${al}"`);
+                if (al === "left" || al === "right") imgCss.push(`float:${al}`);
+              }
+            } else if (poH?.textContent) {
+              extraAttrs.push(`data-pos-x="${Math.round(+poH.textContent / 9525)}"`);
+            }
+            const posV = anchorEl.getElementsByTagNameNS(NSW.wp, "positionV")[0];
+            const poV = posV?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+            if (poV?.textContent) extraAttrs.push(`data-pos-y="${Math.round(+poV.textContent / 9525)}"`);
+          }
+          const attrStr = extraAttrs.length ? " " + extraAttrs.join(" ") : "";
+          const styleStr = imgCss.length ? ` style="${imgCss.join(";")}"` : "";
+          parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${attrStr}${styleStr}>`, blocks: [] });
           break;
         }
         case "AlternateContent": {

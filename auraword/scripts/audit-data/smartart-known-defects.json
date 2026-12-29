@@ -6,7 +6,6 @@
   "small-text"
  ],
  "list1": [
-  "shape-overlap",
   "small-text"
  ],
  "lProcess2": [
@@ -18,10 +17,6 @@
  "chevron2": [
   "small-text",
   "text-overflow"
- ],
- "sqAccent": [
-  "small-text",
-  "tiny-shape"
  ],
  "vCurved": [
   "small-text"
@@ -69,37 +64,10 @@
   "small-text",
   "text-overflow"
  ],
- "cycle2": [
-  "shape-overlap"
- ],
- "cycle1": [
-  "shape-overlap"
- ],
- "cycleBlock": [
-  "shape-overlap"
- ],
- "cycleNon": [
-  "shape-overlap"
- ],
- "cycleCont": [
-  "shape-overlap"
- ],
- "cycleMulti": [
-  "shape-overlap"
- ],
  "cycleSeg": [
-  "shape-overlap",
-  "small-text"
+  "shape-overlap"
  ],
  "pie": [
-  "shape-overlap",
-  "small-text",
-  "text-overlap"
- ],
- "radial1": [
-  "shape-overlap"
- ],
- "radialDiv": [
   "shape-overlap"
  ],
  "orgChart1": [
@@ -136,15 +104,6 @@
  "hierMulti": [
   "small-text"
  ],
- "balance1": [
-  "shape-overlap"
- ],
- "funnel1": [
-  "shape-overlap"
- ],
- "gear1": [
-  "shape-overlap"
- ],
  "arrConv": [
   "small-text"
  ],
@@ -155,18 +114,6 @@
   "small-text",
   "text-overlap"
  ],
- "circleRel": [
-  "shape-overlap"
- ],
- "radialConv": [
-  "shape-overlap"
- ],
- "matrix1": [
-  "shape-overlap"
- ],
- "matrixCycle": [
-  "shape-overlap"
- ],
  "pyramid1": [
   "small-text",
   "text-overflow"
@@ -175,21 +122,10 @@
   "small-text",
   "text-overflow"
  ],
- "pyramidSeg": [
-  "shape-overlap"
- ],
- "picAccent": [
-  "shape-overlap",
-  "small-text"
- ],
  "picCaption": [
   "text-overflow"
  ],
  "picCaptionCircle": [
   "text-overflow"
- ],
- "picCallout": [
-  "shape-overlap",
-  "small-text"
  ]
 }

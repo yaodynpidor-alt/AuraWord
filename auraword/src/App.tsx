@@ -1286,6 +1286,106 @@ function FindPane({ ed, replaceMode, setReplaceMode, toast }: { ed: ReturnType<t
           </div>
         </div>
       )}
+      {ed.pasteOptions && (
+        <PasteOptionsPopover
+          opts={ed.pasteOptions}
+          prefs={ed.pastePrefs}
+          onApply={(m) => ed.applyPasteMode(m)}
+          onSetDefault={(m) => ed.setPastePrefs(ed.pasteOptions?.internal ? { withinDoc: m } : { fromOtherApps: m })}
+          onDismiss={ed.dismissPasteOptions}
+        />
+      )}
+    </div>
+  );
+}
+
+function PasteOptionsPopover({
+  opts,
+  prefs,
+  onApply,
+  onSetDefault,
+  onDismiss,
+}: {
+  opts: import("./useEditor").PasteOptionsState;
+  prefs: import("./paste").PastePrefs;
+  onApply: (m: import("./paste").PasteMode) => void;
+  onSetDefault: (m: import("./paste").PasteMode) => void;
+  onDismiss: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { onDismiss(); return; }
+      if (!open) return;
+      const k = e.key.toLowerCase();
+      if (k === "k") { e.preventDefault(); onApply("keep"); setOpen(false); }
+      else if (k === "m") { e.preventDefault(); onApply("merge"); setOpen(false); }
+      else if (k === "d") { e.preventDefault(); onApply("dest"); setOpen(false); }
+      else if (k === "t") { e.preventDefault(); onApply("text"); setOpen(false); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onApply, onDismiss]);
+
+  const items: { mode: import("./paste").PasteMode; key: string; label: string }[] = [
+    { mode: "keep", key: "K", label: "Сохранить исходное форматирование" },
+    { mode: "merge", key: "M", label: "Объединить форматирование" },
+    { mode: "dest", key: "D", label: "Использовать конечные стили" },
+    { mode: "text", key: "T", label: "Сохранить только текст" },
+  ];
+  const curDef = opts.internal ? prefs.withinDoc : prefs.fromOtherApps;
+  return (
+    <div
+      className="paste-opts-float"
+      style={{ position: "fixed", top: Math.min(window.innerHeight - 210, opts.top), left: Math.min(window.innerWidth - 270, opts.left), zIndex: 1200 }}
+      onMouseDown={(e) => e.stopPropagation()}
+      role="region"
+      aria-label="Параметры вставки"
+    >
+      <button
+        type="button"
+        className="btn"
+        title="Параметры вставки (Ctrl)"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        style={{ fontSize: 11, padding: "2px 6px", background: "#fff", border: "1px solid #c8c6c4", boxShadow: "0 2px 6px rgba(0,0,0,.15)", borderRadius: 2 }}
+      >
+        Параметры вставки ▾
+      </button>
+      {open && (
+        <div
+          role="menu"
+          style={{ marginTop: 2, background: "#fff", border: "1px solid #c8c6c4", boxShadow: "0 4px 12px rgba(0,0,0,.18)", borderRadius: 3, padding: 4, minWidth: 252, fontSize: 12 }}
+        >
+          {items.map((it) => (
+            <button
+              key={it.mode}
+              type="button"
+              role="menuitemradio"
+              aria-checked={opts.mode === it.mode}
+              onClick={() => { onApply(it.mode); setOpen(false); }}
+              style={{
+                display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", textAlign: "left",
+                padding: "4px 8px", border: 0, borderRadius: 2, cursor: "pointer",
+                background: opts.mode === it.mode ? "#e5f1fb" : "transparent",
+                fontWeight: opts.mode === it.mode ? 600 : 400,
+              }}
+            >
+              <span>{it.label}</span>
+              <span style={{ opacity: 0.6, marginLeft: 8 }}>{it.key}</span>
+            </button>
+          ))}
+          <div style={{ borderTop: "1px solid #edebe9", margin: "4px 0" }} />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => { onSetDefault(opts.mode); setOpen(false); }}
+            style={{ display: "block", width: "100%", textAlign: "left", padding: "4px 8px", border: 0, borderRadius: 2, background: "transparent", cursor: "pointer", fontSize: 11, color: "#0f6cbd" }}
+          >
+            Сделать по умолчанию ({curDef === opts.mode ? "активно" : "применить"})
+          </button>
+        </div>
+      )}
     </div>
   );
 }

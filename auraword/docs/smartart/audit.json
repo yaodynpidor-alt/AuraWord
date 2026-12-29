@@ -63,21 +63,13 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "min(1): shapes overlap (rect/round)",
-    "mid(7): shapes overlap (rect/round)",
-    "max(12): shapes overlap (rect/round)",
-    "max long: shapes overlap (rect/round)",
-    "mid empty: shapes overlap (rect/round)",
-    "mid+2 kids: shapes overlap (rect/round)",
-    "max+3 kids: shapes overlap (rect/round)",
-    "short text shrinks to 5.0px (<9px legibility floor)"
+    "short text shrinks to 8.0px (<9px legibility floor)"
    ],
    "kinds": [
-    "shape-overlap",
     "small-text"
    ],
-   "minFont": 5,
-   "minFontLong": 5,
+   "minFont": 8,
+   "minFontLong": 8,
    "shapes": 24
   },
   {
@@ -160,17 +152,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): tiny shape 9x21",
-    "max long: tiny shape 9x21",
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "tiny-shape",
-    "small-text"
-   ],
-   "minFont": 8,
-   "minFontLong": 8,
+   "issues": [],
+   "kinds": [],
+   "minFont": 10,
+   "minFontLong": 13.285,
    "shapes": 24
   },
   {
@@ -494,15 +479,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 18.354697173721405,
-   "minFontLong": 6.354697173721405,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.315883626055744,
+   "minFontLong": 5,
    "shapes": 24
   },
   {
@@ -511,15 +491,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 18.354697173721405,
-   "minFontLong": 6.354697173721405,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.315883626055744,
+   "minFontLong": 5,
    "shapes": 24
   },
   {
@@ -528,17 +503,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "mid(7): shapes overlap (round/round)",
-    "max(12): shapes overlap (round/round)",
-    "max long: shapes overlap (round/round)",
-    "mid empty: shapes overlap (round/round)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 23.813185893305597,
-   "minFontLong": 9.313185893305597,
+   "issues": [],
+   "kinds": [],
+   "minFont": 15.69030329994095,
+   "minFontLong": 6.19030329994095,
    "shapes": 24
   },
   {
@@ -547,15 +515,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 18.354697173721405,
-   "minFontLong": 6.354697173721405,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.315883626055744,
+   "minFontLong": 5,
    "shapes": 13
   },
   {
@@ -564,15 +527,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 18.354697173721405,
-   "minFontLong": 6.354697173721405,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.315883626055744,
+   "minFontLong": 5,
    "shapes": 24
   },
   {
@@ -581,15 +539,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 18.354697173721405,
-   "minFontLong": 6.354697173721405,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.315883626055744,
+   "minFontLong": 5,
    "shapes": 36
   },
   {
@@ -602,15 +555,13 @@
     "mid(5): shapes overlap (path/path)",
     "max(8): shapes overlap (path/path)",
     "max long: shapes overlap (path/path)",
-    "mid empty: shapes overlap (path/path)",
-    "short text shrinks to 5.0px (<9px legibility floor)"
+    "mid empty: shapes overlap (path/path)"
    ],
    "kinds": [
-    "shape-overlap",
-    "small-text"
+    "shape-overlap"
    ],
-   "minFont": 5,
-   "minFontLong": 9.63094233541284,
+   "minFont": 15.947619946484172,
+   "minFontLong": 5.947619946484172,
    "shapes": 8
   },
   {
@@ -622,19 +573,14 @@
    "issues": [
     "mid(5): shapes overlap (path/path)",
     "max(8): shapes overlap (path/path)",
-    "max(8): text boxes of different shapes overlap",
     "max long: shapes overlap (path/path)",
-    "max long: text boxes of different shapes overlap",
-    "mid empty: shapes overlap (path/path)",
-    "short text shrinks to 6.5px (<9px legibility floor)"
+    "mid empty: shapes overlap (path/path)"
    ],
    "kinds": [
-    "shape-overlap",
-    "text-overlap",
-    "small-text"
+    "shape-overlap"
    ],
-   "minFont": 6.5,
-   "minFontLong": 10.550118911359455,
+   "minFont": 17.900428487787977,
+   "minFontLong": 6.900428487787977,
    "shapes": 8
   },
   {
@@ -643,15 +589,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 15.814880000000006,
-   "minFontLong": 6.3195181376392355,
+   "issues": [],
+   "kinds": [],
+   "minFont": 16.830603707434488,
+   "minFontLong": 6.830603707434488,
    "shapes": 23
   },
   {
@@ -660,15 +601,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 15.814880000000006,
-   "minFontLong": 6.3195181376392355,
+   "issues": [],
+   "kinds": [],
+   "minFont": 15.020960000000006,
+   "minFontLong": 5.047148814644629,
    "shapes": 23
   },
   {
@@ -870,18 +806,8 @@
    "cat": "relationship",
    "min": 2,
    "max": 2,
-   "issues": [
-    "min(2): shapes overlap (poly/poly)",
-    "mid(2): shapes overlap (poly/poly)",
-    "max(2): shapes overlap (poly/poly)",
-    "max long: shapes overlap (poly/poly)",
-    "mid empty: shapes overlap (poly/poly)",
-    "mid+2 kids: shapes overlap (poly/poly)",
-    "max+3 kids: shapes overlap (poly/poly)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
+   "issues": [],
+   "kinds": [],
    "minFont": 18,
    "minFontLong": 25,
    "shapes": 4
@@ -892,17 +818,10 @@
    "cat": "relationship",
    "min": 2,
    "max": 5,
-   "issues": [
-    "mid(4): shapes overlap (ellipse/ellipse)",
-    "max(5): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)",
-    "mid empty: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
+   "issues": [],
+   "kinds": [],
    "minFont": 18.111600000000003,
-   "minFontLong": 11.5,
+   "minFontLong": 10.5,
    "shapes": 6
   },
   {
@@ -911,17 +830,10 @@
    "cat": "relationship",
    "min": 1,
    "max": 3,
-   "issues": [
-    "mid(2): shapes overlap (path/path)",
-    "max(3): shapes overlap (path/path)",
-    "max long: shapes overlap (path/path)",
-    "mid empty: shapes overlap (path/path)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 15.524000000000001,
-   "minFontLong": 6.024000000000001,
+   "issues": [],
+   "kinds": [],
+   "minFont": 15.995999999999999,
+   "minFontLong": 6.495999999999999,
    "shapes": 3
   },
   {
@@ -1041,19 +953,10 @@
    "cat": "relationship",
    "min": 1,
    "max": 99,
-   "issues": [
-    "mid(7): shapes overlap (ellipse/ellipse)",
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)",
-    "mid empty: shapes overlap (ellipse/ellipse)",
-    "mid+2 kids: shapes overlap (ellipse/ellipse)",
-    "max+3 kids: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 18,
-   "minFontLong": 8.282237605536157,
+   "issues": [],
+   "kinds": [],
+   "minFont": 14.612433740963429,
+   "minFontLong": 5.112433740963429,
    "shapes": 12
   },
   {
@@ -1062,15 +965,10 @@
    "cat": "relationship",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 15.814880000000006,
-   "minFontLong": 6.3195181376392355,
+   "issues": [],
+   "kinds": [],
+   "minFont": 15.890572748078874,
+   "minFontLong": 6.390572748078874,
    "shapes": 23
   },
   {
@@ -1091,17 +989,10 @@
    "cat": "matrix",
    "min": 1,
    "max": 5,
-   "issues": [
-    "mid(3): shapes overlap (rect/round)",
-    "max(5): shapes overlap (rect/round)",
-    "max long: shapes overlap (rect/round)",
-    "mid empty: shapes overlap (rect/round)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
-   "minFont": 32,
-   "minFontLong": 16,
+   "issues": [],
+   "kinds": [],
+   "minFont": 26.470800000000004,
+   "minFontLong": 24,
    "shapes": 5
   },
   {
@@ -1122,18 +1013,10 @@
    "cat": "matrix",
    "min": 1,
    "max": 4,
-   "issues": [
-    "min(1): shapes overlap (round/ellipse)",
-    "mid(3): shapes overlap (round/ellipse)",
-    "max(4): shapes overlap (round/ellipse)",
-    "max long: shapes overlap (round/ellipse)",
-    "mid empty: shapes overlap (round/ellipse)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
+   "issues": [],
+   "kinds": [],
    "minFont": 32,
-   "minFontLong": 25.5,
+   "minFontLong": 18.5,
    "shapes": 5
   },
   {
@@ -1178,15 +1061,8 @@
    "cat": "pyramid",
    "min": 1,
    "max": 6,
-   "issues": [
-    "mid(4): shapes overlap (poly/poly)",
-    "max(6): shapes overlap (poly/poly)",
-    "max long: shapes overlap (poly/poly)",
-    "mid empty: shapes overlap (poly/poly)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
+   "issues": [],
+   "kinds": [],
    "minFont": 22.2525,
    "minFontLong": 13.752500000000001,
    "shapes": 42
@@ -1209,20 +1085,10 @@
    "cat": "picture",
    "min": 1,
    "max": 99,
-   "issues": [
-    "min(1): shapes overlap (ellipse/round)",
-    "mid(7): shapes overlap (ellipse/round)",
-    "max(12): shapes overlap (ellipse/round)",
-    "max long: shapes overlap (ellipse/round)",
-    "mid empty: shapes overlap (ellipse/round)",
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "shape-overlap",
-    "small-text"
-   ],
-   "minFont": 8,
-   "minFontLong": 8,
+   "issues": [],
+   "kinds": [],
+   "minFont": 19.866,
+   "minFontLong": 12.366,
    "shapes": 24
   },
   {
@@ -1275,22 +1141,10 @@
    "cat": "picture",
    "min": 1,
    "max": 99,
-   "issues": [
-    "min(1): shapes overlap (ellipse/ellipse)",
-    "mid(7): shapes overlap (ellipse/ellipse)",
-    "max(12): shapes overlap (ellipse/ellipse)",
-    "max long: shapes overlap (ellipse/ellipse)",
-    "mid empty: shapes overlap (ellipse/ellipse)",
-    "mid+2 kids: shapes overlap (ellipse/ellipse)",
-    "max+3 kids: shapes overlap (ellipse/ellipse)",
-    "short text shrinks to 8.8px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "shape-overlap",
-    "small-text"
-   ],
-   "minFont": 8.754545454545454,
-   "minFontLong": 7.754545454545454,
+   "issues": [],
+   "kinds": [],
+   "minFont": 9.572727272727274,
+   "minFontLong": 9.572727272727274,
    "shapes": 13
   },
   {
@@ -1306,17 +1160,7 @@
    "shapes": 24
   }
  ],
- "duplicates": [
-  [
-   "cycleSeg",
-   "pie"
-  ],
-  [
-   "radial1",
-   "radialDiv",
-   "radialConv"
-  ]
- ],
+ "duplicates": [],
  "intentionalOverlap": {
   "venn1": "Venn circles intersect by definition",
   "vennLinear": "linear Venn circles intersect by definition",

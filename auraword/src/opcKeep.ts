@@ -11,7 +11,15 @@ import type JSZip from "jszip";
 export interface KeptPart { path: string; data: Uint8Array; contentType: string }
 /** `path` = absolute part name, `target` = the target string to write in the source relationships part (relative to word/ for document scope) */
 export interface KeptRel { scope: "root" | "document"; type: string; target: string; path: string }
-export interface KeptPackage { parts: KeptPart[]; rels: KeptRel[]; lost: string[] }
+export interface KeptPackage {
+  parts: KeptPart[];
+  rels: KeptRel[];
+  lost: string[];
+  /** Original word/styles.xml preserved verbatim for lossless style round-trip */
+  sourceStylesXml?: string;
+  /** Original word/settings.xml preserved verbatim for lossless settings round-trip */
+  sourceSettingsXml?: string;
+}
 
 const RT_ROOT_OK = [/\/custom-properties$/];
 const RT_DOC_OK = [/\/theme$/, /\/fontTable$/, /\/webSettings$/, /\/customXml$/, /\/relationships\/people$/, /\/glossaryDocument$/];
@@ -86,6 +94,10 @@ export async function collectKept(zip: JSZip): Promise<KeptPackage> {
     if (f.dir || seen.has(path) || HANDLED.some((re) => re.test(path))) return;
     lostGroups.add(path.replace(/(word\/(charts|embeddings|activeX|ink)\/).*/i, "$1*").replace(/\d+(\.[a-z0-9]+)$/i, "N$1"));
   });
+  const stF = zip.file("word/styles.xml");
+  if (stF) res.sourceStylesXml = await stF.async("string");
+  const seF = zip.file("word/settings.xml");
+  if (seF) res.sourceSettingsXml = await seF.async("string");
   res.lost = [...lostGroups].sort();
   return res;
 }
@@ -123,4 +135,44 @@ export function describeLost(lost: string[]): string {
   const out = new Set<string>();
   for (const l of lost) out.add(names.find(([re]) => re.test(l))?.[1] ?? l);
   return [...out].join(", ");
+}
+
+/** Preserve source word/styles.xml (docDefaults, latentStyles, basedOn, table/list/custom styles),
+ *  appending only fallback w:style definitions whose w:styleId is not already present. */
+export function mergeStylesXml(sourceXml: string | undefined, fallbackXml: string): string {
+  if (!sourceXml || !/<w:styles\b/.test(sourceXml) || !/<\/w:styles>/.test(sourceXml)) return fallbackXml;
+  const existingIds = new Set<string>();
+  for (const m of sourceXml.matchAll(/<w:style\b[^>]*\bw:styleId="([^"]+)"/g)) existingIds.add(m[1]);
+  const extras: string[] = [];
+  for (const m of fallbackXml.matchAll(/<w:style\b[^>]*\bw:styleId="([^"]+)"[\s\S]*?<\/w:style>/g)) {
+    if (!existingIds.has(m[1])) extras.push(m[0]);
+  }
+  if (!extras.length) return sourceXml;
+  const idx = sourceXml.lastIndexOf("</w:styles>");
+  return sourceXml.slice(0, idx) + extras.join("") + sourceXml.slice(idx);
+}
+
+/** Preserve source word/settings.xml (compat, trackRevisions, evenAndOddHeaders, defaultTabStop, protection, ...),
+ *  injecting AuraWord-required elements only when needed and absent. */
+export function mergeSettingsXml(
+  sourceXml: string | undefined,
+  opts: { bg: boolean; settingsNotes: string; fallbackXml: string }
+): string {
+  if (!sourceXml || !/<w:settings\b/.test(sourceXml) || !/<\/w:settings>/.test(sourceXml)) return opts.fallbackXml;
+  let out = sourceXml;
+  const inject: string[] = [];
+  if (opts.bg && !/<w:displayBackgroundShape\b/.test(out)) inject.push("<w:displayBackgroundShape/>");
+  if (opts.settingsNotes) {
+    if (opts.settingsNotes.includes("<w:footnotePr>") && !/<w:footnotePr\b/.test(out)) {
+      const fm = /<w:footnotePr>[\s\S]*?<\/w:footnotePr>/.exec(opts.settingsNotes);
+      if (fm) inject.push(fm[0]);
+    }
+    if (opts.settingsNotes.includes("<w:endnotePr>") && !/<w:endnotePr\b/.test(out)) {
+      const em = /<w:endnotePr>[\s\S]*?<\/w:endnotePr>/.exec(opts.settingsNotes);
+      if (em) inject.push(em[0]);
+    }
+  }
+  if (!inject.length) return out;
+  const idx = out.lastIndexOf("</w:settings>");
+  return out.slice(0, idx) + inject.join("") + out.slice(idx);
 }

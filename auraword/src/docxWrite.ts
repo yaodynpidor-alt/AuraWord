@@ -4,7 +4,7 @@
 import JSZip from "jszip";
 import { shapeDrawing, NS as NSX } from "./shapes/ooxml";
 import { writeShape, readShape, isShape } from "./shapes/model";
-import { applyKept, type KeptPackage } from "./opcKeep";
+import { applyKept, mergeSettingsXml, mergeStylesXml, type KeptPackage } from "./opcKeep";
 import { flattenComment, rangeXml, commentsXml, commentsExtendedXml, CT_COMMENTS, CT_COMMENTS_EXT, REL_COMMENTS, REL_COMMENTS_EXT, type OutComment } from "./comments";
 import type { Comment } from "./types";
 import { hfHtmlToOoxml, type FieldValues } from "./fields";
@@ -337,7 +337,24 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const rid = pkg.addRel("image", path);
     const cx = Math.round(w! * 9525), cy = Math.round(h! * 9525), id = pkg.nextDocPrId();
     stats.images++;
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="Рисунок ${n}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    const graphic = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
+    const bodyPic = `<wp:docPr id="${id}" name="Рисунок ${n}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const wrapAttr = (img.getAttribute("data-wrap") || "").toLowerCase();
+    const cssFloat = (img.style?.cssFloat || img.style?.float || "").toLowerCase();
+    const isFloat = wrapAttr === "square" || wrapAttr === "tight" || wrapAttr === "behind" || wrapAttr === "infront" || cssFloat === "left" || cssFloat === "right";
+    if (isFloat) {
+      const behind = wrapAttr === "behind" ? "1" : "0";
+      const wrapXml = wrapAttr === "tight"
+        ? `<wp:wrapTight wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapTight>`
+        : (wrapAttr === "behind" || wrapAttr === "infront") ? `<wp:wrapNone/>` : `<wp:wrapSquare wrapText="bothSides"/>`;
+      const alignH = (img.getAttribute("data-align-h") || (cssFloat === "right" ? "right" : cssFloat === "left" ? "left" : "")).toLowerCase();
+      const posH = (alignH === "left" || alignH === "right" || alignH === "center")
+        ? `<wp:positionH relativeFrom="margin"><wp:align>${alignH}</wp:align></wp:positionH>`
+        : `<wp:positionH relativeFrom="margin"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-x") || "0") || 0) * 9525)}</wp:posOffset></wp:positionH>`;
+      const posV = `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-y") || "0") || 0) * 9525)}</wp:posOffset></wp:positionV>`;
+      return `<w:r><w:drawing><wp:anchor distT="57150" distB="57150" distL="114300" distR="114300" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${posH}${posV}${graphic}${wrapXml}${bodyPic}</wp:anchor></w:drawing></w:r>`;
+    }
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${graphic}${bodyPic}</wp:inline></w:drawing></w:r>`;
   };
   const inline = (node: Node, r: RPr, c: Ctx): string => {
     if (node.nodeType === 3) { const t = (node.textContent ?? "").replace(/[ \n\r\f]+/g, " "); return runText(t, r, c); }
@@ -578,9 +595,10 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RT}officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${RT}extended-properties" Target="docProps/app.xml"/>${rootExtra.join("")}</Relationships>`);
   zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>`);
   zip.file("word/document.xml", docXml);
-  zip.file("word/styles.xml", STYLES_XML);
+  zip.file("word/styles.xml", mergeStylesXml(o.kept?.sourceStylesXml, STYLES_XML));
   zip.file("word/numbering.xml", num.xml());
-  zip.file("word/settings.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`);
+  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, settingsNotes, fallbackXml: fallbackSettings }));
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };
   zip.file("docProps/core.xml", coreXml(props, now));
