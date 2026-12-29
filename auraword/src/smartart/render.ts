@@ -2,10 +2,23 @@ import { findNode, mix, readable, schemeById, shade, styleById, tint, waById, ty
 import { layoutById, sampleNodes, visibleNodes, type LayoutDef } from "./layouts";
 import { FF, fit, pathOf, textBox, type Shp } from "./shapes";
 
-export interface RText { lines: string[]; size: number; color: string; bold: boolean; italic: boolean; underline: boolean; strike: boolean; font?: string; ta: "l" | "c" | "r"; va: "t" | "m" | "b"; x: number; y0: number; lh: number; placeholder: boolean; wa?: WAStyle; outline?: string; box: [number, number, number, number] }
+export interface RText {
+  lines: string[]; size: number; color: string; bold: boolean; italic: boolean; underline: boolean; strike: boolean;
+  font?: string; ta: "l" | "c" | "r"; va: "t" | "m" | "b"; x: number; y0: number; lh: number;
+  spaceAfter?: number; indent?: number; dir?: "horz" | "vert";
+  placeholder: boolean; wa?: WAStyle; outline?: string; shadow?: boolean; glow?: string; grad?: [string, string];
+  box: [number, number, number, number];
+}
 export interface RItem {
-  s: Shp; d: string; tf: string; fill: string | null; stops?: [number, string][]; line: string | null; lw: number; dash?: string; opacity: number; fillAlpha: number; gradAngle?: number;
-  fx: FxSpec; extrude: number; bevel: number; shadow: number; text: RText | null; img?: string; picPlaceholder: boolean; avatarInitials?: string; exportMode?: boolean; selectable: boolean;
+  s: Shp; d: string; tf: string; fill: string | null; stops?: [number, string, number?][]; gradType?: "linear" | "radial";
+  pattern?: import("./model").PatternSpec;
+  line: string | null; lw: number; lineAlpha: number; dash?: string;
+  headEnd?: import("./model").ArrowEnd; tailEnd?: import("./model").ArrowEnd;
+  opacity: number; fillAlpha: number; gradAngle?: number;
+  fx: FxSpec; extrude: number; bevel: number; shadow: number;
+  text: RText | null; img?: string; imgSpec?: import("./model").ImgSpec;
+  zOrder: number;
+  picPlaceholder: boolean; avatarInitials?: string; exportMode?: boolean; selectable: boolean;
 }
 export interface LegibilityWarning { nid?: string; text: string; size: number; role: string }
 export interface Resolved { W: number; H: number; items: RItem[]; n: number; scene?: string; hidden: number; legibilityWarnings: LegibilityWarning[]; lowTextCount: number; overlayText?: boolean }
@@ -38,11 +51,36 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
   shapes = shapes.filter((s) => !(Number.isNaN(s.x) || Number.isNaN(s.y)));
   for (let s of shapes) {
     const nd = s.nid ? nodeMap.get(s.nid) : undefined;
+    // Apply per-node geometry overrides (dx, dy, dw, dh, rot, z, pad)
+    if (nd?.geom && !s.arrow && s.role !== "line") {
+      const g = nd.geom;
+      const sx = s.x + (g.dx ?? 0), sy = s.y + (g.dy ?? 0);
+      const sw = Math.max(12, s.w + (g.dw ?? 0)), sh = Math.max(12, s.h + (g.dh ?? 0));
+      const pad = g.pad ?? 0;
+      const tb: [number, number, number, number] | undefined = s.tb
+        ? [s.tb[0] + (g.dx ?? 0) + pad, s.tb[1] + (g.dy ?? 0) + pad, Math.max(8, s.tb[2] + (g.dw ?? 0) - 2 * pad), Math.max(8, s.tb[3] + (g.dh ?? 0) - 2 * pad)]
+        : pad ? [sx + pad, sy + pad, Math.max(8, sw - 2 * pad), Math.max(8, sh - 2 * pad)] : undefined;
+      s = { ...s, x: sx, y: sy, w: sw, h: sh, rot: (s.rot ?? 0) + (g.rot ?? 0), tb };
+    }
     if (nd?.shape && nd.shape !== s.kind && ["rect", "round", "ellipse", "roundTop", "hexagon", "diamond", "triangle", "trapezoid", "chevron", "homePlate"].includes(s.kind) && ["node", "child", "accent"].includes(s.role)) s = { ...s, kind: nd.shape, tb: undefined };
     let p = scheme.paint(s.ci, n, s.role);
     if (o.thumb) p = s.role === "node" || s.role === "accent" ? { fill: "#b4c2d6", line: "#ffffff", text: "#000" } : s.role === "child" ? { fill: "#e1e8f1", line: "#b4c2d6", text: "#000" } : s.role === "conn" ? { fill: "#cfd9e6", line: null, text: "#000" } : s.role === "bg" ? { fill: "#e9eef5", line: null, text: "#000" } : { fill: null, line: "#8fa0b8", text: "#000" };
     let fill = p.fill, line = p.line;
     let lw = s.role === "line" ? (s.lineW ?? 1.75) : fill && p.line === "#ffffff" ? style.lineW : p.line ? Math.max(style.lineW, fill === "#ffffff" ? 1.75 : 1) : 0;
+    let lineAlpha = s.lineAlpha ?? 1;
+    let rawDash = s.dash;
+    let headEnd = s.headEnd;
+    let tailEnd = s.tailEnd;
+    // Apply diagram-level connector styling independently for lines & connectors
+    if ((s.role === "line" || s.role === "conn") && m.connStyle) {
+      const cs = m.connStyle;
+      if (cs.line !== undefined) { line = cs.line; if (s.role === "conn" && cs.line) fill = cs.line; }
+      if (cs.lineW !== undefined) lw = cs.lineW;
+      if (cs.dash !== undefined) rawDash = cs.dash;
+      if (cs.alpha !== undefined) lineAlpha = Math.max(0, Math.min(1, cs.alpha));
+      if (s.role === "line" && cs.headEnd) headEnd = cs.headEnd;
+      if (s.role === "line" && cs.tailEnd) tailEnd = cs.tailEnd;
+    }
     if (style.id === "white" && fill && s.role !== "line") lw = 3;
     if (fill && line === "#ffffff" && !style.whiteLine) line = shade(fill, 0.35);
     let opacity = (p.opacity ?? 1) * (s.op ?? 1);
@@ -51,12 +89,17 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       if (nd.fill !== undefined) fill = nd.fill;
       if (nd.line !== undefined) line = nd.line;
       if (nd.lineW !== undefined) lw = nd.lineW;
+      if (nd.lineAlpha !== undefined) lineAlpha = Math.max(0, Math.min(1, nd.lineAlpha));
+      if (nd.dash !== undefined) rawDash = nd.dash;
+      if (nd.headEnd !== undefined) headEnd = nd.headEnd;
+      if (nd.tailEnd !== undefined) tailEnd = nd.tailEnd;
       if (nd.fill && !nd.tx?.color) p = { ...p, text: readable(nd.fill) };
-      if (nd.grad && !nd.tx?.color) p = { ...p, text: readable(nd.grad.a) };
+      if (nd.grad && !nd.tx?.color) p = { ...p, text: readable(nd.grad.stops?.[0]?.color ?? nd.grad.a) };
     }
     const colored = !!fill && fill.toLowerCase() !== "#ffffff" && ["node", "child", "accent", "conn"].includes(s.role);
-    let stops: [number, string][] | undefined;
-    if (fill && colored && !(nd && nd.fill)) {
+    let stops: [number, string, number?][] | undefined;
+    let gradType: "linear" | "radial" | undefined;
+    if (fill && colored && !(nd && (nd.fill || nd.pattern))) {
       const g = style.grad;
       if (g === 1) stops = [[0, tint(fill, 0.2)], [1, fill]];
       else if (g === 2) stops = [[0, tint(fill, 0.35)], [0.55, fill], [1, shade(fill, 0.12)]];
@@ -64,37 +107,63 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       else if (g === 4) stops = [[0, tint(fill, 0.6)], [0.45, fill], [0.5, shade(fill, 0.2)], [1, tint(fill, 0.35)]];
     }
     let gradAngle: number | undefined;
-    if (nd?.grad && ["node", "child", "accent", "conn", "bg"].includes(s.role)) { stops = [[0, nd.grad.a], [1, nd.grad.b]]; gradAngle = nd.grad.angle; fill = nd.grad.a; }
+    if (nd?.grad && !nd.pattern && ["node", "child", "accent", "conn", "bg"].includes(s.role)) {
+      if (nd.grad.stops && nd.grad.stops.length >= 2) {
+        stops = [...nd.grad.stops].sort((a, b) => a.offset - b.offset).map((st) => [Math.max(0, Math.min(1, st.offset)), st.color, st.alpha]);
+      } else {
+        stops = [[0, nd.grad.a], [1, nd.grad.b]];
+      }
+      gradAngle = nd.grad.angle;
+      gradType = nd.grad.type ?? "linear";
+      fill = stops[0][1];
+    }
     const fillAlpha = nd?.alpha !== undefined ? Math.max(0, Math.min(1, nd.alpha)) : 1;
     const sel = !!s.nid && !s.arrow;
     const hasShadow = style.shadow && ["node", "child", "accent"].includes(s.role) && fill ? style.shadow : 0;
     let text: RText | null = null;
     if (!s.noText && !o.noText) {
       const [tx, ty, tw, th] = textBox(s);
-      const bullets = (s.bullets ?? []).map((b) => b.trim()).filter(Boolean).map((b) => "•  " + b);
-      const main = (s.text ?? "").length ? s.text!.split("\n") : [];
+      const t = nd?.tx ?? {};
+      const listMode = t.list;
+      const rawBullets = (s.bullets ?? []).map((b) => b.trim()).filter(Boolean);
+      const bullets = listMode === "number"
+        ? rawBullets.map((b, i) => `${i + 1}.  ${b}`)
+        : rawBullets.map((b) => "•  " + b);
+      let main = (s.text ?? "").length ? s.text!.split("\n") : [];
+      if (listMode === "bullet" && main.length && !s.bullets?.length) main = main.map((ln) => (ln.trim() ? "•  " + ln : ln));
+      if (listMode === "number" && main.length && !s.bullets?.length) main = main.map((ln, i) => (ln.trim() ? `${i + 1}.  ${ln}` : ln));
       let lines = [...main, ...bullets];
       let placeholder = false;
-      if (!lines.length && s.nid && !(nd && nd.img && s.pic) && !o.exportMode && !s.bullets?.length) { lines = ["[Текст]"]; placeholder = true; }
+      if (!lines.length && s.nid && !s.noPlaceholder && !(nd && nd.img && s.pic) && !o.exportMode && !s.bullets?.length) { lines = ["[Текст]"]; placeholder = true; }
       if (s.pic && !placeholder && !lines.length) lines = [];
       if (lines.length) {
-        const t = nd?.tx ?? {};
         const bold = t.bold ?? !!s.bold;
+        const indentPx = Math.max(0, t.indent ?? 0);
+        const effW = Math.max(8, tw - indentPx);
         const roleCap = s.role === "label" ? 15 : s.role === "child" ? 14 : s.bullets?.length ? 15 : 19;
         const maxSz = t.size ? t.size : Math.min(roleCap, Math.max(9, th * 0.36));
-        let fr = fit(lines, Math.max(4, tw), Math.max(4, th), maxSz, t.size ? Math.min(t.size, 5) : 9, bold);
-        if (!t.size && fr.size === 9 && (fr.lines.length * fr.size * 1.18 > th || fr.lines.some((ln) => ln.length > 0 && ln.length * fr.size * 0.52 > tw + 2))) {
-          fr = fit(lines, Math.max(4, tw), Math.max(4, th), 9, 5, bold);
+        let fr = fit(lines, effW, Math.max(8, th), maxSz, t.size ? Math.min(t.size, 5) : 9, bold);
+        if (!t.size && fr.size === 9 && (fr.lines.length * fr.size * 1.18 > th || fr.lines.some((ln) => ln.length > 0 && ln.length * fr.size * 0.52 > effW + 2))) {
+          fr = fit(lines, effW, Math.max(8, th), 9, 7.5, bold);
         }
         const wa = waById(t.wa);
         const ta = t.ta ?? s.ta ?? "c";
         const rtl = m.rtl ? (ta === "l" ? "r" : ta === "r" ? "l" : "c") : ta;
-        const lh = fr.size * 1.18;
+        const lhMult = t.lh && t.lh > 0.7 ? t.lh : 1.18;
+        const lh = fr.size * lhMult;
+        const spaceAfter = Math.max(0, t.spaceAfter ?? 0);
         const va = t.va ?? s.va ?? "m";
-        const hTot = fr.lines.length * lh;
+        const hTot = fr.lines.length * lh + Math.max(0, fr.lines.length - 1) * spaceAfter;
         const yTop = va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2;
         const color = t.color ?? (placeholder ? mix(p.text, fill ?? "#ffffff", 0.35) : p.text);
-        text = { lines: fr.lines, size: fr.size, color, bold: bold || !!wa?.bold, italic: !!t.italic || !!wa?.italic, underline: !!t.underline, strike: !!t.strike, font: t.font, ta: rtl as "l" | "c" | "r", va, x: rtl === "l" ? tx + 2 : rtl === "r" ? tx + tw - 2 : tx + tw / 2, y0: yTop + fr.size * 0.92, lh, placeholder, wa, outline: t.outline, box: [tx, ty, tw, th] };
+        text = {
+          lines: fr.lines, size: fr.size, color, bold: bold || !!wa?.bold, italic: !!t.italic || !!wa?.italic,
+          underline: !!t.underline, strike: !!t.strike, font: t.font, ta: rtl as "l" | "c" | "r", va,
+          x: rtl === "l" ? tx + 2 + indentPx : rtl === "r" ? tx + tw - 2 : tx + tw / 2,
+          y0: yTop + fr.size * 0.92, lh, spaceAfter, indent: indentPx, dir: t.dir,
+          placeholder, wa, outline: t.outline, shadow: t.shadow, glow: t.glow, grad: t.grad,
+          box: [tx, ty, tw, th],
+        };
         if (!t.size) (bySize[s.role] ??= []).push(fr.size);
       }
     }
@@ -102,18 +171,37 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     let tf = "";
     if (m.rtl) tf += `translate(${W} 0) scale(-1 1) `;
     if (s.rot) tf += `rotate(${rnd(s.rot)} ${rnd(s.x + s.w / 2)} ${rnd(s.y + s.h / 2)})`;
+    // Apply 3D perspective/rotation pseudo-transform when configured on node fx
+    if (fx.rotX || fx.rotY || fx.rotZ) {
+      const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+      const sx = Math.max(0.35, Math.cos(((fx.rotY ?? 0) * Math.PI) / 180));
+      const sy = Math.max(0.35, Math.cos(((fx.rotX ?? 0) * Math.PI) / 180));
+      const skewX = Math.sin(((fx.rotY ?? 0) * Math.PI) / 180) * 14;
+      tf += ` translate(${rnd(cx)} ${rnd(cy)}) rotate(${rnd(fx.rotZ ?? 0)}) skewX(${rnd(skewX)}) scale(${rnd(sx)} ${rnd(sy)}) translate(${rnd(-cx)} ${rnd(-cy)})`;
+    }
     const avatarInitials = !!s.pic && !nd?.img && m.layout === "hierPic" && nd?.text?.trim()
       ? nd.text.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("")
       : undefined;
-    items.push({ s, d: pathOf(s), tf: tf.trim(), fill, stops, line, lw, dash: dashArray(nd?.dash, lw), opacity, fillAlpha, gradAngle, fx, extrude: style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0, bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0, shadow: hasShadow, text, img: nd?.img, picPlaceholder: !!s.pic && !nd?.img, avatarInitials, exportMode: !!o.exportMode, selectable: sel });
+    const zOrder = nd?.geom?.z ?? 0;
+    const extrude = fx.depth ? Math.min(18, Math.round(fx.depth)) : style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0;
+    items.push({
+      s, d: pathOf(s), tf: tf.trim(), fill, stops, gradType, pattern: nd?.pattern,
+      line, lw, lineAlpha, dash: dashArray(rawDash, lw), headEnd, tailEnd,
+      opacity, fillAlpha, gradAngle, fx, extrude,
+      bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0,
+      shadow: hasShadow, text, img: nd?.img, imgSpec: nd?.imgSpec, zOrder,
+      picPlaceholder: !!s.pic && !nd?.img, avatarInitials, exportMode: !!o.exportMode, selectable: sel,
+    });
   }
+  // Stable sort honoring manual z-order overrides
+  if (items.some((it) => it.zOrder !== 0)) items.sort((a, b) => a.zOrder - b.zOrder);
   // equal font sizes inside one role (Word's primFontSz "equ")
   for (const it of items) {
     if (!it.text || it.text.placeholder) continue;
     const arr = bySize[it.s.role];
     if (arr && arr.length > 1 && !(it.s.nid && findNode(m.nodes, it.s.nid)?.tx?.size)) {
       const mn = Math.min(...arr.filter((x) => x > 4));
-      if (mn < it.text.size) { it.text.size = mn; it.text.lh = mn * 1.18; const [, ty, , th] = it.text.box; const hTot = it.text.lines.length * it.text.lh; const va = it.text.va; it.text.y0 = (va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2) + mn * 0.92; }
+      if (mn < it.text.size) { it.text.size = mn; it.text.lh = mn * (findNode(m.nodes, it.s.nid ?? "")?.tx?.lh ?? 1.18); const [, ty, , th] = it.text.box; const hTot = it.text.lines.length * it.text.lh; const va = it.text.va; it.text.y0 = (va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2) + mn * 0.92; }
     }
   }
   if (m.rtl) for (const it of items) if (it.text) { const t = it.text; const [bx, , bw] = t.box; const mx = W - (bx + bw); t.x = t.ta === "l" ? mx + 2 : t.ta === "r" ? mx + bw - 2 : mx + bw / 2; }
@@ -133,10 +221,55 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
   const u = `sa${uid}_`;
   const defs: string[] = [];
   const gradIds = new Map<string, string>();
-  const grad = (stops: [number, string][], angle = 90) => {
-    const key = stops.map((x) => x.join("@")).join("|") + "#" + angle;
+  const grad = (stops: [number, string, number?][], angle = 90, type: "linear" | "radial" = "linear") => {
+    const key = type + ":" + stops.map((x) => x.join("@")).join("|") + "#" + angle;
     let id = gradIds.get(key);
-    if (!id) { id = `${u}g${gradIds.size}`; gradIds.set(key, id); defs.push(`<linearGradient id="${id}" x1="${rnd(0.5 - Math.cos((angle * Math.PI) / 180) / 2)}" y1="${rnd(0.5 - Math.sin((angle * Math.PI) / 180) / 2)}" x2="${rnd(0.5 + Math.cos((angle * Math.PI) / 180) / 2)}" y2="${rnd(0.5 + Math.sin((angle * Math.PI) / 180) / 2)}">${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`); }
+    if (!id) {
+      id = `${u}g${gradIds.size}`;
+      gradIds.set(key, id);
+      const stopXml = stops.map(([o, c, a]) => `<stop offset="${rnd(o)}" stop-color="${esc(c)}"${a !== undefined && a < 1 ? ` stop-opacity="${rnd(a)}"` : ""}/>`).join("");
+      if (type === "radial") {
+        defs.push(`<radialGradient id="${id}" cx="50%" cy="50%" r="60%">${stopXml}</radialGradient>`);
+      } else {
+        defs.push(`<linearGradient id="${id}" x1="${rnd(0.5 - Math.cos((angle * Math.PI) / 180) / 2)}" y1="${rnd(0.5 - Math.sin((angle * Math.PI) / 180) / 2)}" x2="${rnd(0.5 + Math.cos((angle * Math.PI) / 180) / 2)}" y2="${rnd(0.5 + Math.sin((angle * Math.PI) / 180) / 2)}">${stopXml}</linearGradient>`);
+      }
+    }
+    return id;
+  };
+  const patIds = new Map<string, string>();
+  const pattern = (pat: import("./model").PatternSpec) => {
+    const key = `${pat.kind}|${pat.fg}|${pat.bg ?? ""}`;
+    let id = patIds.get(key);
+    if (!id) {
+      id = `${u}p${patIds.size}`;
+      patIds.set(key, id);
+      const bg = pat.bg ? `<rect width="10" height="10" fill="${esc(pat.bg)}"/>` : "";
+      let fg = "";
+      if (pat.kind === "hatch") fg = `<path d="M0 5h10" stroke="${esc(pat.fg)}" stroke-width="1.4"/>`;
+      else if (pat.kind === "diag") fg = `<path d="M-2 10L10 -2M0 12L12 0" stroke="${esc(pat.fg)}" stroke-width="1.4"/>`;
+      else if (pat.kind === "cross") fg = `<path d="M0 0L10 10M10 0L0 10" stroke="${esc(pat.fg)}" stroke-width="1.2"/>`;
+      else if (pat.kind === "grid") fg = `<path d="M0 5h10M5 0v10" stroke="${esc(pat.fg)}" stroke-width="1.1"/>`;
+      else fg = `<circle cx="3" cy="3" r="1.4" fill="${esc(pat.fg)}"/><circle cx="8" cy="8" r="1.4" fill="${esc(pat.fg)}"/>`;
+      defs.push(`<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse">${bg}${fg}</pattern>`);
+    }
+    return id;
+  };
+  const markerIds = new Map<string, string>();
+  const marker = (kind: import("./model").ArrowEnd, color: string, isStart: boolean) => {
+    if (!kind || kind === "none") return "";
+    const key = `${kind}|${color}|${isStart ? "s" : "e"}`;
+    let id = markerIds.get(key);
+    if (!id) {
+      id = `${u}m${markerIds.size}`;
+      markerIds.set(key, id);
+      const orient = isStart ? "auto-start-reverse" : "auto";
+      let shape = "";
+      if (kind === "triangle") shape = `<path d="M0 0L10 5L0 10z" fill="${esc(color)}"/>`;
+      else if (kind === "open") shape = `<path d="M1 1L9 5L1 9" fill="none" stroke="${esc(color)}" stroke-width="1.6" stroke-linecap="round"/>`;
+      else if (kind === "oval") shape = `<circle cx="5" cy="5" r="3.6" fill="${esc(color)}"/>`;
+      else if (kind === "diamond") shape = `<path d="M5 0.5L9.5 5L5 9.5L0.5 5z" fill="${esc(color)}"/>`;
+      defs.push(`<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="${orient}">${shape}</marker>`);
+    }
     return id;
   };
   const filters = new Set<string>();
@@ -144,10 +277,17 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     const id = `${u}f_${kind}${arg ? "_" + arg.replace(/[^a-z0-9]/gi, "") : ""}`;
     if (filters.has(id)) return id;
     filters.add(id);
-    if (kind === "sh") defs.push(`<filter id="${id}" x="-20%" y="-20%" width="145%" height="160%"><feDropShadow dx="2" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity=".38"/></filter>`);
+    if (kind === "sh") defs.push(`<filter id="${id}" x="-25%" y="-25%" width="155%" height="170%"><feDropShadow dx="2" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity=".38"/></filter>`);
+    if (kind === "cish") {
+      const [dx, dy, blur, clr, alpha] = arg.split("|");
+      defs.push(`<filter id="${id}" x="-35%" y="-35%" width="180%" height="190%"><feDropShadow dx="${dx}" dy="${dy}" stdDeviation="${blur}" flood-color="${esc(clr)}" flood-opacity="${alpha}"/></filter>`);
+    }
     if (kind === "ish") defs.push(`<filter id="${id}" x="-5%" y="-5%" width="110%" height="110%"><feOffset dx="0" dy="3" in="SourceAlpha" result="o"/><feGaussianBlur in="o" stdDeviation="2.5" result="b"/><feComposite in="SourceAlpha" in2="b" operator="out" result="inv"/><feFlood flood-color="#000" flood-opacity=".55" result="c"/><feComposite in="c" in2="inv" operator="in" result="sh"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="sh"/></feMerge></filter>`);
-    if (kind === "glow") defs.push(`<filter id="${id}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="5" result="b"/><feFlood flood-color="${arg}" flood-opacity=".7"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
-    if (kind === "soft") defs.push(`<filter id="${id}" x="-10%" y="-10%" width="120%" height="120%"><feMorphology in="SourceAlpha" operator="erode" radius="${+arg * 0.7}" result="e"/><feGaussianBlur in="e" stdDeviation="${arg}" result="b"/><feComposite in="SourceGraphic" in2="b" operator="in"/></filter>`);
+    if (kind === "glow") {
+      const [clr, rad, alpha] = arg.split("|");
+      defs.push(`<filter id="${id}" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="${rad || 5}" result="b"/><feFlood flood-color="${esc(clr)}" flood-opacity="${alpha || ".7"}"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
+    }
+    if (kind === "soft") defs.push(`<filter id="${id}" x="-15%" y="-15%" width="130%" height="130%"><feMorphology in="SourceAlpha" operator="erode" radius="${+arg * 0.7}" result="e"/><feGaussianBlur in="e" stdDeviation="${arg}" result="b"/><feComposite in="SourceGraphic" in2="b" operator="in"/></filter>`);
     return id;
   };
   const body: string[] = [];
@@ -159,14 +299,27 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     const parts: string[] = [];
     const tfA = it.tf ? ` transform="${it.tf}"` : "";
     const fx = it.fx;
-    const fid = fx.glow ? filt("glow", fx.glow) : fx.soft ? filt("soft", String(fx.soft)) : (fx.shadow ?? (it.shadow === 1 ? "outer" : it.shadow === 2 ? "inner" : "")) === "outer" ? filt("sh") : (fx.shadow ?? (it.shadow === 2 ? "inner" : "")) === "inner" ? filt("ish") : "";
-    const fillAttr = it.fill === null ? "none" : it.stops ? `url(#${grad(it.stops, it.gradAngle ?? 90)})` : it.fill;
-    const base = `fill="${fillAttr}"${it.line ? ` stroke="${it.line}" stroke-width="${it.lw}" stroke-linejoin="round"${it.dash ? ` stroke-dasharray="${it.dash}"` : ""}` : ""}${it.opacity < 1 ? ` opacity="${rnd(it.opacity)}"` : ""}${it.fillAlpha < 1 ? ` fill-opacity="${rnd(it.fillAlpha)}"` : ""}`;
+    let fid = "";
+    if (fx.glow) fid = filt("glow", `${fx.glow}|${rnd(fx.glowSize ?? 5)}|${rnd(fx.glowAlpha ?? 0.7)}`);
+    else if (fx.soft) fid = filt("soft", String(fx.soft));
+    else if (fx.shadow === "outer" && (fx.shadowBlur !== undefined || fx.shadowDist !== undefined || fx.shadowAngle !== undefined || fx.shadowColor || fx.shadowAlpha !== undefined)) {
+      const dist = fx.shadowDist ?? 3.6, ang = ((fx.shadowAngle ?? 56) * Math.PI) / 180;
+      const dx = rnd(Math.cos(ang) * dist), dy = rnd(Math.sin(ang) * dist);
+      fid = filt("cish", `${dx}|${dy}|${rnd(fx.shadowBlur ?? 2.5)}|${fx.shadowColor ?? "#000000"}|${rnd(fx.shadowAlpha ?? 0.38)}`);
+    } else if ((fx.shadow ?? (it.shadow === 1 ? "outer" : it.shadow === 2 ? "inner" : "")) === "outer") fid = filt("sh");
+    else if ((fx.shadow ?? (it.shadow === 2 ? "inner" : "")) === "inner") fid = filt("ish");
+    const fillAttr = it.pattern ? `url(#${pattern(it.pattern)})` : it.fill === null ? "none" : it.stops ? `url(#${grad(it.stops, it.gradAngle ?? 90, it.gradType ?? "linear")})` : it.fill;
+    const strokeAlphaA = it.lineAlpha < 1 ? ` stroke-opacity="${rnd(it.lineAlpha)}"` : "";
+    const base = `fill="${fillAttr}"${it.line ? ` stroke="${it.line}" stroke-width="${it.lw}" stroke-linejoin="round"${strokeAlphaA}${it.dash ? ` stroke-dasharray="${it.dash}"` : ""}` : ""}${it.opacity < 1 ? ` opacity="${rnd(it.opacity)}"` : ""}${it.fillAlpha < 1 ? ` fill-opacity="${rnd(it.fillAlpha)}"` : ""}`;
     const ex = fx.bevel ? 0 : it.extrude;
-    if (ex) for (let e = Math.min(ex, 9); e > 0; e -= 1.5) parts.push(`<path d="${it.d}"${tfA ? ` transform="${it.tf} translate(${rnd(e * 0.45)} ${rnd(e)})"` : ` transform="translate(${rnd(e * 0.45)} ${rnd(e)})"`} fill="${shade(it.fill ?? "#888", 0.38)}"/>`);
-    if (fx.reflection && it.fill) parts.push(`<path d="${it.d}" transform="${it.tf ? it.tf + " " : ""}translate(0 ${rnd(2 * s.y + s.h + 3)}) scale(1 -1)" fill="${it.fill}" opacity=".22"/>`);
-    if (s.role === "line" || s.kind === "line") parts.push(`<path d="${it.d}"${tfA} fill="none" stroke="${it.line ?? "#888"}" stroke-width="${it.lw || 1.5}" stroke-linecap="round" stroke-linejoin="round"${it.opacity < 1 ? ` opacity="${it.opacity}"` : ""}/>`);
-    else {
+    if (ex) for (let e = Math.min(ex, 14); e > 0; e -= 1.5) parts.push(`<path d="${it.d}"${tfA ? ` transform="${it.tf} translate(${rnd(e * 0.45)} ${rnd(e)})"` : ` transform="translate(${rnd(e * 0.45)} ${rnd(e)})"`} fill="${shade(it.fill ?? "#888", 0.38)}"/>`);
+    if (fx.reflection && (it.fill || it.pattern)) parts.push(`<path d="${it.d}" transform="${it.tf ? it.tf + " " : ""}translate(0 ${rnd(2 * s.y + s.h + 3)}) scale(1 -1)" fill="${fillAttr}" opacity="${rnd(fx.reflAlpha ?? 0.22)}"/>`);
+    if (s.role === "line" || s.kind === "line") {
+      const mClr = it.line ?? "#888";
+      const ms = it.headEnd ? ` marker-start="url(#${marker(it.headEnd, mClr, true)})"` : "";
+      const me = it.tailEnd ? ` marker-end="url(#${marker(it.tailEnd, mClr, false)})"` : "";
+      parts.push(`<path d="${it.d}"${tfA} fill="none" stroke="${mClr}" stroke-width="${it.lw || 1.5}" stroke-linecap="round" stroke-linejoin="round"${strokeAlphaA}${it.dash ? ` stroke-dasharray="${it.dash}"` : ""}${it.opacity < 1 ? ` opacity="${it.opacity}"` : ""}${ms}${me}/>`);
+    } else {
       parts.push(`<path d="${it.d}"${tfA} ${base}${fid ? ` filter="url(#${fid})"` : ""}/>`);
       const bev = fx.bevel === "hard" ? 2 : fx.bevel === "soft" ? 1 : it.bevel;
       if (bev && it.fill) {
@@ -176,15 +329,19 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
       }
       if (it.img || it.picPlaceholder) {
         if (it.img) {
-          const cid = `${u}i${k}`;
+          const cid = `${u}i${k}`, is = it.imgSpec;
           defs.push(`<clipPath id="${cid}"><path d="${it.d}"${tfA}/></clipPath>`);
-          parts.push(`<image href="${esc(it.img)}" x="${rnd(s.x)}" y="${rnd(s.y)}" width="${rnd(s.w)}" height="${rnd(s.h)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`);
+          const sc = is?.scale ?? 1, ox = (is?.posX ?? 0) + (is?.cropX ?? 0), oy = (is?.posY ?? 0) + (is?.cropY ?? 0);
+          const iw = s.w * sc, ih = s.h * sc;
+          const ix = s.x + (s.w - iw) / 2 + ox, iy = s.y + (s.h - ih) / 2 + oy;
+          if (is?.bg) parts.push(`<path d="${it.d}"${tfA} fill="${esc(is.bg)}"/>`);
+          parts.push(`<image href="${esc(it.img)}" x="${rnd(ix)}" y="${rnd(iy)}" width="${rnd(iw)}" height="${rnd(ih)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`);
+          if (is?.border) parts.push(`<path d="${it.d}"${tfA} fill="none" stroke="${esc(is.border)}" stroke-width="${rnd(is.borderW ?? 2)}"/>`);
         } else if (it.avatarInitials) {
           const cx = s.x + s.w / 2, cy = s.y + s.h / 2, fs = Math.max(9, Math.min(s.w, s.h) * 0.38);
           const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
           parts.push(`<text x="${rnd(px)}" y="${rnd(cy + fs * 0.35)}" font-family="${FF.replace(/"/g, "'")}" font-size="${rnd(fs)}" font-weight="600" text-anchor="middle" fill="#fff" fill-opacity=".95" style="pointer-events:none;user-select:none">${esc(it.avatarInitials)}</text>`);
         } else if (!it.exportMode) {
-          // Subtle edit-state frame/camera outline (never masquerades as an actual inserted photo).
           const cx = s.x + s.w / 2, cy = s.y + s.h / 2, q = Math.min(s.w, s.h) * 0.24;
           const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
           parts.push(`<g fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="${rnd(Math.max(1.2, q * 0.12))}" stroke-linecap="round" stroke-linejoin="round"><rect x="${rnd(px - q)}" y="${rnd(cy - q * 0.72)}" width="${rnd(q * 2)}" height="${rnd(q * 1.44)}" rx="${rnd(q * 0.22)}"/><circle cx="${rnd(px + q * 0.44)}" cy="${rnd(cy - q * 0.26)}" r="${rnd(q * 0.16)}"/><path d="M${rnd(px - q * 0.72)} ${rnd(cy + q * 0.48)}L${rnd(px - q * 0.16)} ${rnd(cy - q * 0.08)}L${rnd(px + q * 0.26)} ${rnd(cy + q * 0.28)}L${rnd(px + q * 0.56)} ${rnd(cy + q * 0.02)}L${rnd(px + q * 0.78)} ${rnd(cy + q * 0.48)}"/></g>`);
@@ -199,12 +356,17 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
         fillT = Array.isArray(wa.fill) ? `url(#${grad(wa.fill.map((c, i, a) => [a.length > 1 ? i / (a.length - 1) : 0, c] as [number, string]))})` : wa.fill;
         if (wa.stroke) stroke = ` stroke="${wa.stroke}" stroke-width="${wa.sw ?? 0.8}" paint-order="stroke"`;
         if (wa.shadow) flt = ` filter="url(#${filt("sh")})"`;
-        if (wa.glow) flt = ` filter="url(#${filt("glow", wa.glow)})"`;
+        if (wa.glow) flt = ` filter="url(#${filt("glow", `${wa.glow}|4|0.7`)})"`;
       }
+      if (t.grad) fillT = `url(#${grad([[0, t.grad[0]], [1, t.grad[1]]], 0)})`;
       if (t.outline) stroke = ` stroke="${t.outline}" stroke-width="0.8" paint-order="stroke"`;
+      if (t.shadow) flt = ` filter="url(#${filt("sh")})"`;
+      if (t.glow) flt = ` filter="url(#${filt("glow", `${t.glow}|4|0.75`)})"`;
       const anchor = t.ta === "l" ? "start" : t.ta === "r" ? "end" : "middle";
-      const tspans = t.lines.map((ln, i) => `<tspan x="${rnd(t.x)}" y="${rnd(t.y0 + i * t.lh)}">${esc(ln.replace(/ {2,}/g, (x) => "\u00a0".repeat(x.length))) || "\u00a0"}</tspan>`).join("");
-      const textEl = `<text font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline || t.strike ? ` text-decoration="${[t.underline ? "underline" : "", t.strike ? "line-through" : ""].filter(Boolean).join(" ")}"` : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`;
+      const stepY = t.lh + (t.spaceAfter ?? 0);
+      const tspans = t.lines.map((ln, i) => `<tspan x="${rnd(t.x)}" y="${rnd(t.y0 + i * stepY)}">${esc(ln.replace(/ {2,}/g, (x) => "\u00a0".repeat(x.length))) || "\u00a0"}</tspan>`).join("");
+      const rotVert = t.dir === "vert" ? ` transform="rotate(-90 ${rnd(t.box[0] + t.box[2] / 2)} ${rnd(t.box[1] + t.box[3] / 2)})"` : "";
+      const textEl = `<text${rotVert} font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline || t.strike ? ` text-decoration="${[t.underline ? "underline" : "", t.strike ? "line-through" : ""].filter(Boolean).join(" ")}"` : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`;
       if (r.overlayText) textLayer.push(textEl);
       else parts.push(textEl);
     }

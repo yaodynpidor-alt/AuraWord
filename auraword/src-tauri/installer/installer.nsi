@@ -1,10 +1,10 @@
-; AuraWord AW-006 Custom NSIS GUI Installer & GUI Uninstaller Template (Tauri v2)
-; Built with MUI2 + nsDialogs (full graphical wizards, zero console prompts).
+; AuraWord Custom NSIS x64 Per-Machine GUI Installer & Uninstaller Template (Tauri v2)
+; Built with MUI2 + nsDialogs (modern Fluent-styled graphical wizards, zero console windows).
 ; NOTE: Requires Windows + makensis (NSIS 3.x) for compilation; NOT compiled inside Linux CI.
 ;
-; Default per-user install location: %LOCALAPPDATA%\Programs\AuraWord
-; User documents, settings, AutoRecover, and templates live outside $INSTDIR and are
-; NEVER removed on upgrade or default uninstall.
+; Per-machine x64 install location: %ProgramFiles%\AuraWord ($PROGRAMFILES64\AuraWord)
+; Requires administrator privileges (RequestExecutionLevel admin) and writes 64-bit HKLM keys.
+; User documents (.docx) and WebView2 Runtime are NEVER removed by uninstall.
 
 Unicode true
 !include "MUI2.nsh"
@@ -29,12 +29,26 @@ Unicode true
   !define PUBLISHER "AuraWord Project"
 !endif
 
+; Brand palette (matches AuraWord Fluent UI: #f5f5f5, #ffffff, #0f6cbd, #242424, #616161, #e0e0e0)
+!define AW_BG       0xF5F5F5
+!define AW_CARD     0xFFFFFF
+!define AW_ACCENT   0x0F6CBD
+!define AW_INK      0x242424
+!define AW_MUTED    0x616161
+!define AW_BORDER   0xE0E0E0
+!define WEBVIEW2_REG "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define WEBVIEW2_WOW "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+!define UNINST_KEY  "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}"
+!define APP_REG_KEY "Software\${PUBLISHER}\${PRODUCTNAME}"
+
 Name "${PRODUCTNAME} ${VERSION}"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
-InstallDirRegKey HKCU "Software\${PUBLISHER}\${PRODUCTNAME}" "InstallDir"
-RequestExecutionLevel user
+InstallDir "$PROGRAMFILES64\${PRODUCTNAME}"
+InstallDirRegKey HKLM "${APP_REG_KEY}" "InstallDir"
+RequestExecutionLevel admin
 SetCompressor /SOLID lzma
+ShowInstDetails nevershow
+ShowUnInstDetails nevershow
 
 ; Branded GUI artwork (MUI2)
 !define MUI_ICON "icons\icon.ico"
@@ -44,10 +58,19 @@ SetCompressor /SOLID lzma
 !define MUI_HEADERIMAGE_UNBITMAP "installer\uninstaller-header.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "installer\sidebar.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "installer\sidebar.bmp"
+!define MUI_WELCOMEPAGE_TITLE_3LINES
+!define MUI_FINISHPAGE_TITLE_3LINES
+!define MUI_HEADERIMAGE_RIGHT
 !define MUI_ABORTWARNING
 !define MUI_UNABORTWARNING
 
-; Installer options state
+; Fonts
+Var FontTitle
+Var FontBody
+Var FontSmall
+
+; Installer state
+Var HadPrevInstall
 Var OptStartMenu
 Var OptDesktop
 Var OptAssocDocx
@@ -56,80 +79,193 @@ Var ChkStartMenu
 Var ChkDesktop
 Var ChkAssocDocx
 Var ChkLaunchAfter
+Var InstDialog
 
-; Uninstaller cleanup options state
-Var UnOptTemp
-Var UnOptSettings
-Var UnOptRecovery
-Var UnOptTemplates
-Var UnChkRuntime
-Var UnChkTemp
-Var UnChkSettings
-Var UnChkRecovery
-Var UnChkTemplates
+; Uninstaller state
+Var UnOptCleanData
+Var UnChkCleanData
 Var UnDialog
 
-; Include project hooks when provided
+; Include project hooks when provided (silent process guard)
 !if /FileExists "installer\hooks.nsh"
   !include "installer\hooks.nsh"
 !endif
 
-; ---------------- Installer Wizard Pages ----------------
+; ---------------- Theme Styling Helpers ----------------
+Function ApplyBrandTheme
+  CreateFont $FontTitle "Segoe UI" 11 600
+  CreateFont $FontBody "Segoe UI" 9 400
+  CreateFont $FontSmall "Segoe UI" 8 400
+  SetCtlColors $HWNDPARENT ${AW_INK} ${AW_BG}
+FunctionEnd
+
+Function un.ApplyBrandTheme
+  CreateFont $FontTitle "Segoe UI" 11 600
+  CreateFont $FontBody "Segoe UI" 9 400
+  CreateFont $FontSmall "Segoe UI" 8 400
+  SetCtlColors $HWNDPARENT ${AW_INK} ${AW_BG}
+FunctionEnd
+
+Function CheckWebView2Runtime
+  StrCpy $0 ""
+  ReadRegStr $0 HKLM "${WEBVIEW2_REG}" "pv"
+  ${If} $0 == ""
+    ReadRegStr $0 HKLM "${WEBVIEW2_WOW}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+    ReadRegStr $0 HKCU "${WEBVIEW2_REG}" "pv"
+  ${EndIf}
+  ${If} $0 == ""
+  ${OrIf} $0 == "0.0.0.0"
+    ${Unless} ${Silent}
+      MessageBox MB_OK|MB_ICONINFORMATION "Для работы ${PRODUCTNAME} требуется Microsoft Edge WebView2 Runtime.$\r$\n$\r$\nУстановщик не изменяет системный компонент WebView2. Если приложение не запустится, установите Evergreen Runtime с сайта Microsoft."
+    ${EndUnless}
+  ${EndIf}
+FunctionEnd
+
+; ---------------- MUI2 Page Branding ----------------
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW StyleStandardPage
 !insertmacro MUI_PAGE_WELCOME
 !if /FileExists "..\..\LICENSE"
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW StyleStandardPage
   !insertmacro MUI_PAGE_LICENSE "..\..\LICENSE"
 !endif
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW StyleStandardPage
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom InstallOptionsPageCreate InstallOptionsPageLeave
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW StyleStandardPage
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${MAINBINARYNAME}.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить ${PRODUCTNAME}"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW StyleStandardPage
 !insertmacro MUI_PAGE_FINISH
 
 ; ---------------- Uninstaller Wizard Pages ----------------
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.StyleStandardPage
 !insertmacro MUI_UNPAGE_WELCOME
 UninstPage custom un.CleanupOptionsPageCreate un.CleanupOptionsPageLeave
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.StyleStandardPage
 !insertmacro MUI_UNPAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW un.StyleStandardPage
 !insertmacro MUI_UNPAGE_FINISH
 
 !insertmacro MUI_LANGUAGE "Russian"
 !insertmacro MUI_LANGUAGE "English"
 
-; ---------------- Installer Hooks & Init ----------------
+Function StyleStandardPage
+  SetCtlColors $HWNDPARENT ${AW_INK} ${AW_BG}
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  ${If} $0 != 0
+    SetCtlColors $0 ${AW_INK} ${AW_BG}
+  ${EndIf}
+FunctionEnd
+
+Function un.StyleStandardPage
+  SetCtlColors $HWNDPARENT ${AW_INK} ${AW_BG}
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  ${If} $0 != 0
+    SetCtlColors $0 ${AW_INK} ${AW_BG}
+  ${EndIf}
+FunctionEnd
+
+; ---------------- Installer Init & Rollback ----------------
 Function .onInit
+  SetRegView 64
+  SetShellVarContext all
+  Call ApplyBrandTheme
+
+  StrCpy $HadPrevInstall 0
+  ReadRegStr $0 HKLM "${APP_REG_KEY}" "InstallDir"
+  ${If} $0 != ""
+    StrCpy $HadPrevInstall 1
+  ${EndIf}
+
   StrCpy $OptStartMenu ${BST_CHECKED}
   StrCpy $OptDesktop ${BST_CHECKED}
   StrCpy $OptAssocDocx ${BST_CHECKED}
   StrCpy $OptLaunchAfter ${BST_UNCHECKED}
-  !insertmacro MUI_LANGDLL_DISPLAY
+
+  Call CheckWebView2Runtime
+  ${Unless} ${Silent}
+    !insertmacro MUI_LANGDLL_DISPLAY
+  ${EndUnless}
 FunctionEnd
 
+Function .onInstFailed
+  SetRegView 64
+  SetShellVarContext all
+  ; Clean temporary staging folder from failed installation
+  RMDir /r "$TEMP\${PRODUCTNAME}"
+  ; Roll back partial artifacts only for a fresh failed install (preserve prior working install on upgrade failure)
+  ${If} $HadPrevInstall == 0
+    Delete "$DESKTOP\${PRODUCTNAME}.lnk"
+    Delete "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk"
+    RMDir "$SMPROGRAMS\${PRODUCTNAME}"
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+    Delete "$INSTDIR\WebView2Loader.dll"
+    Delete "$INSTDIR\LICENSE"
+    Delete "$INSTDIR\uninstall.exe"
+    RMDir "$INSTDIR"
+    DeleteRegValue HKLM "Software\Classes\.docx\OpenWithProgids" "AuraWord.Document"
+    DeleteRegKey HKLM "Software\Classes\AuraWord.Document"
+    DeleteRegKey HKLM "${UNINST_KEY}"
+    DeleteRegKey HKLM "${APP_REG_KEY}"
+  ${EndIf}
+FunctionEnd
+
+; ---------------- Custom Branded Install Options Page ----------------
 Function InstallOptionsPageCreate
-  !insertmacro MUI_HEADER_TEXT "Параметры установки" "Выберите ярлыки и ассоциации файлов для ${PRODUCTNAME}."
+  !insertmacro MUI_HEADER_TEXT "Параметры установки" "Настройте ярлыки и системную интеграцию ${PRODUCTNAME}."
   nsDialogs::Create 1018
-  Pop $0
-  ${If} $0 == error
+  Pop $InstDialog
+  ${If} $InstDialog == error
     Abort
   ${EndIf}
+  SetCtlColors $InstDialog ${AW_INK} ${AW_BG}
 
-  ${NSD_CreateLabel} 0 0 100% 24u "AuraWord будет установлен в папку пользователя без прав администратора:$\r$\n$INSTDIR"
+  ; Heading card
+  ${NSD_CreateLabel} 0 0 100% 26u "Установка для всех пользователей (x64):$\r$\n$INSTDIR"
   Pop $0
+  SendMessage $0 ${WM_SETFONT} $FontTitle 0
+  SetCtlColors $0 ${AW_ACCENT} ${AW_BG}
 
-  ${NSD_CreateCheckbox} 0 32u 100% 14u "Создать ярлык в меню «Пуск» (${PRODUCTNAME})"
+  ; Divider
+  ${NSD_CreateHLine} 0 28u 100% 1u ""
+  Pop $0
+  SetCtlColors $0 ${AW_BORDER} ${AW_BORDER}
+
+  ${NSD_CreateCheckbox} 4u 36u 96% 14u "Создать ярлык в меню «Пуск» (${PRODUCTNAME})"
   Pop $ChkStartMenu
+  SendMessage $ChkStartMenu ${WM_SETFONT} $FontBody 0
+  SetCtlColors $ChkStartMenu ${AW_INK} ${AW_BG}
   ${NSD_SetState} $ChkStartMenu $OptStartMenu
 
-  ${NSD_CreateCheckbox} 0 50u 100% 14u "Создать ярлык на рабочем столе"
+  ${NSD_CreateCheckbox} 4u 54u 96% 14u "Создать ярлык на рабочем столе"
   Pop $ChkDesktop
+  SendMessage $ChkDesktop ${WM_SETFONT} $FontBody 0
+  SetCtlColors $ChkDesktop ${AW_INK} ${AW_BG}
   ${NSD_SetState} $ChkDesktop $OptDesktop
 
-  ${NSD_CreateCheckbox} 0 68u 100% 14u "Связать файлы .docx с ${PRODUCTNAME} (Открыть с помощью)"
+  ${NSD_CreateCheckbox} 4u 72u 96% 14u "Связать файлы .docx с ${PRODUCTNAME} (Открыть с помощью)"
   Pop $ChkAssocDocx
+  SendMessage $ChkAssocDocx ${WM_SETFONT} $FontBody 0
+  SetCtlColors $ChkAssocDocx ${AW_INK} ${AW_BG}
   ${NSD_SetState} $ChkAssocDocx $OptAssocDocx
 
-  ${NSD_CreateCheckbox} 0 92u 100% 14u "Запустить ${PRODUCTNAME} после завершения установки"
+  ${NSD_CreateHLine} 0 92u 100% 1u ""
+  Pop $0
+  SetCtlColors $0 ${AW_BORDER} ${AW_BORDER}
+
+  ${NSD_CreateCheckbox} 4u 99u 96% 14u "Запустить ${PRODUCTNAME} после завершения установки"
   Pop $ChkLaunchAfter
+  SendMessage $ChkLaunchAfter ${WM_SETFONT} $FontBody 0
+  SetCtlColors $ChkLaunchAfter ${AW_INK} ${AW_BG}
   ${NSD_SetState} $ChkLaunchAfter $OptLaunchAfter
+
+  ${NSD_CreateLabel} 0 120u 100% 14u "Пользовательские документы (.docx) и системный компонент WebView2 не затрагиваются."
+  Pop $0
+  SendMessage $0 ${WM_SETFONT} $FontSmall 0
+  SetCtlColors $0 ${AW_MUTED} ${AW_BG}
 
   nsDialogs::Show
 FunctionEnd
@@ -143,78 +279,85 @@ FunctionEnd
 
 ; ---------------- Uninstaller Init & Cleanup Options Page ----------------
 Function un.onInit
-  StrCpy $UnOptTemp ${BST_CHECKED}
-  StrCpy $UnOptSettings ${BST_UNCHECKED}
-  StrCpy $UnOptRecovery ${BST_UNCHECKED}
-  StrCpy $UnOptTemplates ${BST_UNCHECKED}
+  SetRegView 64
+  SetShellVarContext all
+  Call un.ApplyBrandTheme
+  StrCpy $UnOptCleanData ${BST_UNCHECKED}
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 FunctionEnd
 
 Function un.CleanupOptionsPageCreate
-  !insertmacro MUI_HEADER_TEXT "Параметры удаления" "Выберите, какие дополнительные данные приложения удалить."
+  !insertmacro MUI_HEADER_TEXT "Удаление ${PRODUCTNAME}" "Выберите дополнительные параметры очистки перед удалением программы."
   nsDialogs::Create 1018
   Pop $UnDialog
   ${If} $UnDialog == error
     Abort
   ${EndIf}
+  SetCtlColors $UnDialog ${AW_INK} ${AW_BG}
 
-  ${NSD_CreateLabel} 0 0 100% 24u "Сохранённые документы пользователя (.docx) НИКОГДА не удаляются.$\r$\nВыберите дополнительные данные ${PRODUCTNAME} для очистки:"
+  ${NSD_CreateLabel} 0 0 100% 24u "Файлы программы, ярлыки и системные записи реестра ${PRODUCTNAME} будут удалены."
   Pop $0
+  SendMessage $0 ${WM_SETFONT} $FontTitle 0
+  SetCtlColors $0 ${AW_INK} ${AW_BG}
 
-  ${NSD_CreateCheckbox} 0 30u 100% 14u "Файлы программы, ярлыки и запись удаления (обязательно)"
-  Pop $UnChkRuntime
-  ${NSD_SetState} $UnChkRuntime ${BST_CHECKED}
-  EnableWindow $UnChkRuntime 0
+  ${NSD_CreateHLine} 0 28u 100% 1u ""
+  Pop $0
+  SetCtlColors $0 ${AW_BORDER} ${AW_BORDER}
 
-  ${NSD_CreateCheckbox} 0 48u 100% 14u "Временные файлы и кэш приложения (%LOCALAPPDATA%\${BUNDLEID}\Temp)"
-  Pop $UnChkTemp
-  ${NSD_SetState} $UnChkTemp $UnOptTemp
+  ${NSD_CreateCheckbox} 4u 40u 96% 16u "Удалить настройки и кэш AuraWord"
+  Pop $UnChkCleanData
+  SendMessage $UnChkCleanData ${WM_SETFONT} $FontBody 0
+  SetCtlColors $UnChkCleanData ${AW_INK} ${AW_BG}
+  ${NSD_SetState} $UnChkCleanData $UnOptCleanData
 
-  ${NSD_CreateCheckbox} 0 66u 100% 14u "Локальные настройки приложения (settings.json)"
-  Pop $UnChkSettings
-  ${NSD_SetState} $UnChkSettings $UnOptSettings
-
-  ${NSD_CreateCheckbox} 0 84u 100% 14u "Файлы автовосстановления (AutoRecover)"
-  Pop $UnChkRecovery
-  ${NSD_SetState} $UnChkRecovery $UnOptRecovery
-
-  ${NSD_CreateCheckbox} 0 102u 100% 14u "Пользовательские шаблоны внутри профиля приложения"
-  Pop $UnChkTemplates
-  ${NSD_SetState} $UnChkTemplates $UnOptTemplates
+  ${NSD_CreateLabel} 4u 62u 96% 32u "Если флажок не отмечен, ваши настройки, шаблоны и файлы автовосстановления сохранятся.$\r$\nВаши документы (.docx) и компонент Microsoft Edge WebView2 НИКОГДА не удаляются."
+  Pop $0
+  SendMessage $0 ${WM_SETFONT} $FontSmall 0
+  SetCtlColors $0 ${AW_MUTED} ${AW_BG}
 
   nsDialogs::Show
 FunctionEnd
 
 Function un.CleanupOptionsPageLeave
-  ${NSD_GetState} $UnChkTemp $UnOptTemp
-  ${NSD_GetState} $UnChkSettings $UnOptSettings
-  ${NSD_GetState} $UnChkRecovery $UnOptRecovery
-  ${NSD_GetState} $UnChkTemplates $UnOptTemplates
+  ${NSD_GetState} $UnChkCleanData $UnOptCleanData
 FunctionEnd
 
 ; ---------------- Main Install Section ----------------
 Section "Install"
+  SetRegView 64
+  SetShellVarContext all
+
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ; Prepare clean install folder
   SetOutPath "$INSTDIR"
   File "..\target\release\${MAINBINARYNAME}.exe"
+  !if /FileExists "..\..\LICENSE"
+    File "..\..\LICENSE"
+  !endif
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; Persist install directory metadata
-  WriteRegStr HKCU "Software\${PUBLISHER}\${PRODUCTNAME}" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "DisplayName" "${PRODUCTNAME}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "Publisher" "${PUBLISHER}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "DisplayIcon" "$INSTDIR\${MAINBINARYNAME}.exe"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}" "NoRepair" 1
+  ; Compute installed size in KB for Windows Apps & Features
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
 
+  ; Full 64-bit HKLM install & Uninstall metadata
+  WriteRegStr HKLM "${APP_REG_KEY}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${PRODUCTNAME}"
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+  WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $0
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
+
+  ; Shortcuts for all users
   ${If} $OptStartMenu == ${BST_CHECKED}
     CreateDirectory "$SMPROGRAMS\${PRODUCTNAME}"
     CreateShortCut "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
@@ -222,16 +365,21 @@ Section "Install"
   ${If} $OptDesktop == ${BST_CHECKED}
     CreateShortCut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe" "" "$INSTDIR\${MAINBINARYNAME}.exe" 0
   ${EndIf}
+
+  ; .docx OpenWithProgids association (never overrides user's default .docx handler)
   ${If} $OptAssocDocx == ${BST_CHECKED}
-    WriteRegStr HKCU "Software\Classes\AuraWord.Document" "" "Документ Word (AuraWord)"
-    WriteRegStr HKCU "Software\Classes\AuraWord.Document\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
-    WriteRegStr HKCU "Software\Classes\AuraWord.Document\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
-    WriteRegStr HKCU "Software\Classes\.docx\OpenWithProgids" "AuraWord.Document" ""
+    WriteRegStr HKLM "Software\Classes\AuraWord.Document" "" "Документ Word (AuraWord)"
+    WriteRegStr HKLM "Software\Classes\AuraWord.Document\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+    WriteRegStr HKLM "Software\Classes\AuraWord.Document\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+    WriteRegStr HKLM "Software\Classes\.docx\OpenWithProgids" "AuraWord.Document" ""
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTINSTALL
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
+
+  ; Clean installer temporary staging artifacts after successful installation
+  RMDir /r "$TEMP\${PRODUCTNAME}"
 
   ${If} $OptLaunchAfter == ${BST_CHECKED}
     Exec '"$INSTDIR\${MAINBINARYNAME}.exe"'
@@ -240,42 +388,39 @@ SectionEnd
 
 ; ---------------- Main Uninstall Section ----------------
 Section "Uninstall"
+  SetRegView 64
+  SetShellVarContext all
+
+  ; Remove shortcuts
   Delete "$DESKTOP\${PRODUCTNAME}.lnk"
   Delete "$SMPROGRAMS\${PRODUCTNAME}\${PRODUCTNAME}.lnk"
   RMDir "$SMPROGRAMS\${PRODUCTNAME}"
 
   ; Remove AuraWord ProgID & OpenWithProgids association (never deletes unrelated .docx handlers)
-  DeleteRegValue HKCU "Software\Classes\.docx\OpenWithProgids" "AuraWord.Document"
-  DeleteRegKey HKCU "Software\Classes\AuraWord.Document"
+  DeleteRegValue HKLM "Software\Classes\.docx\OpenWithProgids" "AuraWord.Document"
+  DeleteRegKey HKLM "Software\Classes\AuraWord.Document"
 
-  ; Remove namespaced app-owned temporary files only (never broad $TEMP or $DOCUMENTS)
-  ${If} $UnOptTemp == ${BST_CHECKED}
-    RMDir /r "$LOCALAPPDATA\${BUNDLEID}\Temp"
-    RMDir /r "$TEMP\${PRODUCTNAME}"
+  ; Remove HKLM install & Uninstall metadata
+  DeleteRegKey HKLM "${UNINST_KEY}"
+  DeleteRegKey HKLM "${APP_REG_KEY}"
+
+  ; Always clean namespaced installer temp directory (never touches broad $TEMP or user documents)
+  RMDir /r "$TEMP\${PRODUCTNAME}"
+
+  ; Remove user settings and cache ONLY if the single unchecked checkbox was explicitly enabled
+  ; Never deletes user .docx documents or Microsoft Edge WebView2 Runtime
+  ${If} $UnOptCleanData == ${BST_CHECKED}
+    SetShellVarContext current
+    RMDir /r "$APPDATA\${BUNDLEID}"
+    RMDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    SetShellVarContext all
   ${EndIf}
 
-  ; Optional user-profile data cleanup (unchecked by default)
-  ${If} $UnOptSettings == ${BST_CHECKED}
-    Delete "$APPDATA\${BUNDLEID}\settings.json"
-  ${EndIf}
-  ${If} $UnOptRecovery == ${BST_CHECKED}
-    RMDir /r "$APPDATA\${BUNDLEID}\recovery"
-  ${EndIf}
-  ${If} $UnOptTemplates == ${BST_CHECKED}
-    RMDir /r "$APPDATA\${BUNDLEID}\templates"
-  ${EndIf}
-
-  ; Clean up empty app-data root only (fails harmlessly if files remain)
-  RMDir "$LOCALAPPDATA\${BUNDLEID}"
-  RMDir "$APPDATA\${BUNDLEID}"
-
-  ; Remove installed binaries & Uninstall metadata
+  ; Remove installed binaries
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\LICENSE"
-  Delete "$INSTDIR\uninstall.exe"
-  RMDir "$INSTDIR"
 
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCTNAME}"
-  DeleteRegKey HKCU "Software\${PUBLISHER}\${PRODUCTNAME}"
+  ; Deferred hidden self-cleanup of uninstall.exe and empty $INSTDIR (zero visible console window)
+  System::Call 'shell32::ShellExecuteW(i 0, w "open", w "$SYSDIR\cmd.exe", w "/c ping -n 2 127.0.0.1 >nul & del /f /q $\"$INSTDIR\uninstall.exe$\" & rmdir $\"$INSTDIR$\"", w "$TEMP", i 0)'
 SectionEnd

@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clone, countAssistants, findNode, maxDepthOf, nid, ops, eachNode, defaultModel, resetNodeFormat, outlineRows, type FxSpec, type GradSpec, type SAModel, type SANode, type TextSpec } from "./model";
+import { clone, countAssistants, findNode, maxDepthOf, nid, ops, eachNode, defaultModel, resetNodeFormat, outlineRows, type ArrowEnd, type ConnStyle, type FxSpec, type GeomOverride, type GradSpec, type ImgSpec, type PatternSpec, type SAModel, type SANode, type TextSpec } from "./model";
+import { getFormatPainter, setFormatPainter, type FormatStylePreset } from "./presets";
 import { layoutById, layoutCapabilities, sampleNodes } from "./layouts";
 import { readSA, saHTML, writeSA, undoSA, canUndoSA } from "./dom";
 import { renderModel, resolve } from "./render";
 import type { Ed } from "../useEditor";
 
-export type NodePatch = Partial<Pick<SANode, "fill" | "line" | "lineW" | "shape" | "img">> & { dash?: string | null; alpha?: number | null; grad?: GradSpec | null; fx?: FxSpec | null; tx?: TextSpec };
+export type NodePatch = Partial<Pick<SANode, "fill" | "line" | "lineW" | "shape" | "img">> & {
+  dash?: string | null;
+  alpha?: number | null;
+  lineAlpha?: number | null;
+  headEnd?: ArrowEnd | null;
+  tailEnd?: ArrowEnd | null;
+  grad?: GradSpec | null;
+  pattern?: PatternSpec | null;
+  imgSpec?: ImgSpec | null;
+  geom?: GeomOverride | null;
+  fx?: FxSpec | null;
+  tx?: TextSpec;
+};
 
 /** Controller for the selected SmartArt object. All commands mutate the model stored in the object (`data-sa`) and re-render it. */
 export function useSmartArt(ed: Ed, toast: (m: string) => void) {
@@ -129,17 +142,65 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   const patchNodes = (p: NodePatch) => mutate((m) => {
     targetIds().forEach((id) => {
       const n = findNode(m.nodes, id); if (!n) return;
-      const { fx, tx, alpha, grad, dash, ...rest } = p;
+      const { fx, tx, alpha, lineAlpha, headEnd, tailEnd, grad, pattern, imgSpec, geom, dash, ...rest } = p;
       Object.assign(n, rest);
       if (alpha !== undefined) { if (alpha === null) delete n.alpha; else n.alpha = alpha; }
-      if (grad !== undefined) { if (grad === null) delete n.grad; else { n.grad = grad; } }
+      if (lineAlpha !== undefined) { if (lineAlpha === null) delete n.lineAlpha; else n.lineAlpha = lineAlpha; }
+      if (headEnd !== undefined) { if (headEnd === null || headEnd === "none") delete n.headEnd; else n.headEnd = headEnd; }
+      if (tailEnd !== undefined) { if (tailEnd === null || tailEnd === "none") delete n.tailEnd; else n.tailEnd = tailEnd; }
+      if (grad !== undefined) { if (grad === null) delete n.grad; else { n.grad = grad; delete n.pattern; } }
+      if (pattern !== undefined) { if (pattern === null) delete n.pattern; else { n.pattern = pattern; delete n.grad; } }
+      if (imgSpec !== undefined) { if (imgSpec === null) delete n.imgSpec; else n.imgSpec = { ...n.imgSpec, ...imgSpec }; }
+      if (geom !== undefined) { if (geom === null) delete n.geom; else n.geom = { ...n.geom, ...geom }; }
       if (dash !== undefined) { if (dash === null) delete n.dash; else n.dash = dash; }
-      // a solid colour choice replaces a gradient, as in Word's single "Fill" property
+      // a solid colour choice replaces gradient/pattern, as in Word's single "Fill" property
       if (rest.fill !== undefined && grad === undefined) delete n.grad;
-      if (fx === null) delete n.fx; else if (fx) n.fx = { ...n.fx, ...fx };
+      if (rest.fill !== undefined && pattern === undefined) delete n.pattern;
+      if (fx === null) delete n.fx; else if (fx) { n.fx = { ...n.fx, ...fx }; (Object.keys(n.fx) as (keyof FxSpec)[]).forEach((k) => n.fx![k] === undefined && delete n.fx![k]); if (!Object.keys(n.fx).length) delete n.fx; }
       if (tx) { n.tx = { ...n.tx, ...tx }; (Object.keys(n.tx) as (keyof TextSpec)[]).forEach((k) => n.tx![k] === undefined && delete n.tx![k]); if (!Object.keys(n.tx).length) delete n.tx; }
     });
   });
+  const setConnStyle = (cs: ConnStyle | null) => mutate((m) => { if (cs === null) delete m.connStyle; else { m.connStyle = { ...m.connStyle, ...cs }; (Object.keys(m.connStyle) as (keyof ConnStyle)[]).forEach((k) => m.connStyle![k] === undefined && delete m.connStyle![k]); if (!Object.keys(m.connStyle).length) delete m.connStyle; } });
+  const resetGeom = () => mutate((m) => targetIds().forEach((id) => { const n = findNode(m.nodes, id); if (n) delete n.geom; }));
+  const currentStyleSnapshot = (name = "Стиль"): FormatStylePreset | null => {
+    const id = targetIds()[0];
+    const n = model && id ? findNode(model.nodes, id) : null;
+    if (!n) return null;
+    return {
+      id: "snap", name,
+      fill: n.fill, alpha: n.alpha, grad: n.grad, pattern: n.pattern,
+      line: n.line, lineAlpha: n.lineAlpha, lineW: n.lineW, dash: n.dash,
+      headEnd: n.headEnd, tailEnd: n.tailEnd, fx: n.fx, tx: n.tx,
+    };
+  };
+  const copyFormat = () => {
+    const snap = currentStyleSnapshot();
+    if (!snap) { toast("Выберите фигуру для копирования формата"); return; }
+    setFormatPainter(snap);
+    toast("Формат скопирован — выберите объект и нажмите «Применить»");
+  };
+  const applyPreset = (p: FormatStylePreset) => {
+    patchNodes({
+      fill: p.fill,
+      alpha: p.alpha ?? null,
+      grad: p.grad ?? null,
+      pattern: p.pattern ?? null,
+      line: p.line,
+      lineAlpha: p.lineAlpha ?? null,
+      lineW: p.lineW,
+      dash: p.dash ?? null,
+      headEnd: p.headEnd ?? null,
+      tailEnd: p.tailEnd ?? null,
+      fx: p.fx ?? null,
+      tx: p.tx,
+    });
+  };
+  const applyFormat = () => {
+    const p = getFormatPainter();
+    if (!p) { toast("Нет скопированного формата"); return; }
+    applyPreset(p);
+    toast("Формат применён");
+  };
   const clearEffects = () => mutate((m) => targetIds().forEach((id) => { const n = findNode(m.nodes, id); if (n) delete n.fx; }));
   const setColors = (id: string) => mutate((m) => { m.colors = id; });
   const setStyle = (id: string) => mutate((m) => { m.style = id; });
@@ -210,6 +271,6 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   const hiddenCount = hiddenIds().size;
   const legibilityWarnings = model && L ? resolve(model).legibilityWarnings : [];
 
-  return { el, model, layout: L, selNode, multi, can, fmt, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, addAssistant, remove, promote, demote, move, setText, outlineEdit, patchNodes, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, hiddenCount, legibilityWarnings, redraw, nid };
+  return { el, model, layout: L, selNode, multi, can, fmt, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, addAssistant, remove, promote, demote, move, setText, outlineEdit, patchNodes, setConnStyle, resetGeom, currentStyleSnapshot, copyFormat, applyFormat, applyPreset, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, hiddenCount, legibilityWarnings, redraw, nid };
 }
 export type SA = ReturnType<typeof useSmartArt>;

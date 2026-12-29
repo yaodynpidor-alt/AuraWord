@@ -3,7 +3,7 @@
   "productName": "AuraWord",
   "identifier": "app.auraword.desktop",
   "defaultInstallDir": {
-    "nsisPerUser": "%LOCALAPPDATA%\\Programs\\AuraWord",
+    "nsisPerMachine": "%PROGRAMFILES%\\AuraWord",
     "msiPerMachine": "%PROGRAMFILES%\\AuraWord"
   },
   "userDataDirs": [

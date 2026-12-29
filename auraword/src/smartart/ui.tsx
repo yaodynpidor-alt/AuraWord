@@ -505,6 +505,13 @@ export function SAFormat({ c }: { c: AppCtx }) {
           <label className="rb-spin-row" style={{ fontSize: 12 }}><input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} /> Сохранить пропорции</label>
         </div>
       </Group>
+      <Group label="Панель">
+        <Big icon="settings" label={"Формат\nобъекта"} active={c.formatPane} onClick={() => c.setFormatPane(!c.formatPane)} />
+        <div className="rb-col">
+          <SmallRow icon="copy" label="Копировать формат" onClick={sa.copyFormat} />
+          <SmallRow icon="paste" label="Применить формат" onClick={sa.applyFormat} />
+        </div>
+      </Group>
     </>
   );
 }

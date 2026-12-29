@@ -20,9 +20,14 @@ export interface Shp {
   op?: number; // extra opacity
   bold?: boolean;
   noText?: boolean;
+  noPlaceholder?: boolean;
   tier?: number;
   arrow?: boolean; // connector arrows are never selectable
   lineW?: number;
+  lineAlpha?: number;
+  dash?: string;
+  headEnd?: "none" | "triangle" | "open" | "oval" | "diamond";
+  tailEnd?: "none" | "triangle" | "open" | "oval" | "diamond";
 }
 
 export const FF = "Aptos, Calibri, 'Segoe UI', Arial, sans-serif";
@@ -44,10 +49,28 @@ export function wrap(text: string, maxW: number, size: number, bold = false): st
     for (const w of words) {
       const test = line ? line + " " + w : w;
       if (measure(test, size, bold) <= maxW || !line) {
-        if (!line && measure(w, size, bold) > maxW) { // break long word
-          let cur = "";
-          for (const ch of w) { if (measure(cur + ch, size, bold) > maxW && cur) { out.push(cur); cur = ch; } else cur += ch; }
-          line = cur;
+        if (!line && measure(w, size, bold) > maxW) { // break ultra-long RU/DE word with clean hyphen
+          const parts = w.split(/(-|–)/);
+          if (parts.length > 1) {
+            let cur = "";
+            for (const p of parts) {
+              if (measure(cur + p, size, bold) > maxW && cur) { out.push(cur); cur = p; }
+              else cur += p;
+            }
+            line = cur;
+          } else {
+            let cur = "";
+            const hyphenW = measure("-", size, bold);
+            for (let ci = 0; ci < w.length; ci++) {
+              const ch = w[ci];
+              const reserve = ci < w.length - 1 ? hyphenW : 0;
+              if (measure(cur + ch, size, bold) + reserve > maxW && cur.length >= 2) {
+                out.push(cur + "-");
+                cur = ch;
+              } else cur += ch;
+            }
+            line = cur;
+          }
         } else line = test;
       } else { out.push(line); line = w; }
     }

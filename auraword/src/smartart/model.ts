@@ -1,28 +1,57 @@
 /* SmartArt data model, outline operations, colour schemes, SmartArt styles, WordArt styles.
  * Pure TypeScript (no DOM) so that it can be unit-tested in Node. */
 
-export interface FxSpec { shadow?: "outer" | "inner"; glow?: string; soft?: number; bevel?: "soft" | "hard"; reflection?: boolean }
-export interface TextSpec { color?: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; size?: number; font?: string; wa?: string; outline?: string; ta?: "l" | "c" | "r"; va?: "t" | "m" | "b" }
-export interface GradSpec { a: string; b: string; angle: number }
+export type ArrowEnd = "none" | "triangle" | "open" | "oval" | "diamond";
+export interface GradStop { offset: number; color: string; alpha?: number }
+export interface PatternSpec { kind: "hatch" | "diag" | "cross" | "dots" | "grid"; fg: string; bg?: string }
+export interface ImgSpec { scale?: number; cropX?: number; cropY?: number; posX?: number; posY?: number; border?: string; borderW?: number; bg?: string }
+export interface GeomOverride { dx?: number; dy?: number; dw?: number; dh?: number; rot?: number; z?: number; pad?: number }
+export interface ConnStyle { line?: string | null; lineW?: number; dash?: string; headEnd?: ArrowEnd; tailEnd?: ArrowEnd; alpha?: number }
+export interface FxSpec {
+  shadow?: "outer" | "inner";
+  shadowBlur?: number; shadowDist?: number; shadowAngle?: number; shadowColor?: string; shadowAlpha?: number;
+  glow?: string; glowSize?: number; glowAlpha?: number;
+  soft?: number;
+  bevel?: "soft" | "hard";
+  reflection?: boolean; reflAlpha?: number;
+  rotX?: number; rotY?: number; rotZ?: number; depth?: number; persp?: number;
+}
+export interface TextSpec {
+  color?: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean;
+  size?: number; font?: string; wa?: string; outline?: string;
+  ta?: "l" | "c" | "r"; va?: "t" | "m" | "b";
+  lh?: number; spaceAfter?: number; indent?: number;
+  list?: "none" | "bullet" | "number";
+  dir?: "horz" | "vert";
+  shadow?: boolean; glow?: string; grad?: [string, string];
+}
+export interface GradSpec { a: string; b: string; angle: number; type?: "linear" | "radial"; stops?: GradStop[] }
 export interface SANode {
   id: string;
   text: string;
   children: SANode[];
   fill?: string | null; // null = "no fill"
   alpha?: number; // fill opacity 0..1 (Word: fill transparency = 1 - alpha)
-  grad?: GradSpec; // two-stop linear gradient fill (overrides `fill` colour)
+  grad?: GradSpec; // linear or radial gradient fill (2+ stops, overrides `fill` colour)
+  pattern?: PatternSpec; // SVG/DrawingML pattern fill
   line?: string | null;
+  lineAlpha?: number; // stroke opacity 0..1
   lineW?: number;
   dash?: string;
+  headEnd?: ArrowEnd;
+  tailEnd?: ArrowEnd;
   fx?: FxSpec;
   tx?: TextSpec;
   img?: string;
+  imgSpec?: ImgSpec;
+  geom?: GeomOverride;
   shape?: string; // "Change shape"
   asst?: boolean; // org-chart assistant (dgm:pt type="asst"): drawn beside the parent's stem, between the parent and its regular children
 }
 export interface SAImported {
   /** original package parts of a DOCX made by Word, kept verbatim for re-export */
   data?: string; layout?: string; colors?: string; quickStyle?: string; drawing?: string;
+  drawingRels?: string;
   layoutId?: string; colorsId?: string; styleId?: string;
   sig?: string;
 }
@@ -39,6 +68,8 @@ export interface SAModel {
   alt?: string;
   rot?: number;
   nodes: SANode[];
+  connStyle?: ConnStyle;
+  preserveGeom?: boolean;
   imp?: SAImported;
   warn?: string;
 }
@@ -259,8 +290,8 @@ export const ops = {
   fromOutline(rows: { node: SANode; level: number }[]): SANode[] { return fromRows(rows); },
   toOutline: toRows,
 };
-/** Word "Reset Shape": drops every manual shape/text customisation of ONE shape, keeps text, picture content and position in the hierarchy. */
-export function resetNodeFormat(n: SANode) { delete n.fill; delete n.alpha; delete n.grad; delete n.line; delete n.lineW; delete n.dash; delete n.fx; delete n.tx; delete n.shape; /* asst is structure, not formatting: kept */ }
+/** Word "Reset Shape": drops every manual shape/text/geometry customisation of ONE shape, keeps text, picture content and position in the hierarchy. */
+export function resetNodeFormat(n: SANode) { delete n.fill; delete n.alpha; delete n.grad; delete n.pattern; delete n.line; delete n.lineAlpha; delete n.lineW; delete n.dash; delete n.headEnd; delete n.tailEnd; delete n.fx; delete n.tx; delete n.shape; delete n.imgSpec; delete n.geom; /* asst is structure, not formatting: kept */ }
 export function findNode(nodes: SANode[], id: string | null): SANode | null {
   if (!id) return null;
   for (const n of nodes) { if (n.id === id) return n; const c = findNode(n.children, id); if (c) return c; }
@@ -373,4 +404,4 @@ export const waById = (id?: string) => WORDART.find((w) => w.id === id);
 export const SHAPE_FILLS = ["#156082", "#e97132", "#196b24", "#0f9ed5", "#a02b93", "#4ea72e", "#ffc000", "#c00000", "#7030a0", "#00b0f0", "#92d050", "#ffffff", "#d9d9d9", "#7f7f7f", "#000000", "#0e2841"];
 export const defaultModel = (layout: string, nodes: SANode[], colors = "accent1_2", style = "simple"): SAModel => ({ v: 1, uid: uid(), layout, colors, style, rtl: false, w: 576, h: 360, wrap: "inline", nodes });
 
-export const sigOf = (m: SAModel) => JSON.stringify([m.layout, m.colors, m.style, m.rtl, Math.round(m.w), Math.round(m.h), m.nodes]);
+export const sigOf = (m: SAModel) => JSON.stringify([m.layout, m.colors, m.style, m.rtl, Math.round(m.w), Math.round(m.h), m.connStyle ?? null, m.nodes]);

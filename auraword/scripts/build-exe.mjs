@@ -264,10 +264,22 @@ async function main() {
   fs.mkdirSync(path.dirname(override), { recursive: true });
   fs.writeFileSync(override, JSON.stringify({ build: { beforeBuildCommand: "" } })); // the frontend step above already ran (or was proven up to date)
   const tauriArgs = [tauriJs, "build", "--ci", "-c", override, ...(BUNDLE ? [] : ["--no-bundle"])];
-  await timed("tauri build", () => {
-    const r = run(process.execPath, tauriArgs, { env: FINAL ? finalProfileEnv() : fastProfileEnv() });
-    if (r.code !== 0) throw new BuildError(`tauri build завершился с кодом ${r.code}.`, "Ошибка компиляции Rust или упаковки — см. вывод выше. Старый AuraWord.exe в artifacts/windows НЕ тронут.");
-  });
+  try {
+    await timed("tauri build", () => {
+      const r = run(process.execPath, tauriArgs, { env: FINAL ? finalProfileEnv() : fastProfileEnv() });
+      if (r.code !== 0) throw new BuildError(`tauri build завершился с кодом ${r.code}.`, "Ошибка компиляции Rust или упаковки — см. вывод выше. Старый AuraWord.exe в artifacts/windows НЕ тронут.");
+    });
+  } finally {
+    // Remove current-run temporary staging files while preserving node_modules and Cargo target/ incremental cache
+    try { fs.rmSync(override, { force: true }); } catch { /* ignore */ }
+    if (fs.existsSync(outDir)) {
+      for (const entry of fs.readdirSync(outDir)) {
+        if (entry.endsWith(".tmp")) {
+          try { fs.rmSync(path.join(outDir, entry), { force: true }); } catch { /* ignore */ }
+        }
+      }
+    }
+  }
 
   // ---- 6 verify ------------------------------------------------------------------------------------------------------------------------------------------
   step("6/7", "Проверка результата");

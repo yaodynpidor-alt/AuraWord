@@ -22,7 +22,7 @@
       "webviewInstallMode": { "type": "downloadBootstrapper" },
       "nsis": {
         "template": "installer/installer.nsi",
-        "installMode": "currentUser",
+        "installMode": "perMachine",
         "startMenuFolder": "AuraWord",
         "languages": ["Russian", "English"],
         "displayLanguageSelector": true,

@@ -147,4 +147,10 @@ export interface AppCtx {
   sh: ShapesApi;
   /** open the equation editor (new equation at the caret, or edit an existing .aw-math element) */
   openEquation: (el?: HTMLElement | null) => void;
+  formatPane: boolean;
+  setFormatPane: (b: boolean) => void;
+  docxMode: DocxSmartArtMode;
+  setDocxMode: (m: DocxSmartArtMode) => void;
 }
+export type DocxSmartArtMode = "office" | "compat" | "visual";
+

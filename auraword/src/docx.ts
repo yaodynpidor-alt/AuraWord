@@ -2,19 +2,42 @@
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { asBlob } from "html-docx-js-typescript";
-import { CT, REL, colorsXml, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, styleXml, EMU_PX } from "./smartart/ooxml";
+import { CT, REL, alternateContentRun, colorsXml, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, portableGroupRun, styleXml, svgFallbackDrawingRun, EMU_PX } from "./smartart/ooxml";
 import { writeDocxNative, dataUrl, type PkgApi } from "./docxWrite";
 import { readDocxNative } from "./docxRead";
 import { readSA, saHTML } from "./smartart/dom";
 import { sigOf, type SAModel } from "./smartart/model";
+import { resolve, toSVG } from "./smartart/render";
+import type { DocxSmartArtMode } from "./types";
 
-export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; titlePg?: boolean; evenAndOddHeaders?: boolean; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; bgColor?: string; borders?: boolean; lineNumbers?: boolean }
+export type { DocxSmartArtMode };
+export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; titlePg?: boolean; evenAndOddHeaders?: boolean; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; bgColor?: string; borders?: boolean; lineNumbers?: boolean; smartArtMode?: DocxSmartArtMode }
 const toBuf = async (b: unknown): Promise<ArrayBuffer | Uint8Array> => (b instanceof Blob ? b.arrayBuffer() : (b as Uint8Array));
 
-/** SmartArt as real DrawingML diagram parts (data / layout / quickStyle / colors / drawing) inside the native package */
-export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | null {
+/** Export SmartArt in one of 3 honest DOCX modes:
+ *  - "office": native ECMA-376 diagram parts (data/layout/quickStyle/colors/drawing + proper .rels)
+ *  - "compat": portable editable grouped shapes (<wpg:wgp>/<wps:wsp>) + recoverable AuraWord JSON part
+ *  - "visual": valid <mc:AlternateContent> with Choice (native SmartArt) and Fallback (embedded SVG, zero duplicate rendering) */
+export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: DocxSmartArtMode = "office"): string | null {
   const m = readSA(el);
   if (!m) return null;
+  if (mode === "compat") {
+    const imgRels: string[] = [];
+    const imgRel = (src: string) => {
+      const d = dataUrl(src); if (!d) return null;
+      const name = `saimg${n}_${imgRels.length + 1}.${d.ext}`;
+      pkg.addFile(`word/media/${name}`, d.bytes);
+      pkg.addContentType(`/word/media/${name}`, d.ct);
+      const id = pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${name}`);
+      imgRels.push(id);
+      return id;
+    };
+    // Preserve recoverable AuraWord model alongside portable editable shapes
+    const modelJson = JSON.stringify({ ...m, imp: undefined });
+    pkg.addFile(`word/diagrams/auraword_sa${n}.json`, modelJson);
+    pkg.addContentType(`/word/diagrams/auraword_sa${n}.json`, "application/json");
+    return portableGroupRun(m, pkg.nextDocPrId(), imgRel);
+  }
   const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
   pkg.addFile(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
   pkg.addFile(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
@@ -28,9 +51,11 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
     imgRels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${name}"/>`);
     return id;
   };
-  const keepDrawing = keep && !!m.imp!.drawing && /dsp:dataModelExt\b/.test(m.imp!.data!);
+  const drawingHasEmbed = !!(m.imp?.drawing && /r:embed="/.test(m.imp.drawing));
+  const keepDrawing = keep && !!m.imp!.drawing && /dsp:dataModelExt\b/.test(m.imp!.data!) && (!drawingHasEmbed || !!m.imp!.drawingRels);
   if (keepDrawing) {
     pkg.addFile(`word/diagrams/drawing${n}.xml`, m.imp!.drawing!);
+    if (m.imp!.drawingRels) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, m.imp!.drawingRels);
   } else {
     pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m, imgRel));
     if (imgRels.length) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${imgRels.join("")}</Relationships>`);
@@ -43,14 +68,25 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
   const dRel = "rId1";
   pkg.addFile(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
   pkg.addFile(`word/diagrams/_rels/data${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${dRel}" Type="${REL.drawing}" Target="drawing${n}.xml"/></Relationships>`);
-  return inlineDrawingRun(m, ids, pkg.nextDocPrId());
+  const choiceRun = inlineDrawingRun(m, ids, pkg.nextDocPrId());
+  if (mode === "visual") {
+    const svgName = `safallback${n}.svg`;
+    const svgContent = toSVG(resolve(m, { exportMode: true }), m.uid, { selectable: false });
+    pkg.addFile(`word/media/${svgName}`, svgContent);
+    pkg.addContentType(`/word/media/${svgName}`, "image/svg+xml");
+    const svgRel = pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${svgName}`);
+    const fallbackRun = svgFallbackDrawingRun(m, svgRel, pkg.nextDocPrId());
+    return alternateContentRun(choiceRun, fallbackRun);
+  }
+  return choiceRun;
 }
 
 /** Native WordprocessingML export (no altChunk). Throws (never degrades silently) if the native writer fails. */
 export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number; native: boolean; stats?: Record<string, number>; ledger?: import("./opcKeep").LedgerEntry[] }> {
   try {
     let n = 0;
-    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, headerFirst: o.headerFirst, footerFirst: o.footerFirst, headerEven: o.headerEven, footerEven: o.footerEven, titlePg: o.titlePg, evenAndOddHeaders: o.evenAndOddHeaders, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, bgColor: o.bgColor, borders: o.borders, lineNumbers: o.lineNumbers }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n) });
+    const mode = o.smartArtMode ?? "office";
+    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, headerFirst: o.headerFirst, footerFirst: o.footerFirst, headerEven: o.headerEven, footerEven: o.footerEven, titlePg: o.titlePg, evenAndOddHeaders: o.evenAndOddHeaders, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, bgColor: o.bgColor, borders: o.borders, lineNumbers: o.lineNumbers }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n, mode) });
     const blob = new Blob([r.data as BlobPart], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats, ledger: r.ledger };
   } catch (e) {

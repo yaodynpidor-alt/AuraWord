@@ -22,7 +22,8 @@ import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
 import { eqSpan, updateEq } from "./math/equation";
 import type { MathFormat } from "./math/math";
 import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
-import { CM, matchPageSize, pageCmOf, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
+import { FormatPane } from "./FormatPane";
+import { CM, matchPageSize, pageCmOf, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 
 const LS_DOC = "auraword.doc";
 const DEFAULT_PAGE: PageSettings = { size: "A4", landscape: false, margins: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, columns: 1, color: "#ffffff", borders: false, lineNumbers: false };
@@ -218,6 +219,8 @@ export default function App() {
   const [selImg, setSelImg] = useState<HTMLImageElement | null>(null);
   const [leftPane, setLeftPane] = useState<null | "nav" | "find">(null);
   const [replaceMode, setReplaceMode] = useState(false);
+  const [formatPane, setFormatPane] = useState(false);
+  const [docxMode, setDocxMode] = useState<DocxSmartArtMode>("office");
   const [saveState, setSaveState] = useState<"saved" | "dirty">("saved");
   const [fileDirty, setFileDirty] = useState(false);
   /* ---- document session: the file the user is working on ---- */
@@ -600,6 +603,7 @@ export default function App() {
       appStats: { pages, words: ed.stats.words, characters: ed.stats.charsNoSpace, charactersWithSpaces: ed.stats.chars, paragraphs: ed.stats.paras },
       pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait",
       margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) },
+      smartArtMode: docxMode,
     });
     return { ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()), imagesFailed: emb.failed };
   };
@@ -904,6 +908,7 @@ export default function App() {
     ed, page, setPage, pageDims, view, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
     spell, setSpell, hf, setHF, mode, setTab, sa, openMenu, commentAct, sh, openEquation, insertField,
+    formatPane, setFormatPane, docxMode, setDocxMode,
   };
   function commentAct(id: string, act: "delete" | "resolve" | "reply" | "goto") {
     if (act === "delete") deleteComment(id);
@@ -1024,6 +1029,7 @@ export default function App() {
                 {(close) => (
                   <FileMenu
                     close={close} dirty={fileDirty} hasPath={!!docPath} desktop={isDesktop()} recent={recents.list()} recentTick={recentTick}
+                    docxMode={docxMode} setDocxMode={(md) => { setDocxMode(md); toast("Режим DOCX SmartArt: " + (md === "office" ? "Office SmartArt" : md === "compat" ? "Совместимость" : "Максимальная визуальная совместимость")); }}
                     newDoc={newDoc} openFile={openFile} openRecent={(p) => void openPath(p)} saveDocx={saveDocx} saveAs={saveAs} saveCopy={saveCopy} closeDoc={closeDoc} reopen={reopenDoc}
                     saveHtml={saveHtml} saveTxt={saveTxt} print={printDoc} recovery={openRecovery} props={propsDialog}
                     rename={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))}
@@ -1040,6 +1046,7 @@ export default function App() {
           )}
         </div>
         <div className="tabs-r">
+          <button className={"pill" + (formatPane ? " on" : "")} onClick={() => setFormatPane(!formatPane)} title="Единая панель форматирования объектов"><Icon name="settings" size={14} color="#242424" />Формат</button>
           <button className={"pill" + (view.comments ? " on" : "")} onClick={() => toggleView("comments")}><Icon name="comment" size={14} color="#242424" />Примечания</button>
           <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: "Редактирование", review: "Рецензирование", view: "Просмотр" }[mode]}<Icon name="chevD" size={10} /></button>}>
             {(close) => (
@@ -1169,6 +1176,7 @@ export default function App() {
             </div>
           </aside>
         )}
+        <FormatPane c={ctx} />
       </div>
 
       {/* ===== status bar ===== */}
@@ -1348,6 +1356,7 @@ export default function App() {
 /* ---------------- sub components ---------------- */
 function FileMenu(p: {
   close: () => void; dirty: boolean; hasPath: boolean; desktop: boolean; recent: { path: string; name: string }[]; recentTick: number;
+  docxMode: DocxSmartArtMode; setDocxMode: (m: DocxSmartArtMode) => void;
   newDoc: () => void; openFile: () => void; openRecent: (path: string) => void; saveDocx: () => void; saveAs: () => void; saveCopy: () => void; closeDoc: () => void; reopen: () => void;
   saveHtml: () => void; saveTxt: () => void; print: () => void; recovery: () => void; props: () => void;
   rename: () => void; versions: () => void; stats: () => void; del: () => void; copyText: () => void; mail: () => void; toast: (m: string) => void;
@@ -1371,7 +1380,17 @@ function FileMenu(p: {
       <MenuItem icon="open" label="Открыть повторно (с диска)" disabled={!p.hasPath} onClick={go(p.reopen)} />
       <MenuItem label="Закрыть" onClick={go(p.closeDoc)} />
       <MenuSep />
-      <div className="has-sub"><MenuItem icon="exportDoc" label="Экспорт" chevron /><Sub><MenuItem icon="save" label="Документ Word (.docx) — Сохранить как…" onClick={go(p.saveAs)} /><MenuItem icon="print" label="PDF (через печать)" onClick={go(p.print)} /><MenuItem icon="save" label="Веб-страница (.html)" onClick={go(p.saveHtml)} /><MenuItem icon="save" label="Простой текст (.txt)" onClick={go(p.saveTxt)} /></Sub></div>
+      <div className="has-sub"><MenuItem icon="exportDoc" label="Экспорт" chevron /><Sub>
+        <div className="menu-head">Режим экспорта SmartArt в DOCX</div>
+        <MenuItem label="Office SmartArt (нативные части OOXML)" checked={p.docxMode === "office"} onClick={() => p.setDocxMode("office")} />
+        <MenuItem label="Совместимость (группа фигур + модель)" checked={p.docxMode === "compat"} onClick={() => p.setDocxMode("compat")} />
+        <MenuItem label="Максимальная визуальная совместимость" checked={p.docxMode === "visual"} onClick={() => p.setDocxMode("visual")} />
+        <MenuSep />
+        <MenuItem icon="save" label="Документ Word (.docx) — Сохранить как…" onClick={go(p.saveAs)} />
+        <MenuItem icon="print" label="PDF (через печать)" onClick={go(p.print)} />
+        <MenuItem icon="save" label="Веб-страница (.html)" onClick={go(p.saveHtml)} />
+        <MenuItem icon="save" label="Простой текст (.txt)" onClick={go(p.saveTxt)} />
+      </Sub></div>
       <div className="has-sub"><MenuItem icon="share" label="Отправить" chevron /><Sub><MenuItem icon="copy" label="Скопировать текст" onClick={go(p.copyText)} /><MenuItem icon="markRead" label="Отправить текст по почте (mailto)" onClick={go(p.mail)} /></Sub></div>
       <MenuItem icon="print" label="Печать" hint="Ctrl+P" onClick={go(p.print)} />
       <MenuSep />

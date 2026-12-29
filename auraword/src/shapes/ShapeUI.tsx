@@ -170,6 +170,7 @@ export function ShapeFormat({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Размер и правка" launcher onLauncher={sizeDlg}>
         <Big icon="move" label={"Размер и\nположение"} disabled={none} onClick={sizeDlg} />
+        <Big icon="settings" label={"Формат\nобъекта"} active={c.formatPane} onClick={() => c.setFormatPane(!c.formatPane)} />
         <Big icon="copyDoc" label="Дублировать" disabled={none} onClick={sh.duplicate} />
         <Big icon="info" label={"Замещающий\nтекст"} disabled={none} onClick={() => c.ask("Замещающий текст", [{ key: "a", label: first ? shapeName(first.prst) : "", value: first?.alt }]).then((r) => r && sh.patch({ alt: r.a }))} />
         <Big icon="trash" label="Удалить" disabled={none} onClick={sh.remove} />
