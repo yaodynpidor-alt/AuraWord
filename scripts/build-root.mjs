@@ -10,7 +10,10 @@ const need = ["src/App.tsx", "src/Ribbon.tsx", "src-tauri/src/main.rs", "crates/
 for (const f of need) if (!fs.existsSync(path.join(app, f))) { console.error("Real AuraWord file missing: auraword/" + f); process.exit(1); }
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const run = (args) => { const r = spawnSync(npm, args, { cwd: app, stdio: "inherit", shell: process.platform === "win32" }); if (r.status !== 0) process.exit(r.status ?? 1); };
-if (!fs.existsSync(path.join(app, "node_modules", "vite"))) run(["ci"]);
+if (!fs.existsSync(path.join(app, "node_modules", "vite"))) {
+  const hasLock = fs.existsSync(path.join(app, "package-lock.json"));
+  run(hasLock ? ["ci"] : ["install", "--no-audit", "--no-fund"]);
+}
 run(["run", "build"]);
 fs.rmSync(path.join(root, "dist"), { recursive: true, force: true });
 fs.cpSync(path.join(app, "dist"), path.join(root, "dist"), { recursive: true });

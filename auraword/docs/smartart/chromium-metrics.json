@@ -1,0 +1,4374 @@
+{
+  "generatedAt": "2026-12-29T17:15:38.015Z",
+  "total": 78,
+  "layouts": {
+    "default": {
+      "id": "default",
+      "name": "Простой блочный список",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "default",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 18.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/default__default.png",
+      "screenshotSheet": "captures/default.png"
+    },
+    "hList1": {
+      "id": "hList1",
+      "name": "Горизонтальный маркированный список",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "hList1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 17.2,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hList1__default.png",
+      "screenshotSheet": "captures/hList1.png"
+    },
+    "vList2": {
+      "id": "vList2",
+      "name": "Вертикальный маркированный список",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "vList2",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/vList2__default.png",
+      "screenshotSheet": "captures/vList2.png"
+    },
+    "vList5": {
+      "id": "vList5",
+      "name": "Вертикальный блочный список",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "vList5",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/vList5__default.png",
+      "screenshotSheet": "captures/vList5.png"
+    },
+    "list1": {
+      "id": "list1",
+      "name": "Вертикальный список с рамками",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "list1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/list1__default.png",
+      "screenshotSheet": "captures/list1.png"
+    },
+    "lProcess2": {
+      "id": "lProcess2",
+      "name": "Сгруппированный список",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "lProcess2",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/lProcess2__default.png",
+      "screenshotSheet": "captures/lProcess2.png"
+    },
+    "LinedList": {
+      "id": "LinedList",
+      "name": "Список с линиями",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "LinedList",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.7,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/LinedList__default.png",
+      "screenshotSheet": "captures/LinedList.png"
+    },
+    "tableList": {
+      "id": "tableList",
+      "name": "Табличный список",
+      "cat": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/tableList__default.png",
+      "screenshotSheet": "captures/tableList.png"
+    },
+    "stackedList": {
+      "id": "stackedList",
+      "name": "Составной список",
+      "cat": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/stackedList__default.png",
+      "screenshotSheet": "captures/stackedList.png"
+    },
+    "chevron2": {
+      "id": "chevron2",
+      "name": "Вертикальный список шевронов",
+      "cat": "list",
+      "origin": "word-mapped",
+      "wordId": "chevron2",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/chevron2__default.png",
+      "screenshotSheet": "captures/chevron2.png"
+    },
+    "sqAccent": {
+      "id": "sqAccent",
+      "name": "Список с квадратным акцентом",
+      "cat": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/sqAccent__default.png",
+      "screenshotSheet": "captures/sqAccent.png"
+    },
+    "trapList": {
+      "id": "trapList",
+      "name": "Список с трапециями",
+      "cat": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.7,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/trapList__default.png",
+      "screenshotSheet": "captures/trapList.png"
+    },
+    "vCurved": {
+      "id": "vCurved",
+      "name": "Вертикальный изогнутый список",
+      "cat": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/vCurved__default.png",
+      "screenshotSheet": "captures/vCurved.png"
+    },
+    "process1": {
+      "id": "process1",
+      "name": "Простой процесс",
+      "cat": "process",
+      "origin": "word-mapped",
+      "wordId": "process1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/process1__default.png",
+      "screenshotSheet": "captures/process1.png"
+    },
+    "process2": {
+      "id": "process2",
+      "name": "Вертикальный процесс",
+      "cat": "process",
+      "origin": "word-mapped",
+      "wordId": "process2",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.1,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/process2__default.png",
+      "screenshotSheet": "captures/process2.png"
+    },
+    "altFlow": {
+      "id": "altFlow",
+      "name": "Чередующийся поток",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/altFlow__default.png",
+      "screenshotSheet": "captures/altFlow.png"
+    },
+    "chevron1": {
+      "id": "chevron1",
+      "name": "Простой процесс из шевронов",
+      "cat": "process",
+      "origin": "word-mapped",
+      "wordId": "chevron1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/chevron1__default.png",
+      "screenshotSheet": "captures/chevron1.png"
+    },
+    "closedChevron": {
+      "id": "closedChevron",
+      "name": "Замкнутый процесс из шевронов",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/closedChevron__default.png",
+      "screenshotSheet": "captures/closedChevron.png"
+    },
+    "hProcess9": {
+      "id": "hProcess9",
+      "name": "Непрерывный блочный процесс",
+      "cat": "process",
+      "origin": "word-mapped",
+      "wordId": "hProcess9",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hProcess9__default.png",
+      "screenshotSheet": "captures/hProcess9.png"
+    },
+    "incArrows": {
+      "id": "incArrows",
+      "name": "Процесс из возрастающих стрелок",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/incArrows__default.png",
+      "screenshotSheet": "captures/incArrows.png"
+    },
+    "contArrow": {
+      "id": "contArrow",
+      "name": "Непрерывный стрелочный процесс",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/contArrow__default.png",
+      "screenshotSheet": "captures/contArrow.png"
+    },
+    "procArrows": {
+      "id": "procArrows",
+      "name": "Процесс со стрелками",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/procArrows__default.png",
+      "screenshotSheet": "captures/procArrows.png"
+    },
+    "timeline": {
+      "id": "timeline",
+      "name": "Простая шкала времени",
+      "cat": "process",
+      "origin": "word-mapped",
+      "wordId": "hProcess11",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/timeline__default.png",
+      "screenshotSheet": "captures/timeline.png"
+    },
+    "timelineCircle": {
+      "id": "timelineCircle",
+      "name": "Шкала времени с круглыми акцентами",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/timelineCircle__default.png",
+      "screenshotSheet": "captures/timelineCircle.png"
+    },
+    "stepUp": {
+      "id": "stepUp",
+      "name": "Восходящий процесс",
+      "cat": "process",
+      "origin": "word-mapped",
+      "wordId": "StepUpProcess",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/stepUp__default.png",
+      "screenshotSheet": "captures/stepUp.png"
+    },
+    "stepDown": {
+      "id": "stepDown",
+      "name": "Нисходящий процесс",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/stepDown__default.png",
+      "screenshotSheet": "captures/stepDown.png"
+    },
+    "snake1": {
+      "id": "snake1",
+      "name": "Простой изогнутый процесс",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/snake1__default.png",
+      "screenshotSheet": "captures/snake1.png"
+    },
+    "snake2": {
+      "id": "snake2",
+      "name": "Повторяющийся изогнутый процесс",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.2,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/snake2__default.png",
+      "screenshotSheet": "captures/snake2.png"
+    },
+    "equation1": {
+      "id": "equation1",
+      "name": "Простое уравнение",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/equation1__default.png",
+      "screenshotSheet": "captures/equation1.png"
+    },
+    "equationV": {
+      "id": "equationV",
+      "name": "Вертикальное уравнение",
+      "cat": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 17.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/equationV__default.png",
+      "screenshotSheet": "captures/equationV.png"
+    },
+    "cycle2": {
+      "id": "cycle2",
+      "name": "Простой цикл",
+      "cat": "cycle",
+      "origin": "word-mapped",
+      "wordId": "cycle2",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/cycle2__default.png",
+      "screenshotSheet": "captures/cycle2.png"
+    },
+    "cycle1": {
+      "id": "cycle1",
+      "name": "Текстовый цикл",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/cycle1__default.png",
+      "screenshotSheet": "captures/cycle1.png"
+    },
+    "cycleBlock": {
+      "id": "cycleBlock",
+      "name": "Блочный цикл",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 8.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.2,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/cycleBlock__default.png",
+      "screenshotSheet": "captures/cycleBlock.png"
+    },
+    "cycleNon": {
+      "id": "cycleNon",
+      "name": "Ненаправленный цикл",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/cycleNon__default.png",
+      "screenshotSheet": "captures/cycleNon.png"
+    },
+    "cycleCont": {
+      "id": "cycleCont",
+      "name": "Непрерывный цикл",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/cycleCont__default.png",
+      "screenshotSheet": "captures/cycleCont.png"
+    },
+    "cycleMulti": {
+      "id": "cycleMulti",
+      "name": "Разнонаправленный цикл",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/cycleMulti__default.png",
+      "screenshotSheet": "captures/cycleMulti.png"
+    },
+    "cycleSeg": {
+      "id": "cycleSeg",
+      "name": "Сегментированный цикл",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/cycleSeg__default.png",
+      "screenshotSheet": "captures/cycleSeg.png"
+    },
+    "pie": {
+      "id": "pie",
+      "name": "Простая круговая диаграмма",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 11.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/pie__default.png",
+      "screenshotSheet": "captures/pie.png"
+    },
+    "radial1": {
+      "id": "radial1",
+      "name": "Простая радиальная",
+      "cat": "cycle",
+      "origin": "word-mapped",
+      "wordId": "radial1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/radial1__default.png",
+      "screenshotSheet": "captures/radial1.png"
+    },
+    "radialDiv": {
+      "id": "radialDiv",
+      "name": "Расходящаяся радиальная",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/radialDiv__default.png",
+      "screenshotSheet": "captures/radialDiv.png"
+    },
+    "radialVenn": {
+      "id": "radialVenn",
+      "name": "Радиальная диаграмма Венна",
+      "cat": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.2,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/radialVenn__default.png",
+      "screenshotSheet": "captures/radialVenn.png"
+    },
+    "orgChart1": {
+      "id": "orgChart1",
+      "name": "Организационная диаграмма",
+      "cat": "hierarchy",
+      "origin": "word-mapped",
+      "wordId": "orgChart1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/orgChart1__default.png",
+      "screenshotSheet": "captures/orgChart1.png"
+    },
+    "hierarchy1": {
+      "id": "hierarchy1",
+      "name": "Иерархия",
+      "cat": "hierarchy",
+      "origin": "word-mapped",
+      "wordId": "hierarchy1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hierarchy1__default.png",
+      "screenshotSheet": "captures/hierarchy1.png"
+    },
+    "orgNameTitle": {
+      "id": "orgNameTitle",
+      "name": "Организационная диаграмма с должностями",
+      "cat": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.2,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/orgNameTitle__default.png",
+      "screenshotSheet": "captures/orgNameTitle.png"
+    },
+    "orgHalf": {
+      "id": "orgHalf",
+      "name": "Организационная диаграмма с полукругами",
+      "cat": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/orgHalf__default.png",
+      "screenshotSheet": "captures/orgHalf.png"
+    },
+    "hierPic": {
+      "id": "hierPic",
+      "name": "Иерархия с круглыми рисунками",
+      "cat": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hierPic__default.png",
+      "screenshotSheet": "captures/hierPic.png"
+    },
+    "hierLabeled": {
+      "id": "hierLabeled",
+      "name": "Иерархия с подписями уровней",
+      "cat": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hierLabeled__default.png",
+      "screenshotSheet": "captures/hierLabeled.png"
+    },
+    "hierH": {
+      "id": "hierH",
+      "name": "Горизонтальная иерархия",
+      "cat": "hierarchy",
+      "origin": "word-mapped",
+      "wordId": "hierarchy2",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hierH__default.png",
+      "screenshotSheet": "captures/hierH.png"
+    },
+    "hierHOrg": {
+      "id": "hierHOrg",
+      "name": "Горизонтальная организационная диаграмма",
+      "cat": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hierHOrg__default.png",
+      "screenshotSheet": "captures/hierHOrg.png"
+    },
+    "hierHLab": {
+      "id": "hierHLab",
+      "name": "Горизонтальная иерархия с подписями",
+      "cat": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hierHLab__default.png",
+      "screenshotSheet": "captures/hierHLab.png"
+    },
+    "hierMulti": {
+      "id": "hierMulti",
+      "name": "Горизонтальная многоуровневая иерархия",
+      "cat": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/hierMulti__default.png",
+      "screenshotSheet": "captures/hierMulti.png"
+    },
+    "balance1": {
+      "id": "balance1",
+      "name": "Баланс",
+      "cat": "relationship",
+      "origin": "word-mapped",
+      "wordId": "balance1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (2 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/balance1__default.png",
+      "screenshotSheet": "captures/balance1.png"
+    },
+    "funnel1": {
+      "id": "funnel1",
+      "name": "Воронка",
+      "cat": "relationship",
+      "origin": "word-mapped",
+      "wordId": "funnel1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (5 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15.7,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/funnel1__default.png",
+      "screenshotSheet": "captures/funnel1.png"
+    },
+    "gear1": {
+      "id": "gear1",
+      "name": "Шестерёнки",
+      "cat": "relationship",
+      "origin": "word-mapped",
+      "wordId": "gear1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (3 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/gear1__default.png",
+      "screenshotSheet": "captures/gear1.png"
+    },
+    "arrOpp": {
+      "id": "arrOpp",
+      "name": "Противоположные стрелки",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (2 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.1,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/arrOpp__default.png",
+      "screenshotSheet": "captures/arrOpp.png"
+    },
+    "arrConv": {
+      "id": "arrConv",
+      "name": "Сходящиеся стрелки",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/arrConv__default.png",
+      "screenshotSheet": "captures/arrConv.png"
+    },
+    "arrDiv": {
+      "id": "arrDiv",
+      "name": "Расходящиеся стрелки",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/arrDiv__default.png",
+      "screenshotSheet": "captures/arrDiv.png"
+    },
+    "arrCounter": {
+      "id": "arrCounter",
+      "name": "Стрелки противовеса",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (2 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/arrCounter__default.png",
+      "screenshotSheet": "captures/arrCounter.png"
+    },
+    "venn1": {
+      "id": "venn1",
+      "name": "Простая диаграмма Венна",
+      "cat": "relationship",
+      "origin": "word-mapped",
+      "wordId": "venn1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/venn1__default.png",
+      "screenshotSheet": "captures/venn1.png"
+    },
+    "vennLinear": {
+      "id": "vennLinear",
+      "name": "Линейная диаграмма Венна",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/vennLinear__default.png",
+      "screenshotSheet": "captures/vennLinear.png"
+    },
+    "vennStacked": {
+      "id": "vennStacked",
+      "name": "Составная диаграмма Венна",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (6 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/vennStacked__default.png",
+      "screenshotSheet": "captures/vennStacked.png"
+    },
+    "target1": {
+      "id": "target1",
+      "name": "Простая мишень",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (6 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/target1__default.png",
+      "screenshotSheet": "captures/target1.png"
+    },
+    "circleRel": {
+      "id": "circleRel",
+      "name": "Круговая связь",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/circleRel__default.png",
+      "screenshotSheet": "captures/circleRel.png"
+    },
+    "radialConv": {
+      "id": "radialConv",
+      "name": "Сходящаяся радиальная",
+      "cat": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/radialConv__default.png",
+      "screenshotSheet": "captures/radialConv.png"
+    },
+    "matrix3": {
+      "id": "matrix3",
+      "name": "Простая матрица",
+      "cat": "matrix",
+      "origin": "word-mapped",
+      "wordId": "matrix3",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (4 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/matrix3__default.png",
+      "screenshotSheet": "captures/matrix3.png"
+    },
+    "matrix1": {
+      "id": "matrix1",
+      "name": "Матрица с заголовком",
+      "cat": "matrix",
+      "origin": "word-mapped",
+      "wordId": "matrix1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (5 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.8,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/matrix1__default.png",
+      "screenshotSheet": "captures/matrix1.png"
+    },
+    "matrix2": {
+      "id": "matrix2",
+      "name": "Сетка",
+      "cat": "matrix",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (4 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/matrix2__default.png",
+      "screenshotSheet": "captures/matrix2.png"
+    },
+    "matrixCycle": {
+      "id": "matrixCycle",
+      "name": "Циклическая матрица",
+      "cat": "matrix",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (4 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/matrixCycle__default.png",
+      "screenshotSheet": "captures/matrixCycle.png"
+    },
+    "pyramid1": {
+      "id": "pyramid1",
+      "name": "Простая пирамида",
+      "cat": "pyramid",
+      "origin": "word-mapped",
+      "wordId": "pyramid1",
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (8 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (5 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (8 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/pyramid1__default.png",
+      "screenshotSheet": "captures/pyramid1.png"
+    },
+    "pyramidInv": {
+      "id": "pyramidInv",
+      "name": "Перевёрнутая пирамида",
+      "cat": "pyramid",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (8 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (5 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (8 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/pyramidInv__default.png",
+      "screenshotSheet": "captures/pyramidInv.png"
+    },
+    "pyramidSeg": {
+      "id": "pyramidSeg",
+      "name": "Сегментированная пирамида",
+      "cat": "pyramid",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (6 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 11.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/pyramidSeg__default.png",
+      "screenshotSheet": "captures/pyramidSeg.png"
+    },
+    "pyramidList": {
+      "id": "pyramidList",
+      "name": "Список-пирамида",
+      "cat": "pyramid",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (8 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (5 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 18,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (8 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/pyramidList__default.png",
+      "screenshotSheet": "captures/pyramidList.png"
+    },
+    "picAccent": {
+      "id": "picAccent",
+      "name": "Список с акцентными рисунками",
+      "cat": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/picAccent__default.png",
+      "screenshotSheet": "captures/picAccent.png"
+    },
+    "picCaption": {
+      "id": "picCaption",
+      "name": "Рисунки с подписями",
+      "cat": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/picCaption__default.png",
+      "screenshotSheet": "captures/picCaption.png"
+    },
+    "picCaptionCircle": {
+      "id": "picCaptionCircle",
+      "name": "Круглые рисунки с подписями",
+      "cat": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/picCaptionCircle__default.png",
+      "screenshotSheet": "captures/picCaptionCircle.png"
+    },
+    "picBend": {
+      "id": "picBend",
+      "name": "Изогнутый список с рисунками",
+      "cat": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/picBend__default.png",
+      "screenshotSheet": "captures/picBend.png"
+    },
+    "picCallout": {
+      "id": "picCallout",
+      "name": "Круглый рисунок с выносками",
+      "cat": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 8.5,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/picCallout__default.png",
+      "screenshotSheet": "captures/picCallout.png"
+    },
+    "picTitled": {
+      "id": "picTitled",
+      "name": "Рисунки с заголовками",
+      "cat": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "panels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "screenshotDefault": "captures/picTitled__default.png",
+      "screenshotSheet": "captures/picTitled.png"
+    }
+  }
+}

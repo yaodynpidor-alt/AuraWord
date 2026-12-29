@@ -1,0 +1,5244 @@
+{
+  "generatedAt": "2026-12-29T17:15:38.015Z",
+  "environment": "Linux container + headless Chromium (chrome-headless-shell). No Microsoft Word / LibreOffice / ONLYOFFICE / Google Docs installed.",
+  "summary": {
+    "totalLayouts": 78,
+    "wordMapped": 26,
+    "customAuraword": 52,
+    "totalPanels": 390,
+    "oobPanels": 0,
+    "overflowPanels": 0,
+    "defaultMinFontGe9": 78,
+    "allPanelsMinFontGe9": 48,
+    "extremeSmallFontLayouts": 30,
+    "acceptedWordParityPass": 0
+  },
+  "layouts": [
+    {
+      "id": "default",
+      "name": "Простой блочный список",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "default",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: default; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/default__default.png",
+      "screenshotSheet": "captures/default.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 18.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hList1",
+      "name": "Горизонтальный маркированный список",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "hList1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: hList1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/hList1__default.png",
+      "screenshotSheet": "captures/hList1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 17.2,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "vList2",
+      "name": "Вертикальный маркированный список",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "vList2",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: vList2; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/vList2__default.png",
+      "screenshotSheet": "captures/vList2.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "vList5",
+      "name": "Вертикальный блочный список",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "vList5",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: vList5; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/vList5__default.png",
+      "screenshotSheet": "captures/vList5.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "list1",
+      "name": "Вертикальный список с рамками",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "list1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: list1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/list1__default.png",
+      "screenshotSheet": "captures/list1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "lProcess2",
+      "name": "Сгруппированный список",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "lProcess2",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: lProcess2; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/lProcess2__default.png",
+      "screenshotSheet": "captures/lProcess2.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "LinedList",
+      "name": "Список с линиями",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "LinedList",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: LinedList; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/LinedList__default.png",
+      "screenshotSheet": "captures/LinedList.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.7,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "tableList",
+      "name": "Табличный список",
+      "category": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/tableList__default.png",
+      "screenshotSheet": "captures/tableList.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "stackedList",
+      "name": "Составной список",
+      "category": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/stackedList__default.png",
+      "screenshotSheet": "captures/stackedList.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "chevron2",
+      "name": "Вертикальный список шевронов",
+      "category": "list",
+      "origin": "word-mapped",
+      "wordId": "chevron2",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: chevron2; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/chevron2__default.png",
+      "screenshotSheet": "captures/chevron2.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "sqAccent",
+      "name": "Список с квадратным акцентом",
+      "category": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/sqAccent__default.png",
+      "screenshotSheet": "captures/sqAccent.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "trapList",
+      "name": "Список с трапециями",
+      "category": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/trapList__default.png",
+      "screenshotSheet": "captures/trapList.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.7,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Уточнён трапециевидный заголовок над карточкой с ровным швом 3px. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "vCurved",
+      "name": "Вертикальный изогнутый список",
+      "category": "list",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/vCurved__default.png",
+      "screenshotSheet": "captures/vCurved.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "В кругах отображены центрированные номера шагов (1, 2, 3...) и плавная дуговая линия позади них. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "process1",
+      "name": "Простой процесс",
+      "category": "process",
+      "origin": "word-mapped",
+      "wordId": "process1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: process1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/process1__default.png",
+      "screenshotSheet": "captures/process1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "process2",
+      "name": "Вертикальный процесс",
+      "category": "process",
+      "origin": "word-mapped",
+      "wordId": "process2",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: process2; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/process2__default.png",
+      "screenshotSheet": "captures/process2.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.1,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "altFlow",
+      "name": "Чередующийся поток",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/altFlow__default.png",
+      "screenshotSheet": "captures/altFlow.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Карточки центрированы по горизонтали, диагональные стрелки пересчитаны через Math.atan2 от края до края. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "chevron1",
+      "name": "Простой процесс из шевронов",
+      "category": "process",
+      "origin": "word-mapped",
+      "wordId": "chevron1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: chevron1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/chevron1__default.png",
+      "screenshotSheet": "captures/chevron1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Сбалансирована высота (0.44–0.68) и вырез шеврона. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "closedChevron",
+      "name": "Замкнутый процесс из шевронов",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/closedChevron__default.png",
+      "screenshotSheet": "captures/closedChevron.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Сбалансирована высота и вырез закрытого шеврона. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hProcess9",
+      "name": "Непрерывный блочный процесс",
+      "category": "process",
+      "origin": "word-mapped",
+      "wordId": "hProcess9",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: hProcess9; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/hProcess9__default.png",
+      "screenshotSheet": "captures/hProcess9.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Карточки центрированы внутри увеличенного ствола фоновой стрелки. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "incArrows",
+      "name": "Процесс из возрастающих стрелок",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/incArrows__default.png",
+      "screenshotSheet": "captures/incArrows.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Стрелки выровнены по нижнему краю с центрированным текстом. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "contArrow",
+      "name": "Непрерывный стрелочный процесс",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/contArrow__default.png",
+      "screenshotSheet": "captures/contArrow.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Линия-стрелка опущена до 0.76 высоты полосы с вертикальными выносками к скруглённым карточкам. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "procArrows",
+      "name": "Процесс со стрелками",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/procArrows__default.png",
+      "screenshotSheet": "captures/procArrows.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "timeline",
+      "name": "Простая шкала времени",
+      "category": "process",
+      "origin": "word-mapped",
+      "wordId": "hProcess11",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: hProcess11; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/timeline__default.png",
+      "screenshotSheet": "captures/timeline.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "timelineCircle",
+      "name": "Шкала времени с круглыми акцентами",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/timelineCircle__default.png",
+      "screenshotSheet": "captures/timelineCircle.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Утончённая линия времени 14px и ортогональные локти вместо косых диагональных связей при n >= 4. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "stepUp",
+      "name": "Восходящий процесс",
+      "category": "process",
+      "origin": "word-mapped",
+      "wordId": "StepUpProcess",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: StepUpProcess; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/stepUp__default.png",
+      "screenshotSheet": "captures/stepUp.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Точные L-образные ортогональные связи с центрированными стрелками между ступенями. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "stepDown",
+      "name": "Нисходящий процесс",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/stepDown__default.png",
+      "screenshotSheet": "captures/stepDown.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Точные L-образные ортогональные связи с центрированными стрелками между ступенями. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "snake1",
+      "name": "Простой изогнутый процесс",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/snake1__default.png",
+      "screenshotSheet": "captures/snake1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "snake2",
+      "name": "Повторяющийся изогнутый процесс",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/snake2__default.png",
+      "screenshotSheet": "captures/snake2.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.2,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "equation1",
+      "name": "Простое уравнение",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/equation1__default.png",
+      "screenshotSheet": "captures/equation1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "equationV",
+      "name": "Вертикальное уравнение",
+      "category": "process",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/equationV__default.png",
+      "screenshotSheet": "captures/equationV.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 17.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "cycle2",
+      "name": "Простой цикл",
+      "category": "cycle",
+      "origin": "word-mapped",
+      "wordId": "cycle2",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: cycle2; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/cycle2__default.png",
+      "screenshotSheet": "captures/cycle2.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Тонкие изогнутые дуги ringArrow (dF=0.6, th=7–11px). Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "cycle1",
+      "name": "Текстовый цикл",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/cycle1__default.png",
+      "screenshotSheet": "captures/cycle1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Средние изогнутые дуги ringArrow (dF=0.54, th=10–18px). Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "cycleBlock",
+      "name": "Блочный цикл",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/cycleBlock__default.png",
+      "screenshotSheet": "captures/cycleBlock.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 8.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.2,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "В широком режиме блоки рассчитываются по периметру эллипса (одна строка для default 5 эл., без наложения при 12 эл.), стрелки строго по касательной через Math.atan2. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "cycleNon",
+      "name": "Ненаправленный цикл",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/cycleNon__default.png",
+      "screenshotSheet": "captures/cycleNon.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "cycleCont",
+      "name": "Непрерывный цикл",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/cycleCont__default.png",
+      "screenshotSheet": "captures/cycleCont.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Жирная непрерывная лента ringArrow (dF=0.48, th=14–24px) — визуально отделена от cycle2. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "cycleMulti",
+      "name": "Разнонаправленный цикл",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/cycleMulti__default.png",
+      "screenshotSheet": "captures/cycleMulti.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "cycleSeg",
+      "name": "Сегментированный цикл",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/cycleSeg__default.png",
+      "screenshotSheet": "captures/cycleSeg.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "pie",
+      "name": "Простая круговая диаграмма",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/pie__default.png",
+      "screenshotSheet": "captures/pie.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 11.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "radial1",
+      "name": "Простая радиальная",
+      "category": "cycle",
+      "origin": "word-mapped",
+      "wordId": "radial1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: radial1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/radial1__default.png",
+      "screenshotSheet": "captures/radial1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "radialDiv",
+      "name": "Расходящаяся радиальная",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/radialDiv__default.png",
+      "screenshotSheet": "captures/radialDiv.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "radialVenn",
+      "name": "Радиальная диаграмма Венна",
+      "category": "cycle",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/radialVenn__default.png",
+      "screenshotSheet": "captures/radialVenn.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.2,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Настоящее перекрытие лепестков Венна; подписи внешних кругов вынесены наружу (R + od*0.18) для чистоты швов. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "orgChart1",
+      "name": "Организационная диаграмма",
+      "category": "hierarchy",
+      "origin": "word-mapped",
+      "wordId": "orgChart1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: orgChart1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/orgChart1__default.png",
+      "screenshotSheet": "captures/orgChart1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hierarchy1",
+      "name": "Иерархия",
+      "category": "hierarchy",
+      "origin": "word-mapped",
+      "wordId": "hierarchy1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: hierarchy1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/hierarchy1__default.png",
+      "screenshotSheet": "captures/hierarchy1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "orgNameTitle",
+      "name": "Организационная диаграмма с должностями",
+      "category": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/orgNameTitle__default.png",
+      "screenshotSheet": "captures/orgNameTitle.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.2,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "orgHalf",
+      "name": "Организационная диаграмма с полукругами",
+      "category": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/orgHalf__default.png",
+      "screenshotSheet": "captures/orgHalf.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hierPic",
+      "name": "Иерархия с круглыми рисунками",
+      "category": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/hierPic__default.png",
+      "screenshotSheet": "captures/hierPic.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hierLabeled",
+      "name": "Иерархия с подписями уровней",
+      "category": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/hierLabeled__default.png",
+      "screenshotSheet": "captures/hierLabeled.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hierH",
+      "name": "Горизонтальная иерархия",
+      "category": "hierarchy",
+      "origin": "word-mapped",
+      "wordId": "hierarchy2",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: hierarchy2; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/hierH__default.png",
+      "screenshotSheet": "captures/hierH.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hierHOrg",
+      "name": "Горизонтальная организационная диаграмма",
+      "category": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/hierHOrg__default.png",
+      "screenshotSheet": "captures/hierHOrg.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hierHLab",
+      "name": "Горизонтальная иерархия с подписями",
+      "category": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/hierHLab__default.png",
+      "screenshotSheet": "captures/hierHLab.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16.1,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "hierMulti",
+      "name": "Горизонтальная многоуровневая иерархия",
+      "category": "hierarchy",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/hierMulti__default.png",
+      "screenshotSheet": "captures/hierMulti.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Добавлены мягкие вертикальные фоновые полосы колонок под заголовками. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "balance1",
+      "name": "Баланс",
+      "category": "relationship",
+      "origin": "word-mapped",
+      "wordId": "balance1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: balance1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/balance1__default.png",
+      "screenshotSheet": "captures/balance1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (2 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Добавлены цоколь весов, опора, скруглённое коромысло и кольцевой шарнир без перекрытия. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "funnel1",
+      "name": "Воронка",
+      "category": "relationship",
+      "origin": "word-mapped",
+      "wordId": "funnel1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: funnel1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/funnel1__default.png",
+      "screenshotSheet": "captures/funnel1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (5 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15.7,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Сформирована широкая воронка с ободком и центрированной полосой результата. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "gear1",
+      "name": "Шестерёнки",
+      "category": "relationship",
+      "origin": "word-mapped",
+      "wordId": "gear1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: gear1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/gear1__default.png",
+      "screenshotSheet": "captures/gear1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (3 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Шестерёнки пересчитаны с настоящим зацеплением зубьев (6-точечный трапециевидный профиль, шаг pitch-circle, фаза поворота) и внутренними кольцами ступиц. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "arrOpp",
+      "name": "Противоположные стрелки",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/arrOpp__default.png",
+      "screenshotSheet": "captures/arrOpp.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 17.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (2 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.1,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Сбалансированная высота и центрирование встречных стрелок. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "arrConv",
+      "name": "Сходящиеся стрелки",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/arrConv__default.png",
+      "screenshotSheet": "captures/arrConv.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "arrDiv",
+      "name": "Расходящиеся стрелки",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/arrDiv__default.png",
+      "screenshotSheet": "captures/arrDiv.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "arrCounter",
+      "name": "Стрелки противовеса",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/arrCounter__default.png",
+      "screenshotSheet": "captures/arrCounter.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (2 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (2 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (2 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Умеренная ширина/высота встречных вертикальных стрелок и чистый зазор между ними. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "venn1",
+      "name": "Простая диаграмма Венна",
+      "category": "relationship",
+      "origin": "word-mapped",
+      "wordId": "venn1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: venn1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/venn1__default.png",
+      "screenshotSheet": "captures/venn1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "vennLinear",
+      "name": "Линейная диаграмма Венна",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/vennLinear__default.png",
+      "screenshotSheet": "captures/vennLinear.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 7.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 7,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (7 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "vennStacked",
+      "name": "Составная диаграмма Венна",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/vennStacked__default.png",
+      "screenshotSheet": "captures/vennStacked.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (6 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "target1",
+      "name": "Простая мишень",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/target1__default.png",
+      "screenshotSheet": "captures/target1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13.9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (6 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 10.3,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Ортогональные ступенчатые выноски с якорными точками 10x10 на каждом кольце. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "circleRel",
+      "name": "Круговая связь",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/circleRel__default.png",
+      "screenshotSheet": "captures/circleRel.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "radialConv",
+      "name": "Сходящаяся радиальная",
+      "category": "relationship",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/radialConv__default.png",
+      "screenshotSheet": "captures/radialConv.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 6,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "matrix3",
+      "name": "Простая матрица",
+      "category": "matrix",
+      "origin": "word-mapped",
+      "wordId": "matrix3",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: matrix3; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/matrix3__default.png",
+      "screenshotSheet": "captures/matrix3.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (4 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "matrix1",
+      "name": "Матрица с заголовком",
+      "category": "matrix",
+      "origin": "word-mapped",
+      "wordId": "matrix1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: matrix1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/matrix1__default.png",
+      "screenshotSheet": "captures/matrix1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (5 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14.8,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "matrix2",
+      "name": "Сетка",
+      "category": "matrix",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/matrix2__default.png",
+      "screenshotSheet": "captures/matrix2.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (4 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "matrixCycle",
+      "name": "Циклическая матрица",
+      "category": "matrix",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/matrixCycle__default.png",
+      "screenshotSheet": "captures/matrixCycle.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 17,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (3 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 12.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (4 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Пустая точка в центре заменена на 4 изогнутые дуги ringArrow вокруг центрального ядра. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "pyramid1",
+      "name": "Простая пирамида",
+      "category": "pyramid",
+      "origin": "word-mapped",
+      "wordId": "pyramid1",
+      "referenceStatus": "UNVERIFIED_IN_WORD (wordId: pyramid1; в Linux-контейнере отсутствует Microsoft Word Desktop, реальный эталон Word недоступен)",
+      "screenshotDefault": "captures/pyramid1__default.png",
+      "screenshotSheet": "captures/pyramid1.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (8 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (5 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (8 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "pyramidInv",
+      "name": "Перевёрнутая пирамида",
+      "category": "pyramid",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/pyramidInv__default.png",
+      "screenshotSheet": "captures/pyramidInv.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (8 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 10.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (5 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 14,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (8 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "pyramidSeg",
+      "name": "Сегментированная пирамида",
+      "category": "pyramid",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/pyramidSeg__default.png",
+      "screenshotSheet": "captures/pyramidSeg.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (4 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (6 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 11.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Точное разбиение на конгруэнтные треугольники без щелей + горизонтальные выноски к подписям. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "pyramidList",
+      "name": "Список-пирамида",
+      "category": "pyramid",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/pyramidList__default.png",
+      "screenshotSheet": "captures/pyramidList.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (4 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (8 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 12.4,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (5 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (5 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 18,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (8 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "picAccent",
+      "name": "Список с акцентными рисунками",
+      "category": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/picAccent__default.png",
+      "screenshotSheet": "captures/picAccent.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 11.8,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 16,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 9.6,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "picCaption",
+      "name": "Рисунки с подписями",
+      "category": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/picCaption__default.png",
+      "screenshotSheet": "captures/picCaption.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "picCaptionCircle",
+      "name": "Круглые рисунки с подписями",
+      "category": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/picCaptionCircle__default.png",
+      "screenshotSheet": "captures/picCaptionCircle.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "picBend",
+      "name": "Изогнутый список с рисунками",
+      "category": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/picBend__default.png",
+      "screenshotSheet": "captures/picBend.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (6 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 15,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Настоящая змейка с разворотом нечётных строк, соединительной лентой и явными подписями под круглыми рамками. Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "picCallout",
+      "name": "Круглый рисунок с выносками",
+      "category": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/picCallout__default.png",
+      "screenshotSheet": "captures/picCallout.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (1 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 15.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 14.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 13,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 8.5,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK_EXTREME_SMALL_FONT",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    },
+    {
+      "id": "picTitled",
+      "name": "Рисунки с заголовками",
+      "category": "picture",
+      "origin": "custom-auraword",
+      "wordId": null,
+      "referenceStatus": "NO_DIRECT_WORD_EQUIVALENT (пользовательский макет AuraWord)",
+      "screenshotDefault": "captures/picTitled__default.png",
+      "screenshotSheet": "captures/picTitled.png",
+      "chromiumPanels": [
+        {
+          "key": "default",
+          "label": "По умолчанию (3 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 19,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "long",
+          "label": "Макс. + длинный RU (12 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "de",
+          "label": "Длинный DE (7 эл., 576×360)",
+          "w": 576,
+          "h": 360,
+          "minFont": 9,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "narrow",
+          "label": "Узкая область (7 эл., 360×360)",
+          "w": 360,
+          "h": 360,
+          "minFont": 11.5,
+          "overflow": 0,
+          "oob": 0
+        },
+        {
+          "key": "wide",
+          "label": "Широкая область (12 эл., 780×260)",
+          "w": 780,
+          "h": 260,
+          "minFont": 16.4,
+          "overflow": 0,
+          "oob": 0
+        }
+      ],
+      "auditFindings": [],
+      "fixesApplied": "Переработка типографики и примитивов (Turn 3): современная шкала шрифта по ролям (max 19px / 15px / 14px вместо 32px), смягчённые оттенки child/conn/bg/line, белые разделительные швы 1.5px, скругления round/roundTop, более изящные пропорции chevron/arrow, улучшенная ringArrow и fit() без разрывов слов.",
+      "aurawordRenderStatus": "AURAWORD_RENDER_OK",
+      "externalParity": {
+        "microsoftWordDesktop": "NOT_TESTED",
+        "libreOffice": "NOT_TESTED",
+        "onlyOffice": "NOT_TESTED",
+        "googleDocs": "NOT_TESTED"
+      },
+      "acceptanceStatus": "NOT_ACCEPTED_UNVERIFIED_EXTERNAL"
+    }
+  ]
+}

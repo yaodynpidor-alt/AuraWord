@@ -294,11 +294,11 @@ function schemeFrom(id: string, name: string, group: string, ooxml: string, base
         if (mode === "transp") return { fill: c, line: "#ffffff", text: readable(c), opacity: 0.55 + 0.4 * (n > 1 ? i / (n - 1) : 1) };
         return { fill: c, line: "#ffffff", text: readable(c) };
       }
-      if (role === "child") return mode === "outline" ? { fill: "#ffffff", line: c, text: "#000000" } : { fill: tint(c, 0.82), line: c, text: "#000000" };
-      if (role === "conn") return { fill: tint(c, 0.45), line: null, text: "#000000" };
-      if (role === "bg") return { fill: tint(c, 0.88), line: null, text: "#000000" };
+      if (role === "child") return mode === "outline" ? { fill: "#ffffff", line: c, text: "#1e293b" } : { fill: tint(c, 0.88), line: tint(c, 0.56), text: "#1e293b" };
+      if (role === "conn") return { fill: tint(c, 0.35), line: null, text: "#1e293b" };
+      if (role === "bg") return { fill: tint(c, 0.9), line: null, text: "#1e293b" };
       if (role === "accent") return { fill: c, line: null, text: readable(c) };
-      if (role === "line") return { fill: null, line: c, text: "#000000" };
+      if (role === "line") return { fill: null, line: tint(c, 0.3), text: "#1e293b" };
       return { fill: null, line: null, text: "#000000" };
     },
   };
@@ -334,7 +334,7 @@ export const COLOR_GROUPS = [...new Set(COLOR_SCHEMES.map((s) => s.group))];
 /* ---------------- SmartArt styles ---------------- */
 export interface SAStyle { id: string; name: string; group: "2-D" | "3-D"; ooxml: string; lineW: number; whiteLine: boolean; grad: 0 | 1 | 2 | 3 | 4; shadow: 0 | 1 | 2; bevel: 0 | 1 | 2; extrude: number; scene?: "birds" | "sunset"; glow?: boolean }
 export const SA_STYLES: SAStyle[] = [
-  { id: "simple", name: "Простая заливка", group: "2-D", ooxml: "simple1", lineW: 1, whiteLine: true, grad: 0, shadow: 0, bevel: 0, extrude: 0 },
+  { id: "simple", name: "Простая заливка", group: "2-D", ooxml: "simple1", lineW: 1.5, whiteLine: true, grad: 0, shadow: 0, bevel: 0, extrude: 0 },
   { id: "white", name: "Белый контур", group: "2-D", ooxml: "simple5", lineW: 3, whiteLine: true, grad: 0, shadow: 0, bevel: 0, extrude: 0 },
   { id: "subtle", name: "Тонкий эффект", group: "2-D", ooxml: "simple2", lineW: 1, whiteLine: true, grad: 1, shadow: 0, bevel: 0, extrude: 0 },
   { id: "moderate", name: "Умеренный эффект", group: "2-D", ooxml: "simple3", lineW: 1, whiteLine: true, grad: 2, shadow: 1, bevel: 0, extrude: 0 },

@@ -220,8 +220,10 @@ const colTable = (stacked: boolean): LayoutDef["build"] => ({ nodes, W, H }) => 
       out.push(N(nd, "round", x, mk ? y0 : y0 + (bandH - hh) / 2, w, hh, i, { bullets: undefined }));
       nd.children.forEach((k, j) => out.push({ nid: k.id, kind: "rect", x, y: y0 + hh + 4 + j * (kh + 4), w, h: kh, role: "child", ci: i, text: k.text }));
     } else {
-      out.push(N(nd, "rect", x, mk ? y0 + bandH - hh : y0 + (bandH - hh) / 2, w, hh, i, { bullets: undefined }));
-      nd.children.forEach((k, j) => out.push({ nid: k.id, kind: "round", x, y: y0 + bandH - hh - 4 - (j + 1) * kh - j * 4, w, h: kh, role: "child", ci: i, text: k.text }));
+      const stackH = hh + (mk ? mk * (kh + 4) : 0);
+      const topY = y0 + Math.max(0, (bandH - stackH) / 2);
+      out.push(N(nd, "rect", x, topY + (mk ? mk * (kh + 4) : 0), w, hh, i, { bullets: undefined }));
+      nd.children.forEach((k, j) => out.push({ nid: k.id, kind: "round", x, y: topY + (mk - 1 - j) * (kh + 4), w, h: kh, role: "child", ci: i, text: k.text }));
     }
   });
   return out;
@@ -253,32 +255,43 @@ const sqAccent: LayoutDef["build"] = ({ nodes, W, H }) => {
 const trapList: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length;
   const rows = n > 6 ? 3 : n > 3 ? 2 : 1, cols = Math.ceil(n / rows);
-  const g = 8, rg = 10, w = (W - (cols - 1) * g) / cols, bandH = (H - (rows - 1) * rg) / rows;
+  const g = 10, rg = 12, w = (W - (cols - 1) * g) / cols, bandH = (H - (rows - 1) * rg) / rows;
   const hasKids = nodes.some((x) => x.children.length > 0);
-  const hh = hasKids ? Math.min(bandH * 0.48, 70) : bandH * 0.78;
+  const hh = hasKids ? Math.min(bandH * 0.34, 58) : Math.min(bandH * 0.62, 110);
   const out: Shp[] = [];
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
     const x = (W - (inRow * w + (inRow - 1) * g)) / 2 + c * (w + g);
     const y = r * (bandH + rg) + (hasKids ? 2 : (bandH - hh) / 2);
-    const inset = Math.min(w * 0.1, hh * 0.25);
-    out.push(N(nd, "trapezoid", x, y, w, hh, i, { bullets: undefined, tb: [x + inset + 3, y + 4, Math.max(18, w - 2 * inset - 6), Math.max(16, hh - 8)] }));
+    const inset = Math.min(w * 0.08, hh * 0.22);
+    out.push(N(nd, "trapezoid", x, y, w, hh, i, { bullets: undefined, tb: [x + inset + 4, y + 4, Math.max(18, w - 2 * inset - 8), Math.max(16, hh - 8)] }));
     if (hasKids) {
-      out.push({ nid: nd.id, kind: "rect", x: x + w * 0.04, y: y + hh + 4, w: w * 0.92, h: Math.max(18, bandH - hh - 8), role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l", va: "t" });
+      out.push({ nid: nd.id, kind: "rect", x, y: y + hh + 3, w, h: Math.max(18, bandH - hh - 7), role: "child", ci: i, bullets: bulletsOf(nd), text: "", ta: "l", va: "t" });
     }
   });
   return out;
 };
 const vCurved: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length, cols = n > 6 ? 2 : 1, rows = Math.ceil(n / cols);
-  const cg = 14, cwAll = (W - (cols - 1) * cg) / cols;
-  const h = Math.min(H / (rows * 1.2), 56), g = (H - rows * h) / Math.max(1, rows), out: Shp[] = [];
+  const cg = 16, cwAll = (W - (cols - 1) * cg) / cols;
+  const h = Math.min((H - 8) / (rows * 1.18), 54), g = (H - rows * h) / Math.max(1, rows), out: Shp[] = [];
+  for (let col = 0; col < cols; col++) {
+    const x0 = col * (cwAll + cg);
+    const spine: [number, number][] = [];
+    for (let row = 0; row < rows; row++) {
+      const idx = col * rows + row;
+      if (idx >= n) break;
+      const y = g / 2 + row * (h + g), bulge = Math.sin((Math.PI * (row + 0.5)) / rows) * cwAll * (cols > 1 ? 0.045 : 0.075), d = Math.min(h * 0.88, cwAll * 0.16);
+      spine.push([x0 + 6 + bulge + d / 2, y + h / 2]);
+    }
+    if (spine.length > 1) out.push(LINE(spine, col, { lineW: 3, op: 0.45 }));
+  }
   nodes.forEach((nd, i) => {
     const col = Math.floor(i / rows), row = i % rows, x0 = col * (cwAll + cg);
-    const y = g / 2 + row * (h + g), bulge = Math.sin((Math.PI * (row + 0.5)) / rows) * cwAll * (cols > 1 ? 0.05 : 0.08), d = Math.min(h * 0.92, cwAll * 0.18);
-    out.push(N(nd, "ellipse", x0 + 4 + bulge, y + (h - d) / 2, d, d, i, { bullets: undefined, noText: true, text: String(i + 1) }));
-    const rx = x0 + 8 + d + bulge;
+    const y = g / 2 + row * (h + g), bulge = Math.sin((Math.PI * (row + 0.5)) / rows) * cwAll * (cols > 1 ? 0.045 : 0.075), d = Math.min(h * 0.88, cwAll * 0.16);
+    const rx = x0 + 12 + d + bulge;
+    out.push({ kind: "ellipse", x: x0 + 6 + bulge, y: y + (h - d) / 2, w: d, h: d, role: "accent", ci: i, text: String(i + 1), bold: true, arrow: true });
     out.push({ nid: nd.id, kind: "round", x: rx, y, w: Math.max(12, x0 + cwAll - rx), h, role: "child", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l" });
   });
   return out;
@@ -335,11 +348,31 @@ const altFlow: LayoutDef["build"] = ({ nodes, W, H }) => {
     });
     return out;
   }
-  const w = W / (n * 0.9 + 0.5), h = Math.min(H * 0.34, Math.max(w * 0.7, 74)), out: Shp[] = [];
+  const gapX = n > 1 ? Math.min(22, W * 0.04) : 0;
+  const w = Math.min(180, (W - gapX * (n - 1) - 8) / Math.max(1, n));
+  const h = Math.min(H * 0.37, Math.max(70, w * 0.68));
+  const totalW = n * w + Math.max(0, n - 1) * gapX;
+  const x0 = (W - totalW) / 2;
+  const out: Shp[] = [];
+  const gapY = Math.min(40, H * 0.11);
   nodes.forEach((nd, i) => {
-    const up = i % 2 === 0, x = i * w * 0.9, y = up ? H * 0.5 - h - 10 : H * 0.5 + 10;
+    const up = i % 2 === 0;
+    const x = x0 + i * (w + gapX);
+    const y = up ? H / 2 - gapY / 2 - h : H / 2 + gapY / 2;
+    if (i < n - 1) {
+      const nextUp = (i + 1) % 2 === 0;
+      const nx = x0 + (i + 1) * (w + gapX);
+      const ny = nextUp ? H / 2 - gapY / 2 - h : H / 2 + gapY / 2;
+      const sx = x + w * 0.85, sy = up ? y + h : y;
+      const ex = nx + w * 0.15, ey = nextUp ? ny + h : ny;
+      const mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      const dx = ex - sx, dy = ey - sy;
+      const dist = Math.hypot(dx, dy);
+      const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+      const len = Math.max(18, dist - 8), th = Math.min(18, Math.max(12, len * 0.34));
+      out.push(C("rightArrow", mx - len / 2, my - th / 2, len, th, i, { rot: ang }));
+    }
     out.push(NB(nd, "round", x, y, w, h, i));
-    if (i < n - 1) out.push(C("rightArrow", x + w * 0.62, H / 2 - h * 0.14, w * 0.55, h * 0.28, i, { rot: up ? 26 : -26 }));
   });
   return out;
 };
@@ -349,47 +382,51 @@ const chevronProc = (kind: "chev" | "closed"): LayoutDef["build"] => ({ nodes, W
   const step = (W - gap * (cols - 1)) / cols, cw = step;
   const hasKids = nodes.some((x) => x.children.length);
   const rowH = (H - (rows - 1) * rg) / rows;
-  const h = hasKids ? Math.min(Math.max(cw * 0.62, 50), rowH * 0.52) : Math.min(Math.max(cw * 0.9, 68), rowH * 0.86);
+  const h = hasKids ? Math.min(Math.max(cw * 0.44, 48), rowH * 0.48) : Math.min(Math.max(cw * 0.56, 56), rowH * 0.68);
   const out: Shp[] = [];
-  const y0 = rows === 1 ? (hasKids ? H * 0.08 : (H - h) / 2) : (H - (rows * rowH + (rows - 1) * rg)) / 2;
+  const y0 = rows === 1 ? (hasKids ? (H - Math.min(H * 0.86, h + 110)) / 2 : (H - h) / 2) : (H - (rows * rowH + (rows - 1) * rg)) / 2;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
     const rx = (W - (inRow * cw + (inRow - 1) * gap)) / 2 + c * (step + gap);
     const y = y0 + r * (rowH + rg) + (rows > 1 && !hasKids ? (rowH - h) / 2 : 0);
-    const a = Math.min(h * 0.24, cw * 0.14);
+    const a = Math.min(h * 0.30, cw * 0.17);
     const tb: [number, number, number, number] =
       kind === "closed" && i === 0
         ? [rx + 6, y + 4, Math.max(18, cw - a - 10), Math.max(18, h - 8)]
-        : [rx + a + 3, y + 4, Math.max(18, cw - 2 * a - 6), Math.max(18, h - 8)];
+        : [rx + a + 4, y + 4, Math.max(18, cw - 2 * a - 8), Math.max(18, h - 8)];
     out.push(N(nd, kind === "closed" && i === 0 ? "homePlate" : "chevron", rx, y, cw, h, i, { bullets: undefined, tb }));
-    if (nd.children.length) out.push({ nid: nd.id, kind: "rect", x: rx, y: y + h + 4, w: cw, h: Math.max(16, (rows === 1 ? H - y - h - 8 : rowH - h - 6)), role: "label", ci: i, text: "", bullets: bulletsOf(nd), ta: "l", va: "t" });
+    if (nd.children.length) out.push({ nid: nd.id, kind: "rect", x: rx + 2, y: y + h + 6, w: Math.max(12, cw - 4), h: Math.max(16, (rows === 1 ? H - y - h - 10 : rowH - h - 8)), role: "label", ci: i, text: "", bullets: bulletsOf(nd), ta: "l", va: "t" });
   });
   return out;
 };
 const blockProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length, rows = n > 6 ? 2 : 1, cols = Math.ceil(n / rows);
-  const out: Shp[] = [{ kind: "rightArrow", x: 0, y: H * 0.08, w: W, h: H * 0.84, role: "bg", ci: 0, noText: true, arrow: true }];
-  const g = 10, rg = 14, w = (W * 0.82 - (cols - 1) * g) / cols, h = rows === 1 ? H * 0.44 : Math.min(H * 0.34, 96);
+  const bgH = rows === 1 ? Math.min(H * 0.68, 245) : Math.min(H * 0.90, 320);
+  const out: Shp[] = [{ kind: "rightArrow", x: 0, y: (H - bgH) / 2, w: W, h: bgH, role: "bg", ci: 0, noText: true, arrow: true }];
+  const shaftW = W * 0.82, startX = W * 0.03;
+  const g = 8, rg = 10, w = (shaftW - (cols - 1) * g) / cols, h = rows === 1 ? bgH * 0.52 : Math.min(bgH * 0.42, 112);
   const y0 = (H - (rows * h + (rows - 1) * rg)) / 2;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
-    out.push(NB(nd, "round", W * 0.04 + c * (w + g), y0 + r * (h + rg), w, h, i));
+    const inRow = Math.min(cols, n - r * cols);
+    const rw = inRow * w + Math.max(0, inRow - 1) * g;
+    out.push(NB(nd, "round", startX + (shaftW - rw) / 2 + c * (w + g), y0 + r * (h + rg), w, h, i));
   });
   return out;
 };
 const incArrows: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length, rows = n > 6 ? 2 : 1, cols = Math.ceil(n / rows);
-  const gap = 6, rg = 12, w = (W - gap * (cols - 1)) / cols, bandH = (H - (rows - 1) * rg) / rows, out: Shp[] = [];
+  const gap = 8, rg = 14, w = (W - gap * (cols - 1)) / cols, bandH = (H - (rows - 1) * rg) / rows, out: Shp[] = [];
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
     const x = (W - (inRow * w + (inRow - 1) * gap)) / 2 + c * (w + gap);
     const frac = n > 1 ? i / (n - 1) : 1;
-    const h = bandH * (0.58 + 0.36 * frac);
-    const a = Math.min(h * 0.24, w * 0.14);
-    const y = r * (bandH + rg) + (bandH - h) / 2;
-    out.push(NB(nd, "homePlate", x, y, w, h, i, { ta: "l", tb: [x + 6, y + 4, Math.max(18, w - a - 10), Math.max(18, h - 8)] }));
+    const h = bandH * (0.46 + 0.44 * frac);
+    const a = Math.min(h * 0.30, w * 0.17);
+    const y = r * (bandH + rg) + bandH - h - Math.max(2, bandH * 0.04);
+    out.push(NB(nd, "homePlate", x, y, w, h, i, { ta: "c", tb: [x + 6, y + 6, Math.max(18, w - a - 12), Math.max(16, h - 12)] }));
   });
   return out;
 };
@@ -398,49 +435,66 @@ const contArrow: LayoutDef["build"] = ({ nodes, W, H }) => {
   const out: Shp[] = [];
   const bandH = H / rows, gap = 6;
   for (let r = 0; r < rows; r++) {
-    const ay = r * bandH + bandH * 0.62, ah = Math.min(bandH * 0.3, 44);
+    const ah = Math.min(bandH * 0.16, 26);
+    const ay = r * bandH + bandH * 0.76 - ah / 2;
     out.push({ kind: "rightArrow", x: 0, y: ay, w: W, h: ah, role: "bg", ci: 0, noText: true, arrow: true });
   }
-  const w = (W * 0.94 - (cols - 1) * gap) / cols;
+  const w = (W * 0.92 - (cols - 1) * gap) / cols;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
-    const x = W * 0.01 + c * (w + gap), y = r * bandH + 4;
-    const lh = bandH * 0.54;
-    out.push({ nid: nd.id, kind: "rect", x, y, w, h: lh, role: "label", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l", va: "b" });
-    out.push({ kind: "ellipse", x: x + w / 2 - 8, y: r * bandH + bandH * 0.62 + Math.min(bandH * 0.3, 44) / 2 - 8, w: 16, h: 16, role: "accent", ci: i, noText: true, arrow: true });
+    const inRow = Math.min(cols, n - r * cols);
+    const x0 = (W * 0.92 - (inRow * w + (inRow - 1) * gap)) / 2;
+    const x = x0 + c * (w + gap), y = r * bandH + Math.max(4, bandH * 0.06);
+    const ay = r * bandH + bandH * 0.76;
+    const lh = Math.max(24, ay - y - 16);
+    out.push(LINE([[x + w / 2, ay - 9], [x + w / 2, y + lh]], i, { lineW: 1.5, op: 0.65 }));
+    out.push({ nid: nd.id, kind: "round", x, y, w, h: lh, role: "child", ci: i, text: nd.text, bullets: bulletsOf(nd), ta: "l", va: "m" });
+    out.push({ kind: "ellipse", x: x + w / 2 - 8, y: ay - 8, w: 16, h: 16, role: "accent", ci: i, noText: true, arrow: true });
   });
   return out;
 };
 const procArrows: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length, rows = n > 6 ? 2 : 1, cols = Math.ceil(n / rows);
-  const gap = 6, rg = 12, w = (W - gap * (cols - 1)) / cols, h = Math.min((H - (rows - 1) * rg) / rows * 0.86, 128), out: Shp[] = [];
+  const gap = 8, rg = 12, w = (W - gap * (cols - 1)) / cols, h = Math.min((H - (rows - 1) * rg) / rows * 0.66, 118), out: Shp[] = [];
   const y0 = (H - (rows * h + (rows - 1) * rg)) / 2;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
     const x = (W - (inRow * w + (inRow - 1) * gap)) / 2 + c * (w + gap);
     const y = y0 + r * (h + rg);
-    const a = Math.min(h * 0.24, w * 0.14);
-    out.push(NB(nd, "homePlate", x, y, w, h, i, { tb: [x + 6, y + 4, Math.max(18, w - a - 10), Math.max(18, h - 8)] }));
+    const a = Math.min(h * 0.30, w * 0.17);
+    out.push(NB(nd, "homePlate", x, y, w, h, i, { tb: [x + 8, y + 6, Math.max(18, w - a - 14), Math.max(18, h - 12)] }));
   });
   return out;
 };
 const timeline = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
-  const n = nodes.length, w = W / n, ym = H / 2, out: Shp[] = [{ kind: "rightArrow", x: 0, y: ym - 12, w: W, h: 24, role: "bg", ci: 0, noText: true, arrow: true }];
+  const n = nodes.length, w = W / n, ym = H / 2, ah = 14;
+  const out: Shp[] = [{ kind: "rightArrow", x: 0, y: ym - ah / 2, w: W, h: ah, role: "bg", ci: 0, noText: true, arrow: true }];
   const topCount = Math.ceil(n / 2), botCount = Math.floor(n / 2);
-  const topW = Math.min(200, Math.max(24, (W - Math.max(0, topCount - 1) * 6 - 4) / Math.max(1, topCount)));
-  const botW = botCount ? Math.min(200, Math.max(24, (W - Math.max(0, botCount - 1) * 6 - 4) / botCount)) : topW;
+  const topW = Math.min(196, Math.max(24, (W - Math.max(0, topCount - 1) * 8 - 8) / Math.max(1, topCount)));
+  const botW = botCount ? Math.min(196, Math.max(24, (W - Math.max(0, botCount - 1) * 8 - 8) / botCount)) : topW;
   nodes.forEach((nd, i) => {
     const cx = i * w + w / 2, up = i % 2 === 0;
     const rowIdx = Math.floor(i / 2), rowCnt = up ? topCount : botCount;
-    const bw = Math.min(circle ? w * 1.72 : Math.min(W * 0.34, w * 1.75), up ? topW : botW);
-    const slotW = (W - 4) / Math.max(1, rowCnt);
-    const slotBx = 2 + rowIdx * slotW + (slotW - bw) / 2;
-    const bx = n > 5 ? slotBx : Math.max(2, Math.min(W - bw - 2, cx - bw / 2));
-    out.push({ kind: "ellipse", x: cx - 10, y: ym - 10, w: 20, h: 20, role: "accent", ci: i, noText: true, arrow: true });
-    if (circle) out.push(LINE([[cx, up ? ym - 10 : ym + 10], [bx + bw / 2, up ? ym - H * 0.13 : ym + H * 0.13]], i));
-    if (circle) out.push(N(nd, "round", bx, up ? H * 0.04 : ym + H * 0.13, bw, H * 0.32, i, { bullets: bulletsOf(nd) }));
-    else out.push({ nid: nd.id, kind: "rect", x: bx, y: up ? H * 0.04 : ym + 20, w: bw, h: H * 0.38, role: "label", ci: i, text: nd.text, bullets: bulletsOf(nd), va: up ? "b" : "t" });
+    const bw = Math.min(circle ? w * 1.68 : Math.min(W * 0.34, w * 1.72), up ? topW : botW);
+    const slotW = (W - 8) / Math.max(1, rowCnt);
+    const slotBx = 4 + rowIdx * slotW + (slotW - bw) / 2;
+    const rawBx = Math.max(4, Math.min(W - bw - 4, cx - bw / 2));
+    const bx = n >= 4 ? slotBx : rawBx;
+    const bcx = bx + bw / 2;
+    const boxY = up ? H * 0.06 : ym + H * 0.14;
+    const boxH = H * 0.30;
+    const edgeY = up ? boxY + boxH : boxY;
+    const dotEdgeY = up ? ym - 9 : ym + 9;
+    if (Math.abs(bcx - cx) < 4) {
+      out.push(LINE([[cx, dotEdgeY], [cx, up ? edgeY : edgeY]], i, { lineW: 1.5, op: 0.7 }));
+    } else {
+      const midY = (dotEdgeY + edgeY) / 2;
+      out.push(LINE([[cx, dotEdgeY], [cx, midY], [bcx, midY], [bcx, edgeY]], i, { lineW: 1.5, op: 0.7 }));
+    }
+    out.push({ kind: "ellipse", x: cx - 9, y: ym - 9, w: 18, h: 18, role: "accent", ci: i, noText: true, arrow: true });
+    if (circle) out.push(N(nd, "round", bx, boxY, bw, boxH, i, { bullets: bulletsOf(nd) }));
+    else out.push({ nid: nd.id, kind: "rect", x: bx, y: up ? H * 0.06 : ym + 22, w: bw, h: H * 0.36, role: "label", ci: i, text: nd.text, bullets: bulletsOf(nd), va: up ? "b" : "t", bold: false });
   });
   return out;
 };
@@ -448,7 +502,7 @@ const steps = (up: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
   const n = nodes.length;
   if (n > 6) {
     // Two-band diagonal progression so dense steps (>=7) remain wide and legible (>= 9px).
-    const cols = Math.ceil(n / 2), cg = 10, rg = 16;
+    const cols = Math.ceil(n / 2), cg = 12, rg = 16;
     const w = (W - (cols - 1) * cg) / cols, h = Math.min((H - rg - 24) / 2, 108);
     const out: Shp[] = [];
     nodes.forEach((nd, i) => {
@@ -458,23 +512,38 @@ const steps = (up: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
       const slope = inRow > 1 ? ((up ? inRow - 1 - c : c) / (inRow - 1)) * 12 : 0;
       const y = (H - (2 * h + rg + 12)) / 2 + r * (h + rg) + slope;
       out.push(NB(nd, "rect", x, y, w, h, i));
-      if (i < n - 1 && c < inRow - 1) out.push(C("rightArrow", x + w + 1, y + h / 2 - 5, cg - 2, 10, i));
+      if (i < n - 1 && c < inRow - 1) out.push(C("rightArrow", x + w + 2, y + h / 2 - 5, cg - 4, 10, i));
     });
     return out;
   }
-  const w = W / (n * 1.0 + 0.2), h = Math.max(44, Math.min(H / (n + 0.5) * 1.25, 86)), out: Shp[] = [];
+  const gapX = n > 1 ? Math.min(28, W * 0.05) : 0;
+  const w = n === 1 ? Math.min(W * 0.6, 260) : (W - (n - 1) * gapX) / n;
+  const h = Math.max(46, Math.min((H - 12) / (n * 0.9 + 0.3), 84));
+  const stepY = n > 1 ? (H - h - 8) / (n - 1) : 0;
+  const out: Shp[] = [];
   nodes.forEach((nd, i) => {
     const k = up ? i : n - 1 - i;
-    const x = i * (W - w * 1.05) / Math.max(1, n - 1), y = H - h - k * ((H - h) / Math.max(1, n - 1));
-    out.push(NB(nd, "rect", n === 1 ? (W - w) / 2 : x, n === 1 ? (H - h) / 2 : y, w * 1.05, h, i));
-    if (i < n - 1) out.push(C(up ? "upArrow" : "downArrow", x + w * 1.05 / 2 - 9 + w * 0.5, up ? y - 22 : y + h + 2, 18, 20, i, { rot: 0 }));
+    const x = n === 1 ? (W - w) / 2 : i * (w + gapX);
+    const y = n === 1 ? (H - h) / 2 : H - 4 - h - k * stepY;
+    if (i < n - 1) {
+      const nk = up ? i + 1 : n - 2 - i;
+      const nx = (i + 1) * (w + gapX);
+      const ny = H - 4 - h - nk * stepY;
+      const mx = x + w + gapX / 2;
+      out.push(LINE([[x + w, y + h / 2], [mx, y + h / 2], [mx, ny + h / 2], [nx, ny + h / 2]], i, { lineW: 2.5, op: 0.55 }));
+      const aw = Math.min(gapX * 0.72, 16), ah = Math.min(18, Math.max(12, Math.abs(stepY) * 0.5));
+      out.push(C(up ? "upArrow" : "downArrow", mx - aw / 2, (y + ny + h) / 2 - ah / 2, aw, ah, i));
+    }
+    out.push(NB(nd, "round", x, y, w, h, i));
   });
   return out;
 };
 const snake = (round: boolean): LayoutDef["build"] => ({ nodes, W, H }) => {
   const n = nodes.length;
   let cols = Math.max(1, Math.min(n, Math.round(Math.sqrt((n * W) / (H * 1.3))))); if (n <= 4) cols = n <= 3 ? n : 2; if (n >= 5 && n <= 6) cols = 3;
-  const rows = Math.ceil(n / cols), gf = 0.38, w = Math.min(W / (cols + (cols - 1) * gf), (H / (rows + (rows - 1) * gf)) / (round ? 1 : 0.6)), h = round ? w : w * 0.6, gx = w * gf, gy = h * (round ? 0.38 : 0.45), out: Shp[] = [];
+  const rows = Math.ceil(n / cols), gf = 0.38, gyF = round ? 0.38 : 0.45, asp = round ? 1 : 0.6;
+  const w = Math.min(W / (cols + (cols - 1) * gf), (H / (rows + (rows - 1) * gyF)) / asp);
+  const h = w * asp, gx = w * gf, gy = h * gyF, out: Shp[] = [];
   const x0 = (W - (cols * w + (cols - 1) * gx)) / 2, y0 = (H - (rows * h + (rows - 1) * gy)) / 2;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), cI = i % cols, c = r % 2 ? cols - 1 - cI : cI, x = x0 + c * (w + gx), y = y0 + r * (h + gy);
@@ -558,50 +627,65 @@ const cycleBuild = (kind: "basic" | "text" | "block" | "nondir" | "cont" | "mult
   const wide = W > H * 1.15 && n >= 4;
   if (kind === "block" && wide) {
     const cx = W / 2, cy = H / 2;
-    const bw = Math.min(W * 0.28, Math.max(66, (2 * (W * 0.4 + H * 0.38)) / n * 0.64));
-    const bh = Math.min(H * 0.3, Math.max(42, bw * 0.66));
-    const Rx = Math.max(20, W / 2 - bw / 2 - 4), Ry = Math.max(20, H / 2 - bh / 2 - 4);
-    nodes.forEach((nd, i) => {
+    const perim = 2 * Math.PI * Math.sqrt(((W * 0.4) ** 2 + (H * 0.36) ** 2) / 2);
+    const bw = Math.min(W * 0.28, Math.max(70, (perim / n) * 0.56));
+    const bh = Math.min(H * 0.24, Math.max(42, bw * 0.58));
+    const Rx = Math.max(20, W / 2 - bw / 2 - 8), Ry = Math.max(20, H / 2 - bh / 2 - 8);
+    const pts = nodes.map((_, i) => {
       const a = (i * 360) / n, rad = ((a - 90) * Math.PI) / 180;
-      const px = cx + Rx * Math.cos(rad), py = cy + Ry * Math.sin(rad);
-      out.push(NB(nd, "round", px - bw / 2, py - bh / 2, bw, bh, i));
+      return { x: cx + Rx * Math.cos(rad), y: cy + Ry * Math.sin(rad) };
+    });
+    nodes.forEach((nd, i) => {
+      const p0 = pts[i], p1 = pts[(i + 1) % n];
       if (n > 1) {
-        const am = ((i + 0.5) * 360) / n, rm = ((am - 90) * Math.PI) / 180;
-        const ax = cx + Rx * 0.86 * Math.cos(rm), ay = cy + Ry * 0.86 * Math.sin(rm), s = Math.min(20, bh * 0.34);
-        out.push(C("rightArrow", ax - s * 0.6, ay - s * 0.5, s * 1.2, s, i, { rot: am }));
+        const dx = p1.x - p0.x, dy = p1.y - p0.y;
+        const dist = Math.hypot(dx, dy);
+        const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
+        const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+        const len = Math.max(14, Math.min(32, dist * 0.22));
+        const th = Math.min(18, len * 0.62);
+        out.push(C("rightArrow", mx - len / 2, my - th / 2, len, th, i, { rot: ang }));
       }
+      out.push(NB(nd, "round", p0.x - bw / 2, p0.y - bh / 2, bw, bh, i));
     });
     return out;
   }
-  const { cx, cy, R, d } = ring(n, W, H, kind === "block" ? 0.5 : 0.52);
-  if (kind === "nondir" && n > 1) out.push({ kind: "path", x: cx - R, y: cy - R, w: 2 * R, h: 2 * R, d: `M${cx - R} ${cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`, role: "line", ci: 0, noText: true, arrow: true, op: 0.5 });
+  const { cx, cy, R, d } = ring(n, W, H, kind === "block" ? 0.54 : kind === "basic" ? 0.6 : kind === "cont" ? 0.48 : 0.54);
+  if (kind === "nondir" && n > 1) out.push({ kind: "path", x: cx - R, y: cy - R, w: 2 * R, h: 2 * R, d: `M${cx - R} ${cy}a${R} ${R} 0 1 0 ${2 * R} 0a${R} ${R} 0 1 0 ${-2 * R} 0`, role: "line", ci: 0, noText: true, arrow: true, op: 0.65, lineW: 2.5 });
   nodes.forEach((nd, i) => {
     const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
-    if (kind === "block") { const bw = d * 1.08, bh = d * 0.8; out.push(NB(nd, "round", px - bw / 2, py - bh / 2, bw, bh, i)); }
-    else if (kind === "text") out.push(N(nd, "ellipse", px - d / 2, py - d / 2, d, d, i, { role: "child" }));
-    else out.push(NB(nd, "ellipse", px - d / 2, py - d / 2, d, d, i));
     if (n > 1 && kind !== "nondir") {
-      const half = (180 / n);
-      if (kind === "cont" || kind === "text") {
-        const gapA = (d / 2 + 8) / R * (180 / Math.PI);
-        out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d: ringArrow(cx, cy, R, Math.max(10, d * 0.28), a + gapA, a + 360 / n - gapA), role: "conn", ci: i, noText: true, arrow: true });
+      const half = 180 / n;
+      if (kind === "cont" || kind === "text" || kind === "basic") {
+        const gapA = ((d / 2 + (kind === "basic" ? 9 : 6)) / Math.max(1, R)) * (180 / Math.PI);
+        const th = kind === "basic" ? Math.max(7, Math.min(11, d * 0.14)) : kind === "cont" ? Math.max(14, Math.min(24, d * 0.30)) : Math.max(10, Math.min(18, d * 0.22));
+        const arrowD = ringArrow(cx, cy, R, th, a + gapA, a + 360 / n - gapA);
+        if (arrowD) out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d: arrowD, role: "conn", ci: i, noText: true, arrow: true });
       } else {
-        const [ax, ay] = polar(cx, cy, R, a + half), s = d * 0.32;
-        if (kind === "multi") { out.push(C("rightArrow", ax - s * 0.6, ay - s * 0.55, s * 1.2, s * 0.5, i, { rot: a + half })); out.push(C("leftArrow", ax - s * 0.6, ay + s * 0.05, s * 1.2, s * 0.5, i, { rot: a + half })); }
-        else out.push(C("rightArrow", ax - s * 0.6, ay - s * 0.5, s * 1.2, s, i, { rot: a + half }));
+        const [ax, ay] = polar(cx, cy, R, a + half), s = Math.max(14, Math.min(26, d * 0.34));
+        if (kind === "multi") { out.push(C("rightArrow", ax - s * 0.65, ay - s * 0.52, s * 1.3, s * 0.44, i, { rot: a + half })); out.push(C("leftArrow", ax - s * 0.65, ay + s * 0.08, s * 1.3, s * 0.44, i, { rot: a + half })); }
+        else out.push(C("rightArrow", ax - s * 0.65, ay - s * 0.45, s * 1.3, s * 0.9, i, { rot: a + half }));
       }
     }
+    if (kind === "block") { const bw = d * 1.12, bh = d * 0.78; out.push(NB(nd, "round", px - bw / 2, py - bh / 2, bw, bh, i)); }
+    else if (kind === "text") out.push(N(nd, "ellipse", px - d / 2, py - d / 2, d, d, i, { role: "child" }));
+    else out.push(NB(nd, "ellipse", px - d / 2, py - d / 2, d, d, i));
   });
   return out;
 };
 const segCycle: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 6, r0 = R * 0.44, gap = n > 1 ? 3.5 : 0, out: Shp[] = [];
+  const n = nodes.length, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 6, r0 = R * 0.34, gap = n > 1 ? 3.5 : 0, out: Shp[] = [];
   nodes.forEach((nd, i) => {
     const a0 = (i * 360) / n + gap, a1 = ((i + 1) * 360) / n - gap, am = (a0 + a1) / 2;
     const bb = n === 1 ? { x: cx - R, y: cy - R, w: 2 * R, h: 2 * R } : sectorBox(cx, cy, r0, R, a0, a1);
-    const [tx, ty] = polar(cx, cy, (R + r0) / 2, am);
-    const chord = 2 * ((R + r0) / 2) * Math.sin(Math.PI / Math.max(2, n));
-    const bw = Math.max(36, Math.min(R * 0.62, chord * 0.66)), bh = Math.max(24, Math.min((R - r0) * 0.62, bw * 0.56));
+    const halfSpanRad = ((a1 - a0) / 2) * (Math.PI / 180);
+    const rMid = (R + r0) / 2 + (n <= 3 ? (R - r0) * 0.04 : 0);
+    const [tx, ty] = polar(cx, cy, rMid, am);
+    const safeChord = n === 1 ? (R - r0) * 1.05 : 2 * Math.max(r0 + 8, rMid * 0.86) * Math.sin(Math.min(Math.PI / 2, halfSpanRad * 0.72));
+    const maxCornerR = R - 14;
+    const maxRadW = 2 * Math.sqrt(Math.max(16, maxCornerR * maxCornerR - rMid * rMid));
+    const bw = Math.max(30, Math.min(safeChord, maxRadW, R * 0.64));
+    const bh = Math.max(20, Math.min((R - r0) * 0.5, bw * 0.56));
     out.push(N(nd, "path", bb.x, bb.y, bb.w, bb.h, i, { d: n === 1 ? sector(cx, cy, r0, R, 0, 359.9) : sector(cx, cy, r0, R, a0, a1), tb: [tx - bw / 2, ty - bh / 2, bw, bh] }));
   });
   return out;
@@ -611,9 +695,12 @@ const pie: LayoutDef["build"] = ({ nodes, W, H }) => {
   nodes.forEach((nd, i) => {
     const a0 = (i * 360) / n, a1 = ((i + 1) * 360) / n, am = (a0 + a1) / 2;
     const bb = n === 1 ? { x: cx - R, y: cy - R, w: 2 * R, h: 2 * R } : sectorBox(cx, cy, 0, R, a0, a1);
-    const [tx, ty] = polar(cx, cy, R * 0.68, am);
-    const chord = 2 * R * 0.68 * Math.sin(Math.PI / Math.max(2, n));
-    const bw = Math.max(28, Math.min(R * 0.62, chord * 0.72)), bh = Math.max(20, Math.min(R * 0.42, bw * 0.62));
+    const rMid = n === 1 ? 0 : R * 0.62;
+    const [tx, ty] = n === 1 ? [cx, cy] : polar(cx, cy, rMid, am);
+    const halfSpanRad = ((a1 - a0) / 2) * (Math.PI / 180);
+    const chord = n === 1 ? R * 1.3 : 2 * rMid * Math.sin(Math.min(Math.PI / 2, halfSpanRad * 0.8));
+    const maxRadW = n === 1 ? R * 1.3 : 2 * Math.sqrt(Math.max(16, (R - 8) * (R - 8) - rMid * rMid));
+    const bw = Math.max(28, Math.min(R * 0.62, chord * 0.86, maxRadW)), bh = Math.max(20, Math.min(R * 0.42, bw * 0.68));
     out.push(N(nd, "path", bb.x, bb.y, bb.w, bb.h, i, { d: n === 1 ? sector(cx, cy, 0, R, 0, 359.9) : sector(cx, cy, 0, R, a0, a1), tb: [tx - bw / 2, ty - bh / 2, bw, bh] }));
   });
   return out;
@@ -623,12 +710,16 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
   const { c, around } = radialItems(nodes), n = around.length, out: Shp[] = [];
   const R0 = Math.min(W, H) / 2, cx = W / 2, cy = H / 2;
   if (kind === "venn") {
-    const cd = R0 * 0.78, od = n ? Math.min(R0 * 0.56, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.7) : 0, R = R0 - od / 2 - 3;
+    const cd = R0 * 0.72;
+    const od = n ? Math.min(R0 * 0.62, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.68) : 0;
+    const R = n ? Math.min(R0 - od / 2 - 4, cd * 0.42 + od * 0.26) : 0;
     around.forEach((nd, i) => {
       const a = (i * 360) / n, [px, py] = polar(cx, cy, R, a);
-      out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text, op: 0.6, ta: "c" });
+      const [tx, ty] = polar(cx, cy, R + od * 0.18, a);
+      const tw = od * 0.62, th = od * 0.44;
+      out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text, op: 0.65, ta: "c", tb: [tx - tw / 2, ty - th / 2, tw, th] });
     });
-    out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, op: 0.9 });
+    out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, op: 0.85 });
     return out;
   }
   const cd = R0 * (kind === "conv" ? 0.5 : kind === "diverge" ? 0.6 : 0.68);
@@ -660,7 +751,7 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
       const px = cx + Rx * Math.cos(rad), py = cy + Ry * Math.sin(rad);
       const s = Math.max(12, Math.min(26, (Math.min(Rx, Ry) - cd / 2 - rh / 2) * 0.75));
       const [ax, ay] = polar(cx, cy, cd / 2 + s * 0.55 + 2, a);
-      out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: a + 270 }));
+      out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: a + 90 }));
       out.push({ nid: nd.id, kind: "round", x: px - rw / 2, y: py - rh / 2, w: rw, h: rh, role: "child", ci: i + 1, text: nd.text });
     });
     out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text });
@@ -671,7 +762,7 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
     const gap = R - cd / 2 - od / 2;
     if (gap > 10) {
       const [ax, ay] = polar(cx, cy, cd / 2 + gap / 2, a), s = Math.min(gap * 0.78, 28);
-      out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: a + 90 }));
+      out.push(C("rightArrow", ax - s / 2, ay - s * 0.28, s, s * 0.56, i, { rot: a + 270 }));
     }
     out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text });
   });
@@ -716,12 +807,12 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
         out.push(N(nd, "rect", x, y + capH, w, Math.max(12, h - capH), ci, { bullets: undefined }));
         out.push({ kind: "path", x: x + w * 0.25, y, w: w * 0.5, h: capH, d: `M${x + w * 0.25} ${y + capH}a${w * 0.25} ${capH} 0 0 1 ${w * 0.5} 0z`, role: "accent", ci, noText: true, arrow: true });
       } else if (kind === "picCircle") {
-        const d = Math.max(10, Math.min(h * 0.72, w * 0.26));
-        const gap = 3;
+        const gap = Math.min(3, Math.max(1, w * 0.06));
+        const d = Math.max(8, Math.min(h * 0.72, w * 0.26, Math.max(8, w - gap - 10)));
         const cx = x + d + gap;
-        const cw = Math.max(18, w - d - gap);
+        const cw = Math.max(10, w - d - gap);
         out.push({ nid: nd.id, kind: "ellipse", x, y: y + (h - d) / 2, w: d, h: d, role: "accent", ci, pic: true, noText: true });
-        out.push(N(nd, nodeKind, cx, y + h * 0.04, cw, h * 0.92, ci, { role: "child", ta: "l", bullets: undefined, tb: [cx + 3, y + h * 0.08, Math.max(14, cw - 6), h * 0.84] }));
+        out.push(N(nd, nodeKind, cx, y + h * 0.04, cw, h * 0.92, ci, { role: "child", ta: "l", bullets: undefined, tb: [cx + Math.min(3, cw * 0.08), y + h * 0.08, Math.max(8, cw - Math.min(6, cw * 0.16)), Math.max(10, h * 0.84)] }));
       } else {
         out.push(N(nd, nodeKind, x, y, w, h, ci, { bullets: undefined }));
       }
@@ -744,32 +835,47 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
       return out;
     }
     const hasAsst = roots.some((r) => r.kids.some((k) => k.asst));
-    const rootRowH = Math.min(kind === "nameTitle" ? 56 : 50, H * (maxKids ? 0.24 : 0.45));
-    const colsPerRoot = rootCount <= 2 ? 2 : 1;
+    const colsPerRow = rootCount > 4 && (W - (rootCount - 1) * cg) / rootCount < 64 ? Math.ceil(rootCount / 2) : rootCount;
+    const gRows = Math.ceil(rootCount / colsPerRow);
+    const gRowGap = gRows > 1 ? 12 : 0;
+    const gRowH = (H - (gRows - 1) * gRowGap) / gRows;
+    const rootRowH = Math.min(kind === "nameTitle" ? 56 : 50, gRowH * (maxKids ? (gRows > 1 ? 0.38 : 0.24) : 0.45));
+    const colsPerRoot = colsPerRow <= 2 ? 2 : 1;
     const subRows = maxKids ? Math.ceil(maxKids / colsPerRoot) : 0;
-    const groupW = (W - (rootCount - 1) * cg) / rootCount;
+    const groupW = (W - (colsPerRow - 1) * cg) / colsPerRow;
     const nw = Math.min(groupW * 0.94, 150);
     const conns: [number, number][][] = [];
-    const availKidsH = Math.max(24, H - rootRowH - (hasAsst ? 14 : 18));
-    const kidH = subRows ? Math.min(48, (availKidsH - Math.max(0, subRows - 1) * rg) / subRows) : 0;
+    const stemGap = gRows > 1 ? 10 : 16;
+    const availKidsH = Math.max(20, gRowH - rootRowH - (gRows > 1 ? stemGap + 2 : hasAsst ? 14 : 18));
+    const kidRg = gRows > 1 ? 5 : rg;
+    const kidH = subRows ? Math.min(48, (availKidsH - Math.max(0, subRows - 1) * kidRg) / subRows) : 0;
     const kidW = Math.min((groupW - (colsPerRoot - 1) * 6) / colsPerRoot, 140);
-    const topY = Math.max(4, (H - (rootRowH + (subRows ? 16 + subRows * kidH + (subRows - 1) * rg : 0))) / 2);
-    if (kind === "labeled") {
-      out.push({ kind: "rect", x: 0, y: topY - 4, w: W, h: rootRowH + 8, role: "bg", ci: 0, noText: true, arrow: true });
-      if (subRows) out.push({ kind: "rect", x: 0, y: topY + rootRowH + 12, w: W, h: subRows * kidH + (subRows - 1) * rg + 8, role: "bg", ci: 1, noText: true, arrow: true });
+    const blockH = rootRowH + (subRows ? stemGap + subRows * kidH + (subRows - 1) * kidRg : 0);
+    const topY0 = Math.max(0, (gRowH - blockH) / 2);
+    if (kind === "labeled" && gRows === 1) {
+      out.push({ kind: "rect", x: 0, y: Math.max(0, topY0 - 4), w: W, h: rootRowH + 8, role: "bg", ci: 0, noText: true, arrow: true });
+      if (subRows) out.push({ kind: "rect", x: 0, y: topY0 + rootRowH + stemGap - 4, w: W, h: subRows * kidH + (subRows - 1) * kidRg + 8, role: "bg", ci: 1, noText: true, arrow: true });
     }
     roots.forEach((r, ri) => {
-      const gx = ri * (groupW + cg);
+      const gr = Math.floor(ri / colsPerRow), gc = ri % colsPerRow;
+      const inRow = Math.min(colsPerRow, rootCount - gr * colsPerRow);
+      const rowOffX = (W - (inRow * groupW + (inRow - 1) * cg)) / 2;
+      const gx = rowOffX + gc * (groupW + cg);
+      const topY = gr * (gRowH + gRowGap) + topY0;
+      if (kind === "labeled" && gRows > 1 && gc === 0) {
+        out.push({ kind: "rect", x: 0, y: Math.max(0, topY - 2), w: W, h: rootRowH + 4, role: "bg", ci: 0, noText: true, arrow: true });
+        if (subRows) out.push({ kind: "rect", x: 0, y: topY + rootRowH + stemGap - 2, w: W, h: subRows * kidH + (subRows - 1) * kidRg + 4, role: "bg", ci: 1, noText: true, arrow: true });
+      }
       const rx = gx + (groupW - nw) / 2;
       drawNode(r.nd, rx, topY, nw, rootRowH, ri % 6);
       const stemX = rx + nw / 2;
       if (r.kids.length) {
-        const lastY = topY + rootRowH + 16 + (Math.ceil(r.kids.length / colsPerRoot) - 1) * (kidH + rg) + kidH / 2;
+        const lastY = topY + rootRowH + stemGap + (Math.ceil(r.kids.length / colsPerRoot) - 1) * (kidH + kidRg) + kidH / 2;
         conns.push([[stemX, topY + rootRowH], [stemX, lastY]]);
         r.kids.forEach((k, ki) => {
           const sr = Math.floor(ki / colsPerRoot), sc = ki % colsPerRoot;
           const kx = gx + sc * (kidW + 6) + (groupW - (colsPerRoot * kidW + (colsPerRoot - 1) * 6)) / 2;
-          const ky = topY + rootRowH + 16 + sr * (kidH + rg);
+          const ky = topY + rootRowH + stemGap + sr * (kidH + kidRg);
           drawNode(k.nd, kx, ky, kidW, kidH, k.depth);
           conns.push([[stemX, ky + kidH / 2], [kx + kidW / 2, ky + kidH / 2]]);
         });
@@ -798,6 +904,29 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
         out.push(N(r.nd, nodeKind, rx0 + cc * (cw + cg), y0 + rr * (ch + rg), cw, ch, ri % 6, { bullets: undefined }));
       });
       return out;
+    }
+    if (rootCount > 6 && maxKids > 0) {
+      const gCols = 2, gRows = Math.ceil(rootCount / gCols), cg = 14, rg = 8;
+      const gw = (W - (gCols - 1) * cg) / gCols, gh = (H - (gRows - 1) * rg) / gRows;
+      const rw = Math.min(gw * 0.34, 96), rh = Math.min(gh * 0.84, 44);
+      const availW = Math.max(60, gw - rw - 14);
+      const subCols = maxKids > 2 ? 2 : 1, subRows = Math.max(1, Math.ceil(maxKids / subCols));
+      const kw = (availW - (subCols - 1) * 4) / subCols;
+      const kh = Math.min((gh - (subRows - 1) * 3) / subRows, 36);
+      const conns: [number, number][][] = [];
+      roots.forEach((r, ri) => {
+        const gc = Math.floor(ri / gRows), gr = ri % gRows;
+        const gx = gc * (gw + cg), gy = gr * (gh + rg), ry = gy + (gh - rh) / 2;
+        out.push(N(r.nd, nodeKind, gx, ry, rw, rh, ri % 6, { bullets: undefined }));
+        r.kids.forEach((k, ki) => {
+          const sc = Math.floor(ki / subRows), sr = ki % subRows;
+          const kx = gx + rw + 12 + sc * (kw + 4), ky = gy + sr * (kh + 3) + (gh - (subRows * kh + (subRows - 1) * 3)) / 2;
+          out.push(N(k.nd, nodeKind, kx, ky, kw, kh, k.depth, { bullets: undefined }));
+          if (sc === 0) conns.push([[gx + rw, ry + rh / 2], [gx + rw + 6, ry + rh / 2], [gx + rw + 6, ky + kh / 2], [kx, ky + kh / 2]]);
+        });
+      });
+      const lines: Shp = { kind: "path", x: 0, y: 0, w: W, h: H, d: conns.map((c) => "M" + c.map((p) => `${Math.round(p[0] * 10) / 10} ${Math.round(p[1] * 10) / 10}`).join("L")).join(""), role: "line", ci: 0, noText: true, arrow: true };
+      return [lines, ...out];
     }
     const subCols = maxKids > 2 ? 2 : 1;
     const rg = 8, groupH = (H - (rootCount - 1) * rg) / rootCount;
@@ -904,15 +1033,19 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
 const hierLevels: LayoutDef["build"] = ({ nodes, W, H }) => {
   // Horizontal multi-level: header chevrons per level + columns of boxes (2-subcolumn wrap at high leaf density)
   const { roots, leaves, levels } = buildTree(nodes, 3), out: Shp[] = [];
-  const colW = W / levels, hh = 34;
-  for (let d = 0; d < levels; d++) out.push({ kind: "chevron", x: d * colW, y: 0, w: d === levels - 1 ? colW : colW + 8, h: hh, role: "accent", ci: d, noText: true, arrow: true });
-  if (leaves > 6 && levels === 2) {
-    const byDepth: TNode[][] = [[], []];
-    const collect = (t: TNode) => { byDepth[Math.min(1, t.depth)].push(t); t.kids.forEach(collect); };
+  const colW = W / levels, hh = 32;
+  for (let d = 0; d < levels; d++) {
+    out.push({ kind: "rect", x: d * colW + 4, y: hh + 4, w: Math.max(12, colW - 8), h: Math.max(12, H - hh - 8), role: "bg", ci: d, noText: true, arrow: true, op: 0.45 });
+    out.push({ kind: "chevron", x: d * colW, y: 0, w: d === levels - 1 ? colW : colW + 8, h: hh, role: "accent", ci: d, noText: true, arrow: true });
+  }
+  if (leaves > 6 || (H - hh - 8) / Math.max(1, leaves) - 6 < 24) {
+    const byDepth: TNode[][] = Array.from({ length: levels }, () => []);
+    const collect = (t: TNode) => { byDepth[Math.min(levels - 1, t.depth)].push(t); t.kids.forEach(collect); };
     roots.forEach(collect);
-    for (let d = 0; d < 2; d++) {
+    for (let d = 0; d < levels; d++) {
       const list = byDepth[d];
-      const subCols = list.length > 6 ? 2 : 1;
+      if (!list.length) continue;
+      const subCols = list.length > (H < 300 ? 4 : 6) ? 2 : 1;
       const rows = Math.max(1, Math.ceil(list.length / subCols));
       const bw = (colW - 14 - (subCols - 1) * 6) / subCols;
       const bh = Math.min((H - hh - 12 - (rows - 1) * 5) / rows, 46);
@@ -932,44 +1065,72 @@ const hierLevels: LayoutDef["build"] = ({ nodes, W, H }) => {
 
 /* ================= RELATIONSHIP ================= */
 const balance: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const out: Shp[] = [], bw = W * 0.4, bh = H * 0.58, by = H * 0.08;
-  const fulPts: [number, number][] = [[W / 2, H * 0.75], [W / 2 + 26, H * 0.96], [W / 2 - 26, H * 0.96]];
-  const beamPts: [number, number][] = [[W * 0.06, H * 0.69], [W * 0.94, H * 0.69], [W * 0.94, H * 0.74], [W * 0.06, H * 0.74]];
+  const out: Shp[] = [];
+  const beamY = H * 0.72, beamH = 12, baseH = 10;
+  const bw = Math.min(W * 0.40, 230), bh = Math.min(H * 0.56, 195), by = beamY - bh - 6;
+  const fulPts: [number, number][] = [[W / 2, beamY + beamH - 2], [W / 2 + 28, H - baseH - 2], [W / 2 - 28, H - baseH - 2]];
+  out.push({ kind: "round", x: W / 2 - 68, y: H - baseH - 2, w: 136, h: baseH, role: "accent", ci: 0, noText: true, arrow: true });
   out.push({ kind: "poly", ...ptsBox(fulPts), pts: fulPts, role: "accent", ci: 0, noText: true, arrow: true });
-  out.push({ kind: "poly", ...ptsBox(beamPts), pts: beamPts, role: "accent", ci: 0, noText: true, arrow: true });
-  nodes.slice(0, 2).forEach((nd, i) => out.push(NB(nd, "round", i ? W - bw - W * 0.04 : W * 0.04, by, bw, bh, i, { va: "m" })));
+  out.push({ kind: "round", x: W * 0.06, y: beamY, w: W * 0.88, h: beamH, role: "accent", ci: 0, noText: true, arrow: true });
+  out.push({ kind: "ellipse", x: W / 2 - 7, y: beamY - 1, w: 14, h: 14, role: "line", ci: 0, noText: true, arrow: true, lineW: 2, op: 0.7 });
+  nodes.slice(0, 2).forEach((nd, i) => out.push(NB(nd, "round", i ? W * 0.92 - bw : W * 0.08, by, bw, bh, i, { va: "m" })));
   return out;
 };
 const funnel: LayoutDef["build"] = ({ nodes, W, H }) => {
   const out: Shp[] = [], items = nodes.length > 1 ? nodes.slice(0, -1) : [], last = nodes[nodes.length - 1], n = items.length;
-  const fPts: [number, number][] = [[W * 0.22, H * 0.38], [W * 0.78, H * 0.38], [W * 0.56, H * 0.83], [W * 0.44, H * 0.83]];
-  out.push({ kind: "poly", ...ptsBox(fPts), pts: fPts, role: "bg", ci: 0, noText: true, arrow: true });
-  const gap = 6, d = Math.min(H * 0.36, (W * 0.94 - Math.max(0, n - 1) * gap) / Math.max(1, n));
+  const gap = 8, d = Math.min(H * 0.34, (W * 0.72 - Math.max(0, n - 1) * gap) / Math.max(1, n));
   const rowW = n * d + Math.max(0, n - 1) * gap;
-  items.forEach((nd, i) => { const x = (W - rowW) / 2 + i * (d + gap); out.push({ nid: nd.id, kind: "ellipse", x, y: H * 0.02, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.92 }); });
-  out.push(N(last, "round", W * 0.24, H * 0.84, W * 0.52, H * 0.15, n, { bullets: undefined }));
+  const rimY = Math.max(d + 14, H * 0.40), neckY = H * 0.76;
+  const topW = Math.max(rowW * 1.08, W * 0.56);
+  const fPts: [number, number][] = [[W / 2 - topW / 2, rimY], [W / 2 + topW / 2, rimY], [W / 2 + W * 0.08, neckY - 12], [W / 2 + W * 0.08, neckY], [W / 2 - W * 0.08, neckY], [W / 2 - W * 0.08, neckY - 12]];
+  out.push({ kind: "poly", ...ptsBox(fPts), pts: fPts, role: "bg", ci: 0, noText: true, arrow: true });
+  out.push({ kind: "round", x: W / 2 - topW / 2 - 4, y: rimY - 5, w: topW + 8, h: 10, role: "conn", ci: 0, noText: true, arrow: true });
+  items.forEach((nd, i) => {
+    const x = (W - rowW) / 2 + i * (d + gap);
+    out.push({ nid: nd.id, kind: "ellipse", x, y: rimY - d - 10, w: d, h: d, role: "node", ci: i, text: nd.text });
+  });
+  out.push(N(last, "round", W * 0.24, neckY + 6, W * 0.52, Math.max(36, H - neckY - 10), n, { bullets: undefined }));
   return out;
 };
 const gears: LayoutDef["build"] = ({ nodes, W, H }) => {
-  // gear cluster in unit coordinates (R = 1); the cluster is lopsided, so it is FITTED to its own bounding box and centred (it used to overflow the canvas when H > W)
+  // Exact interlocking pitch-circle positions: center distance = (ra + rb) * 0.915 with half-tooth phase offset.
+  const r0 = 0.56, t0 = 12;
+  const r1 = 0.42, t1 = 9;
+  const r2 = 0.37, t2 = 8;
+  const d01 = (r0 + r1) * 0.915, a01 = (-34 * Math.PI) / 180;
+  const d02 = (r0 + r2) * 0.915, a02 = (44 * Math.PI) / 180;
   const U = [
-    { x: -0.85, y: 0, r: 0.52, t: 12, rot: 0 },
-    { x: 0.22, y: -0.44, r: 0.40, t: 9, rot: 20 },
-    { x: 0.28, y: 0.46, r: 0.36, t: 8, rot: 10 },
+    { x: 0, y: 0, r: r0, t: t0, rot: 0 },
+    { x: Math.cos(a01) * d01, y: Math.sin(a01) * d01, r: r1, t: t1, rot: 180 / t1 + 6 },
+    { x: Math.cos(a02) * d02, y: Math.sin(a02) * d02, r: r2, t: t2, rot: 180 / t2 + 12 },
   ].slice(0, Math.min(3, Math.max(1, nodes.length)));
   const x0 = Math.min(...U.map((g) => g.x - g.r)), x1 = Math.max(...U.map((g) => g.x + g.r));
   const y0 = Math.min(...U.map((g) => g.y - g.r)), y1 = Math.max(...U.map((g) => g.y + g.r));
-  const u = 0.96 * Math.min(W / (x1 - x0), H / (y1 - y0));
+  const u = 0.97 * Math.min(W / (x1 - x0), H / (y1 - y0));
   const ox = W / 2 - ((x0 + x1) / 2) * u, oy = H / 2 - ((y0 + y1) / 2) * u;
   const specs = U.map((g) => ({ cx: ox + g.x * u, cy: oy + g.y * u, r: g.r * u, t: g.t, rot: g.rot }));
-  return nodes.slice(0, 3).map((nd, i) => { const s = specs[i]; return N(nd, "path", s.cx - s.r, s.cy - s.r, 2 * s.r, 2 * s.r, i, { d: gearPath(s.cx, s.cy, s.r, s.t, s.rot), tb: [s.cx - s.r * 0.45, s.cy - s.r * 0.3, s.r * 0.9, s.r * 0.6] }); });
+  const out: Shp[] = [];
+  nodes.slice(0, 3).forEach((nd, i) => {
+    const s = specs[i];
+    out.push(N(nd, "path", s.cx - s.r, s.cy - s.r, 2 * s.r, 2 * s.r, i, { d: gearPath(s.cx, s.cy, s.r, s.t, s.rot, false), tb: [s.cx - s.r * 0.62, s.cy - s.r * 0.42, s.r * 1.24, s.r * 0.84] }));
+    const ir = s.r * 0.72;
+    out.push({ kind: "ellipse", x: s.cx - ir, y: s.cy - ir, w: 2 * ir, h: 2 * ir, role: "line", ci: i, noText: true, arrow: true, op: 0.28, lineW: 1.5 });
+  });
+  return out;
 };
 const arrowsRel = (kind: "opposing" | "conv" | "div" | "counter"): LayoutDef["build"] => ({ nodes, W, H }) => {
   const out: Shp[] = [];
   if (kind === "opposing" || kind === "counter") {
     const [a, b] = nodes;
-    if (kind === "opposing") { if (a) out.push(NB(a, "rightArrow", 0, H * 0.06, W, H * 0.4, 0)); if (b) out.push(NB(b, "leftArrow", 0, H * 0.54, W, H * 0.4, 1)); }
-    else { if (a) out.push(NB(a, "upArrow", 0, 0, W * 0.4, H, 0)); if (b) out.push(NB(b, "downArrow", W * 0.6, 0, W * 0.4, H, 1)); if (a) out.push({ kind: "rect", x: W * 0.42, y: 0, w: W * 0.16, h: H, role: "label", ci: 0, noText: true, arrow: true }); }
+    if (kind === "opposing") {
+      const ah = Math.min(H * 0.36, 114), aw = Math.min(W * 0.92, 520), x0 = (W - aw) / 2, gap = Math.min(26, H * 0.08);
+      if (a) out.push(NB(a, "rightArrow", x0, H / 2 - gap / 2 - ah, aw, ah, 0));
+      if (b) out.push(NB(b, "leftArrow", x0, H / 2 + gap / 2, aw, ah, 1));
+    } else {
+      const aw = Math.min(W * 0.38, 224), ah = Math.min(H * 0.92, 336), gap = Math.min(40, W * 0.09), y0 = (H - ah) / 2;
+      if (a) out.push(NB(a, "upArrow", W / 2 - gap / 2 - aw, y0, aw, ah, 0));
+      if (b) out.push(NB(b, "downArrow", W / 2 + gap / 2, y0, aw, ah, 1));
+    }
     return out;
   }
   const items = kind === "conv" ? nodes.slice(0, -1) : nodes.slice(1), hub = kind === "conv" ? nodes[nodes.length - 1] : nodes[0], n = Math.max(1, items.length);
@@ -996,29 +1157,49 @@ const venn = (kind: "basic" | "linear" | "stacked"): LayoutDef["build"] => ({ no
       const d = D * (1 - (i * 0.8) / Math.max(1, n));
       const ex = (W - D) / 2 + (D - d) / 2, ey = (H - D) / 2 + (D - d);
       const isLast = i === n - 1;
-      const tbH = isLast ? d * 0.52 : Math.max(14, stepY - 4);
-      const tbY = isLast ? ey + (d - tbH) / 2 : ey + 2;
-      out.push({ nid: nd.id, kind: "ellipse", x: ex, y: ey, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.7, tb: [ex + d * 0.24, tbY, d * 0.52, tbH], va: isLast ? "m" : "t" });
+      const topPad = isLast ? 0 : Math.max(6, Math.min(12, stepY * 0.16));
+      const tbH = isLast ? d * 0.56 : Math.max(14, stepY - topPad - 2);
+      const tbY = isLast ? ey + (d - tbH) / 2 : ey + topPad;
+      const tbW = isLast ? d * 0.6 : d * 0.44;
+      out.push({ nid: nd.id, kind: "ellipse", x: ex, y: ey, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.7, tb: [ex + (d - tbW) / 2, tbY, tbW, tbH], va: isLast ? "m" : "m" });
     });
     return out;
   }
   if (kind === "linear" || n <= 2) {
     const d = Math.min(H * 0.9, W / (n * 0.7 + 0.3)), step = d * 0.7;
-    nodes.forEach((nd, i) => out.push({ nid: nd.id, kind: "ellipse", x: (W - (step * (n - 1) + d)) / 2 + i * step, y: (H - d) / 2, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.65, tb: [(W - (step * (n - 1) + d)) / 2 + i * step + (i === 0 ? d * 0.12 : i === n - 1 ? d * 0.4 : d * 0.32), (H - d) / 2 + d * 0.3, d * (n === 1 ? 0.7 : 0.46), d * 0.4] }));
+    const xStart = (W - (step * (n - 1) + d)) / 2;
+    nodes.forEach((nd, i) => {
+      const ex = xStart + i * step, ey = (H - d) / 2;
+      const tbW = n === 1 ? d * 0.68 : i === 0 || i === n - 1 ? d * 0.54 : d * 0.38;
+      const tbX = n === 1 ? ex + (d - tbW) / 2 : i === 0 ? ex + d * 0.08 : i === n - 1 ? ex + d - d * 0.08 - tbW : ex + (d - tbW) / 2;
+      const tbH = d * (n === 1 ? 0.6 : 0.56);
+      out.push({ nid: nd.id, kind: "ellipse", x: ex, y: ey, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.65, tb: [tbX, ey + (d - tbH) / 2, tbW, tbH] });
+    });
     return out;
   }
-  const R0 = Math.min(W, H) / 2, d = R0 * (n === 3 ? 1.1 : 0.9), R = R0 - d / 2 + (n === 3 ? 4 : 0);
-  nodes.forEach((nd, i) => { const [px, py] = polar(W / 2, H / 2, R * (n === 3 ? 0.62 : 0.8), (i * 360) / n); out.push({ nid: nd.id, kind: "ellipse", x: px - d / 2, y: py - d / 2, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.6, tb: (() => { const [tx, ty] = polar(W / 2, H / 2, R * (n === 3 ? 0.9 : 1.08), (i * 360) / n); return [tx - d * 0.25, ty - d * 0.14, d * 0.5, d * 0.28] as [number, number, number, number]; })() }); });
+  const R0 = Math.min(W, H) / 2, d = R0 * (n === 3 ? 1.06 : 0.88), R = R0 - d / 2 + (n === 3 ? 2 : 0);
+  nodes.forEach((nd, i) => {
+    const a = (i * 360) / n;
+    const [px, py] = polar(W / 2, H / 2, R * (n === 3 ? 0.62 : 0.82), a);
+    const [tx, ty] = polar(W / 2, H / 2, R * (n === 3 ? 1.0 : 1.06), a);
+    const tw = d * (n === 3 ? 0.44 : n === 4 ? 0.42 : 0.38);
+    const th = d * (n === 3 ? 0.34 : n === 4 ? 0.34 : 0.3);
+    out.push({ nid: nd.id, kind: "ellipse", x: px - d / 2, y: py - d / 2, w: d, h: d, role: "node", ci: i, text: nd.text, op: 0.6, tb: [tx - tw / 2, ty - th / 2, tw, th] });
+  });
   return out;
 };
 const target: LayoutDef["build"] = ({ nodes, W, H }) => {
-  const n = nodes.length, D = Math.min(H, W * 0.55), out: Shp[] = [], cx = D / 2 + 4, cy = H / 2;
+  const n = nodes.length, D = Math.min(H * 0.92, W * 0.50), out: Shp[] = [], cx = D / 2 + 12, cy = H / 2;
   for (let i = 0; i < n; i++) { const d = D * (1 - i / n), x = cx - d / 2, y = cy + D / 2 - d; out.push({ nid: nodes[i].id, kind: "ellipse", x, y, w: d, h: d, role: "node", ci: i, noText: true, text: "" }); }
+  const lh = Math.min((H - 16) / n, 54);
+  const yStart = (H - n * lh) / 2;
   nodes.forEach((nd, i) => {
-    const d = D * (1 - i / n), ty = cy + D / 2 - d + (d / n) * 0.5, lh = Math.min(H / n, 60);
-    const ly = (H - n * lh) / 2 + i * lh + lh / 2;
-    out.push(LINE([[cx, ty], [D + 24, ly]], i, { op: 0.7 }));
-    out.push({ nid: nd.id, kind: "rect", x: D + 28, y: ly - lh / 2, w: W - D - 32, h: lh, role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
+    const d = D * (1 - i / n), ty = cy + D / 2 - d + Math.min(d / 2, (D / n) * 0.52);
+    const ly = yStart + i * lh + lh / 2;
+    const lx0 = cx + D / 2 + 22;
+    out.push(LINE([[cx, ty], [lx0 - 10, ty], [lx0 - 10, ly], [lx0, ly]], i, { lineW: 1.5, op: 0.72 }));
+    out.push({ kind: "ellipse", x: cx - 5, y: ty - 5, w: 10, h: 10, role: "accent", ci: i, noText: true, arrow: true });
+    out.push({ nid: nd.id, kind: "rect", x: lx0 + 4, y: ly - lh / 2 + 2, w: Math.max(24, W - lx0 - 10), h: Math.max(16, lh - 4), role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
   });
   return out;
 };
@@ -1045,10 +1226,18 @@ const matrix = (kind: "basic" | "titled" | "grid" | "cycle"): LayoutDef["build"]
     return out;
   }
   if (kind === "cycle") {
-    const r = Math.min(W, H) * 0.14, gapX = r * 2 + 12, gapY = r * 2 + 12;
-    const w = (W - gapX) / 2, h = (H - gapY) / 2;
+    const ringR = Math.min(W, H) * 0.16, th = Math.max(10, ringR * 0.34);
+    const gapX = ringR * 2 + th * 1.4 + 12, gapY = ringR * 2 + th * 1.4 + 12;
+    const w = Math.max(40, (W - gapX) / 2), h = Math.max(32, (H - gapY) / 2);
     q.forEach((nd, i) => out.push(NB(nd, "round", cells[i][0] * (w + gapX), cells[i][1] * (h + gapY), w, h, i)));
-    out.push({ kind: "ellipse", x: W / 2 - r, y: H / 2 - r, w: r * 2, h: r * 2, role: "accent", ci: 4, noText: true, arrow: true });
+    const cx = W / 2, cy = H / 2;
+    for (let i = 0; i < 4; i++) {
+      const a0 = i * 90 + 10, a1 = (i + 1) * 90 - 10;
+      const d = ringArrow(cx, cy, ringR, th, a0, a1);
+      if (d) out.push({ kind: "path", x: 0, y: 0, w: W, h: H, d, role: "conn", ci: i, noText: true, arrow: true });
+    }
+    const hub = ringR * 0.56;
+    out.push({ kind: "ellipse", x: cx - hub, y: cy - hub, w: hub * 2, h: hub * 2, role: "accent", ci: 0, noText: true, arrow: true });
     return out;
   }
   const g = kind === "grid" ? 0 : 8, w = Math.min((W - g) / 2, ((H - g) / 2) / 0.7), h = Math.min(w * 0.7, (H - g) / 2), x0 = (W - (2 * w + g)) / 2, y0 = (H - (2 * h + g)) / 2;
@@ -1064,6 +1253,27 @@ const pyramid = (kind: "basic" | "inv" | "seg" | "list"): LayoutDef["build"] => 
     nodes.forEach((nd, i) => { const w = W * (0.35 + (0.65 * (i + 1)) / n), y = i * (rh + g); out.push(NB(nd, "rect", (W - w) / 2, y, w, rh, i)); });
     return out;
   }
+  if (kind === "seg") {
+    const pw = Math.min(W * 0.50, H * 1.16), pcx = 10 + pw / 2;
+    const unitW = pw / n, gapS = 2, tierH = (H - (n - 1) * gapS - 8) / n, topY = 4;
+    nodes.forEach((nd, i) => {
+      const y0 = topY + i * (tierH + gapS), y1 = y0 + tierH;
+      const topHalf = (i * unitW) / 2, botHalf = ((i + 1) * unitW) / 2;
+      const cnt = 2 * i + 1;
+      for (let k = 0; k < cnt; k++) {
+        const up = k % 2 === 0;
+        const j = Math.floor(k / 2);
+        const tri: [number, number][] = up
+          ? [[pcx - topHalf + j * unitW, y0], [pcx - botHalf + (j + 1) * unitW, y1], [pcx - botHalf + j * unitW, y1]]
+          : [[pcx - topHalf + j * unitW, y0], [pcx - topHalf + (j + 1) * unitW, y0], [pcx - botHalf + (j + 1) * unitW, y1]];
+        out.push({ kind: "poly", ...ptsBox(tri), pts: tri, role: "node", ci: i, noText: true, arrow: true });
+      }
+      const lx = pcx + botHalf + 10, tx = pcx + pw / 2 + 16;
+      out.push(LINE([[lx - 4, (y0 + y1) / 2], [tx - 4, (y0 + y1) / 2]], i, { lineW: 1.5, op: 0.55 }));
+      out.push({ nid: nd.id, kind: "rect", x: tx, y: y0, w: Math.max(24, W - tx - 6), h: tierH, role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
+    });
+    return out;
+  }
   // Use a subtle truncated apex plateau so the narrowest slice can still hold readable text (>= 9px) without vertical overflow.
   const minTopW = W * 0.22;
   const bw = (y: number) => (kind === "inv" ? minTopW + (1 - y / H) * (W - minTopW) : minTopW + (y / H) * (W - minTopW));
@@ -1071,19 +1281,6 @@ const pyramid = (kind: "basic" | "inv" | "seg" | "list"): LayoutDef["build"] => 
     const y0 = i * (rh + g), y1 = y0 + rh, w0 = bw(y0), w1 = bw(y1), cx = W / 2;
     const pts: [number, number][] = [[cx - w0 / 2, y0], [cx + w0 / 2, y0], [cx + w1 / 2, y1], [cx - w1 / 2, y1]];
     const tw = Math.max(Math.min(w0, w1) * 0.9, (w0 + w1) * 0.5 * 0.84);
-    if (kind === "seg") {
-      const pcx = W * 0.28, pw = W * 0.54, sw1 = (y1 / H) * pw;
-      const cnt = 2 * i + 1;
-      for (let k = 0; k < cnt; k++) {
-        const up = k % 2 === 0, cellW = sw1 / cnt, xl = pcx - sw1 / 2 + k * cellW;
-        const tri: [number, number][] = up
-          ? [[xl + cellW / 2, y0], [xl + cellW, y1], [xl, y1]]
-          : [[xl, y0], [xl + cellW, y0], [xl + cellW / 2, y1]];
-        out.push({ kind: "poly", ...ptsBox(tri), pts: tri, role: "node", ci: i, noText: true, arrow: true, op: 0.95 });
-      }
-      out.push({ nid: nd.id, kind: "rect", x: W * 0.58, y: y0, w: W * 0.42, h: rh, role: "label", ci: i, text: nd.text, ta: "l", va: "m" });
-      return;
-    }
     out.push(N(nd, "poly", cx - Math.max(w0, w1) / 2, y0, Math.max(w0, w1), rh, i, { pts, tb: [cx - tw / 2, y0 + Math.max(2, rh * 0.06), tw, Math.max(14, rh * 0.88)], bullets: undefined }));
   });
   return out;
@@ -1118,7 +1315,28 @@ const picCaption = (circle: boolean): LayoutDef["build"] => ({ nodes, W, H }) =>
   });
   return out;
 };
-const picBend: LayoutDef["build"] = ({ nodes, W, H }) => gridPos(nodes.length, W, H, 1.15, 0.12).cells.flatMap((p, i) => { const d = Math.min(p.h * 0.48, p.w * 0.62); return [{ nid: nodes[i].id, kind: "ellipse", x: p.x + (p.w - d) / 2, y: p.y, w: d, h: d, role: "accent" as const, ci: i, pic: true, noText: true } as Shp, N(nodes[i], "rect", p.x, p.y + d + 4, p.w, p.h - d - 4, i, { role: "label", bullets: undefined })]; });
+const picBend: LayoutDef["build"] = ({ nodes, W, H }) => {
+  const n = nodes.length, gp = gridPos(n, W, H, 1.05, 0.1);
+  const out: Shp[] = [];
+  const centers: { x: number; y: number; r: number; c: number }[] = [];
+  const ordered = gp.cells.map((p, i) => {
+    const row = Math.floor(i / gp.cols), colInRow = i % gp.cols;
+    const revCol = row % 2 === 1 ? Math.min(gp.cols, n - row * gp.cols) - 1 - colInRow : colInRow;
+    const target = gp.cells[row * gp.cols + revCol] ?? p;
+    const d = Math.min(target.h * 0.42, target.w * 0.54);
+    const ox = target.x, oy = target.y;
+    centers.push({ x: ox + target.w / 2, y: oy + d / 2, r: row, c: revCol });
+    return { nd: nodes[i], i, ox, oy, w: target.w, h: target.h, d };
+  });
+  if (centers.length > 1) {
+    out.push(LINE(centers.map((pt) => [pt.x, pt.y] as [number, number]), 0, { lineW: 4, op: 0.28 }));
+  }
+  for (const it of ordered) {
+    out.push({ nid: it.nd.id, kind: "ellipse", x: it.ox + (it.w - it.d) / 2, y: it.oy, w: it.d, h: it.d, role: "accent", ci: it.i, pic: true, noText: true });
+    out.push(N(it.nd, "rect", it.ox, it.oy + it.d + 4, it.w, Math.max(18, it.h - it.d - 4), it.i, { role: "label", bullets: undefined, tb: [it.ox + 2, it.oy + it.d + 6, Math.max(12, it.w - 4), Math.max(16, it.h - it.d - 8)] }));
+  }
+  return out;
+};
 const picCallout: LayoutDef["build"] = ({ nodes, W, H }) => {
   const { c, around } = radialItems(nodes), n = around.length, colW = W * 0.38, D = Math.min(H * 0.72, colW * 0.92), out: Shp[] = [];
   const capH = Math.max(28, Math.min(52, H - D - 14)), topY = (H - D - 8 - capH) / 2;

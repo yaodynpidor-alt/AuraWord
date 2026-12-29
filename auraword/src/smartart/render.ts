@@ -8,7 +8,7 @@ export interface RItem {
   fx: FxSpec; extrude: number; bevel: number; shadow: number; text: RText | null; img?: string; picPlaceholder: boolean; selectable: boolean;
 }
 export interface LegibilityWarning { nid?: string; text: string; size: number; role: string }
-export interface Resolved { W: number; H: number; items: RItem[]; n: number; scene?: string; hidden: number; legibilityWarnings: LegibilityWarning[]; lowTextCount: number }
+export interface Resolved { W: number; H: number; items: RItem[]; n: number; scene?: string; hidden: number; legibilityWarnings: LegibilityWarning[]; lowTextCount: number; overlayText?: boolean }
 export interface RenderOpts { thumb?: boolean; colors?: string; style?: string; nodes?: SANode[]; noText?: boolean }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -42,7 +42,7 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     let p = scheme.paint(s.ci, n, s.role);
     if (o.thumb) p = s.role === "node" || s.role === "accent" ? { fill: "#b4c2d6", line: "#ffffff", text: "#000" } : s.role === "child" ? { fill: "#e1e8f1", line: "#b4c2d6", text: "#000" } : s.role === "conn" ? { fill: "#cfd9e6", line: null, text: "#000" } : s.role === "bg" ? { fill: "#e9eef5", line: null, text: "#000" } : { fill: null, line: "#8fa0b8", text: "#000" };
     let fill = p.fill, line = p.line;
-    let lw = s.role === "line" ? (s.lineW ?? 1.5) : fill && p.line === "#ffffff" ? style.lineW : p.line ? Math.max(style.lineW, fill === "#ffffff" ? 2 : 1) : 0;
+    let lw = s.role === "line" ? (s.lineW ?? 1.75) : fill && p.line === "#ffffff" ? style.lineW : p.line ? Math.max(style.lineW, fill === "#ffffff" ? 1.75 : 1) : 0;
     if (style.id === "white" && fill && s.role !== "line") lw = 3;
     if (fill && line === "#ffffff" && !style.whiteLine) line = shade(fill, 0.35);
     let opacity = (p.opacity ?? 1) * (s.op ?? 1);
@@ -81,7 +81,8 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       if (lines.length) {
         const t = nd?.tx ?? {};
         const bold = t.bold ?? !!s.bold;
-        const maxSz = t.size ? t.size : Math.min(s.bullets?.length ? 18 : 32, Math.max(9, th * 0.45));
+        const roleCap = s.role === "label" ? 15 : s.role === "child" ? 14 : s.bullets?.length ? 15 : 19;
+        const maxSz = t.size ? t.size : Math.min(roleCap, Math.max(9, th * 0.36));
         let fr = fit(lines, Math.max(4, tw), Math.max(4, th), maxSz, t.size ? Math.min(t.size, 5) : 9, bold);
         if (!t.size && fr.size === 9 && (fr.lines.length * fr.size * 1.18 > th || fr.lines.some((ln) => ln.length > 0 && ln.length * fr.size * 0.52 > tw + 2))) {
           fr = fit(lines, Math.max(4, tw), Math.max(4, th), 9, 5, bold);
@@ -121,7 +122,8 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       if (it.text.size < 9) legibilityWarnings.push({ nid: it.s.nid, text: it.text.lines.join(" ").slice(0, 40), size: it.text.size, role: it.s.role });
     }
   }
-  return { W, H, items, n, scene: style.scene, hidden: Math.max(0, all.length - vis.length), legibilityWarnings, lowTextCount: legibilityWarnings.length };
+  const overlayText = m.layout === "venn1" || m.layout === "vennLinear" || m.layout === "vennStacked" || m.layout === "radialVenn";
+  return { W, H, items, n, scene: style.scene, hidden: Math.max(0, all.length - vis.length), legibilityWarnings, lowTextCount: legibilityWarnings.length, overlayText };
 }
 
 /** serialise a resolved diagram to inline SVG markup (stored in the document and re-created from data-sa on load) */
@@ -147,6 +149,7 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     return id;
   };
   const body: string[] = [];
+  const textLayer: string[] = [];
   let k = 0;
   for (const it of r.items) {
     const { s } = it;
@@ -175,9 +178,9 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
           defs.push(`<clipPath id="${cid}"><path d="${it.d}"${tfA}/></clipPath>`);
           parts.push(`<image href="${esc(it.img)}" x="${rnd(s.x)}" y="${rnd(s.y)}" width="${rnd(s.w)}" height="${rnd(s.h)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`);
         } else {
-          const cx = s.x + s.w / 2, cy = s.y + s.h / 2, q = Math.min(s.w, s.h) * 0.36;
+          const cx = s.x + s.w / 2, cy = s.y + s.h / 2, q = Math.min(s.w, s.h) * 0.28;
           const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
-          parts.push(`<g fill="#fff" fill-opacity=".92"><circle cx="${rnd(px + q * 0.35)}" cy="${rnd(cy - q * 0.3)}" r="${rnd(q * 0.2)}"/><path d="M${rnd(px - q)} ${rnd(cy + q * 0.6)}l${rnd(q * 0.7)} ${rnd(-q * 0.8)}l${rnd(q * 0.55)} ${rnd(q * 0.55)}l${rnd(q * 0.35)} ${rnd(-q * 0.35)}l${rnd(q * 0.8)} ${rnd(q * 0.6)}z"/></g>`);
+          parts.push(`<g fill="#fff" fill-opacity=".9"><circle cx="${rnd(px + q * 0.34)}" cy="${rnd(cy - q * 0.32)}" r="${rnd(q * 0.19)}"/><path d="M${rnd(px - q)} ${rnd(cy + q * 0.56)}l${rnd(q * 0.68)} ${rnd(-q * 0.78)}l${rnd(q * 0.52)} ${rnd(q * 0.52)}l${rnd(q * 0.32)} ${rnd(-q * 0.32)}l${rnd(q * 0.78)} ${rnd(q * 0.58)}z"/></g>`);
         }
       }
     }
@@ -194,7 +197,9 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
       if (t.outline) stroke = ` stroke="${t.outline}" stroke-width="0.8" paint-order="stroke"`;
       const anchor = t.ta === "l" ? "start" : t.ta === "r" ? "end" : "middle";
       const tspans = t.lines.map((ln, i) => `<tspan x="${rnd(t.x)}" y="${rnd(t.y0 + i * t.lh)}">${esc(ln.replace(/ {2,}/g, (x) => "\u00a0".repeat(x.length))) || "\u00a0"}</tspan>`).join("");
-      parts.push(`<text font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline || t.strike ? ` text-decoration="${[t.underline ? "underline" : "", t.strike ? "line-through" : ""].filter(Boolean).join(" ")}"` : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`);
+      const textEl = `<text font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline || t.strike ? ` text-decoration="${[t.underline ? "underline" : "", t.strike ? "line-through" : ""].filter(Boolean).join(" ")}"` : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`;
+      if (r.overlayText) textLayer.push(textEl);
+      else parts.push(textEl);
     }
     if (it.selectable && opts.selectable !== false) {
       const x = s.x, y = s.y, w = s.w, h = s.h;
@@ -203,6 +208,7 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     }
     body.push(`<g class="sa-shp"${s.nid && !s.arrow ? ` data-nid="${s.nid}"` : ""}>${parts.join("")}</g>`);
   }
+  if (textLayer.length) body.push(`<g class="sa-text-layer" style="pointer-events:none">${textLayer.join("")}</g>`);
   let scene = "";
   if (r.scene === "birds") scene = ` transform="translate(${rnd(r.W * 0.06)} 0) skewX(-9) scale(1 .96)"`;
   if (r.scene === "sunset") scene = ` transform="rotate(-2.5 ${r.W / 2} ${r.H / 2})"`;
