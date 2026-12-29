@@ -176,7 +176,9 @@ function layoutTree(L: LayoutDef, geo: Geo): string {
 }
 export function layoutXml(m: SAModel): string {
   const L = layoutById(m.layout), geo = layoutGeometry(L);
-  const desc = L.wordId ? L.desc : `[AuraWord custom layout: ${L.id}] ${L.desc}`;
+  const desc = L.wordId
+    ? `[AuraWord structural approximation for Word ID: ${L.wordId}; NOT verified against a Word-created layoutDef] ${L.desc}`
+    : `[AuraWord custom layout: ${L.id}] ${L.desc}`;
   const head = DEFAULT_LAYOUT_BODY.slice(0, DEFAULT_LAYOUT_BODY.indexOf("<dgm:layoutNode")).replace('<dgm:title val=""/><dgm:desc val=""/>', `<dgm:title val="${X(L.name)}"/><dgm:desc val="${X(desc)}"/>`).replace('type="list"', `type="${L.cat}"`);
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:layoutDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" xmlns:r="${NS.r}" uniqueId="${layoutUrn(m.layout)}">${head}${layoutTree(L, geo)}</dgm:layoutDef>`;
 }
@@ -241,7 +243,7 @@ export function flatten(d: string): { pts: Pt[]; closed: boolean }[] {
 }
 const PRST: Record<string, string> = { rect: "rect", round: "roundRect", ellipse: "ellipse", chevron: "chevron", homePlate: "homePlate", rightArrow: "rightArrow", leftArrow: "leftArrow", upArrow: "upArrow", downArrow: "downArrow", triangle: "triangle", diamond: "diamond", hexagon: "hexagon", trapezoid: "trapezoid", plus: "mathPlus", minus: "mathMinus", equals: "mathEqual", roundTop: "round2SameRect" };
 
-function spXml(it: RItem, m: SAModel, k: number, imgRel?: (src: string) => string | null): string {
+function spXml(it: RItem, m: SAModel, k: number, imgRel: ((src: string) => string | null) | undefined, claimedNodes: Set<string>): string {
   const s = it.s;
   let geom: string, ox = s.x, oy = s.y, w = s.w, h = s.h, rot = s.rot ?? 0;
   const prst = PRST[s.kind];
@@ -262,17 +264,24 @@ function spXml(it: RItem, m: SAModel, k: number, imgRel?: (src: string) => strin
   const ln = it.line ? `<a:ln w="${Math.round(it.lw * EMU)}">${solid(it.line)}${it.dash ? `<a:prstDash val="${prstDash(it.dash)}"/>` : ""}</a:ln>` : "<a:ln><a:noFill/></a:ln>";
   const t = it.text;
   const tb = t?.box ?? [s.x, s.y, s.w, s.h];
-  const body = t ? t.lines.map((ln) => `<a:p><a:pPr algn="${t.ta === "l" ? "l" : t.ta === "r" ? "r" : "ctr"}"/><a:r><a:rPr lang="ru-RU" sz="${Math.round(t.size * 75)}" kern="1200"${t.bold ? ' b="1"' : ""}${t.italic ? ' i="1"' : ""}${t.underline ? ' u="sng"' : ""}${t.strike ? ' strike="sngStrike"' : ""}>${solid(t.color)}${t.font ? `<a:latin typeface="${X(t.font)}"/>` : ""}</a:rPr><a:t>${X(t.placeholder ? "" : ln)}</a:t></a:r></a:p>`).join("") : "<a:p><a:endParaRPr lang=\"ru-RU\"/></a:p>";
+  const body = t && !t.placeholder ? t.lines.map((ln) => `<a:p><a:pPr algn="${t.ta === "l" ? "l" : t.ta === "r" ? "r" : "ctr"}"/><a:r><a:rPr lang="ru-RU" sz="${Math.round(t.size * 75)}" kern="1200"${t.bold ? ' b="1"' : ""}${t.italic ? ' i="1"' : ""}${t.underline ? ' u="sng"' : ""}${t.strike ? ' strike="sngStrike"' : ""}>${solid(t.color)}${t.font ? `<a:latin typeface="${X(t.font)}"/>` : ""}</a:rPr><a:t>${X(ln)}</a:t></a:r></a:p>`).join("") : "<a:p><a:endParaRPr lang=\"ru-RU\"/></a:p>";
   const e = (v: number) => Math.round(Number.isFinite(v) ? v * EMU : 0);
   const shapeId = k + 2;
   const shapeName = `${s.role === "line" ? "Connector" : s.role === "accent" ? "Accent" : s.role === "conn" ? "Arrow" : "Shape"} ${shapeId}`;
+  // Tie the primary shape for each logical node directly to its dgm:pt modelId so persisted drawing stays linked to dataModel.
+  let modelId = guid(`sp_${m.uid}_${shapeId}`);
+  if (s.nid && !s.arrow && (s.role === "node" || s.role === "child" || s.role === "label" || (s.role === "accent" && s.pic))) {
+    if (!claimedNodes.has(s.nid)) { modelId = guid("n" + s.nid); claimedNodes.add(s.nid); }
+    else modelId = guid(`sp_${s.nid}_${shapeId}`);
+  }
   const txX = e(tb[0]), txY = e(tb[1]), txW = Math.max(EMU, e(tb[2])), txH = Math.max(EMU, e(tb[3]));
   const oxE = e(ox), oyE = e(oy), wE = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(w)), hE = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(h));
-  return `<dsp:sp modelId="${guid("sp" + shapeId + m.uid)}"><dsp:nvSpPr><dsp:cNvPr id="${shapeId}" name="${X(shapeName)}"/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ""}><a:off x="${oxE}" y="${oyE}"/><a:ext cx="${wE}" cy="${hE}"/></a:xfrm>${geom}${fill}${ln}</dsp:spPr><dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="1"><a:scrgbClr r="0" g="0" b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style><dsp:txBody><a:bodyPr spcFirstLastPara="0" vert="horz" wrap="square" lIns="45720" tIns="45720" rIns="45720" bIns="45720" numCol="1" spcCol="1270" anchor="${t?.va === "t" ? "t" : t?.va === "b" ? "b" : "ctr"}" anchorCtr="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${body}</dsp:txBody><dsp:txXfrm><a:off x="${txX}" y="${txY}"/><a:ext cx="${txW}" cy="${txH}"/></dsp:txXfrm></dsp:sp>`;
+  return `<dsp:sp modelId="${modelId}"><dsp:nvSpPr><dsp:cNvPr id="${shapeId}" name="${X(shapeName)}"/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ""}><a:off x="${oxE}" y="${oyE}"/><a:ext cx="${wE}" cy="${hE}"/></a:xfrm>${geom}${fill}${ln}</dsp:spPr><dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="1"><a:scrgbClr r="0" g="0" b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style><dsp:txBody><a:bodyPr spcFirstLastPara="0" vert="horz" wrap="square" lIns="45720" tIns="45720" rIns="45720" bIns="45720" numCol="1" spcCol="1270" anchor="${t?.va === "t" ? "t" : t?.va === "b" ? "b" : "ctr"}" anchorCtr="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${body}</dsp:txBody><dsp:txXfrm><a:off x="${txX}" y="${txY}"/><a:ext cx="${txW}" cy="${txH}"/></dsp:txXfrm></dsp:sp>`;
 }
 export function drawingXml(m: SAModel, imgRel?: (src: string) => string | null): string {
-  const r = resolve(m);
-  const sps = r.items.map((it, i) => (it.s.noText && !it.fill && !it.line ? "" : spXml(it, m, i, imgRel))).join("");
+  const r = resolve(m, { exportMode: true });
+  const claimed = new Set<string>();
+  const sps = r.items.map((it, i) => (it.s.noText && !it.fill && !it.line ? "" : spXml(it, m, i, imgRel, claimed))).join("");
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dsp:drawing xmlns:dgm="${NS.dgm}" xmlns:dsp="${NS.dsp}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="1" name="Diagram"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${sps}</dsp:spTree></dsp:drawing>`;
 }
 /** run-level drawing (w:r) that references the five diagram parts */

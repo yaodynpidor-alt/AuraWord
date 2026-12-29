@@ -37,10 +37,12 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
   }
   pkg.addContentType(`/word/diagrams/data${n}.xml`, CT.data); pkg.addContentType(`/word/diagrams/layout${n}.xml`, CT.layout);
   pkg.addContentType(`/word/diagrams/quickStyle${n}.xml`, CT.style); pkg.addContentType(`/word/diagrams/colors${n}.xml`, CT.colors); pkg.addContentType(`/word/diagrams/drawing${n}.xml`, CT.drawing);
-  // Register relationships before writing data{n}.xml once with the real diagramDrawing relationship ID.
+  // Register document.xml.rels ONLY for the four diagram parts referenced by dgm:relIds.
+  // Per ECMA-376 OPC, dsp:dataModelExt/@relId inside word/diagrams/data{n}.xml MUST resolve via word/diagrams/_rels/data{n}.xml.rels!
   const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };
-  const dRel = pkg.addRel(REL.drawing, `diagrams/drawing${n}.xml`);
+  const dRel = "rId1";
   pkg.addFile(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
+  pkg.addFile(`word/diagrams/_rels/data${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${dRel}" Type="${REL.drawing}" Target="drawing${n}.xml"/></Relationships>`);
   return inlineDrawingRun(m, ids, pkg.nextDocPrId());
 }
 
@@ -98,7 +100,9 @@ export async function buildDocxLegacy(root: HTMLElement, o: ExportOpts): Promise
     } else {
       const m = sas[s.i], n = ++saIdx;
       const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
-      base.file(`word/diagrams/data${n}.xml`, keep ? m.imp!.data! : dataXml(m, `rIdSA${n}d`));
+      const dRel = "rId1";
+      base.file(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
+      base.file(`word/diagrams/_rels/data${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${dRel}" Type="${REL.drawing}" Target="drawing${n}.xml"/></Relationships>`);
       base.file(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
       base.file(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
       base.file(`word/diagrams/colors${n}.xml`, keep ? m.imp!.colors! : colorsXml(m));
@@ -106,7 +110,6 @@ export async function buildDocxLegacy(root: HTMLElement, o: ExportOpts): Promise
       const ids = { dm: `rIdSA${n}m`, lo: `rIdSA${n}l`, qs: `rIdSA${n}q`, cs: `rIdSA${n}c` };
       addRel(ids.dm, REL.data, `diagrams/data${n}.xml`); addRel(ids.lo, REL.layout, `diagrams/layout${n}.xml`);
       addRel(ids.qs, REL.style, `diagrams/quickStyle${n}.xml`); addRel(ids.cs, REL.colors, `diagrams/colors${n}.xml`);
-      addRel(`rIdSA${n}d`, REL.drawing, `diagrams/drawing${n}.xml`);
       addCT(`/word/diagrams/data${n}.xml`, CT.data); addCT(`/word/diagrams/layout${n}.xml`, CT.layout);
       addCT(`/word/diagrams/quickStyle${n}.xml`, CT.style); addCT(`/word/diagrams/colors${n}.xml`, CT.colors); addCT(`/word/diagrams/drawing${n}.xml`, CT.drawing);
       body.push(inlineDrawing(m, ids, 1000 + n));
@@ -138,22 +141,28 @@ const mhtHtml = (mht: string) => {
 };
 const relTargets = (xml: string) => { const out: Record<string, string> = {}; xml.replace(/<Relationship\b[^>]*>/g, (tag) => { const id = /Id="([^"]+)"/.exec(tag)?.[1], t = /Target="([^"]+)"/.exec(tag)?.[1]; if (id && t) out[id] = t; return ""; }); return out; };
 /** parse one w:drawing fragment that holds a dgm:relIds reference into an editable SmartArt model */
-export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>): Promise<SAModel | null> {
+export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>): Promise<SAModel | null> {
   const ids = /<dgm:relIds\b[^>]*>/.exec(frag)?.[0];
   if (!ids) return null;
   const g = (k: string) => new RegExp(`r:${k}="([^"]+)"`).exec(ids)?.[1] ?? "";
-  const data = await read(g("dm"));
+  const dmId = g("dm");
+  const data = await read(dmId);
   if (!data) return null;
   const ext = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(frag);
   const size = ext ? { w: Math.round(+ext[1] / EMU_PX), h: Math.round(+ext[2] / EMU_PX) } : { w: 576, h: 360 };
   const alt = /<wp:docPr[^>]*descr="([^"]*)"/.exec(frag)?.[1] ?? "";
-  const dRel = /relId="([^"]+)"/.exec(data)?.[1];
-  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing: dRel ? await read(dRel) : undefined }, size, alt);
+  const dRel = /dsp:dataModelExt[^>]*relId="([^"]+)"/.exec(data)?.[1] ?? /relId="([^"]+)"/.exec(data)?.[1];
+  const drawing = dRel ? (readPartRel ? (await readPartRel(dmId, dRel)) : undefined) ?? (await read(dRel)) : undefined;
+  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing }, size, alt);
   if (/<wp:anchor\b/.test(frag)) m.wrap = "left";
   if (m.imp) m.imp.sig = sigOf(m);
   return m;
 }
 const norm = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
+const resolveRel = (ownerPath: string, target: string) => {
+  const base = target.startsWith("/") ? target.slice(1) : ownerPath.replace(/[^/]*$/, "") + target;
+  return base.split("/").reduce((a: string[], seg) => { if (seg === "..") a.pop(); else if (seg && seg !== ".") a.push(seg); return a; }, []).join("/");
+};
 
 export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import("./types").Comment[]; kept?: import("./opcKeep").KeptPackage; html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; sectionsCount?: number; props?: import("./docProps").DocProps | Partial<import("./docProps").DocProps>; native?: boolean; unsupported?: number; fallback?: "mammoth"; fallbackReason?: string }> {
   const head = await JSZip.loadAsync(buf.slice(0));
@@ -161,7 +170,7 @@ export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import(".
   let fallbackReason: string | undefined;
   if (dx && !/<w:altChunk\b/.test(dx)) {
     try {
-      const r = await readDocxNative(buf, { smartArt: async (frag, read) => { const m = await loadSAFrag(frag, read); return m ? saHTML(m) : null; } });
+      const r = await readDocxNative(buf, { smartArt: async (frag, read, readPartRel) => { const m = await loadSAFrag(frag, read, readPartRel); return m ? saHTML(m) : null; } });
       return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, headerFirst: r.headerFirst, footerFirst: r.footerFirst, headerEven: r.headerEven, footerEven: r.footerEven, sectionsCount: r.sectionsCount, props: r.props, native: true, unsupported: r.stats.unsupported, kept: r.kept, comments: r.comments };
     } catch (e) {
       fallbackReason = e instanceof Error ? e.message : String(e);
@@ -172,8 +181,18 @@ export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import(".
   let docXml = await zip.file("word/document.xml")!.async("string");
   const rels = relTargets(await zip.file("word/_rels/document.xml.rels")!.async("string"));
   const read = async (id: string) => { const t = rels[id]; const f = t && zip.file(norm(t)); return f ? await f.async("string") : undefined; };
+  const readPartRel = async (ownerRelId: string, relId: string) => {
+    const ot = rels[ownerRelId]; if (!ot) return undefined;
+    const ownerPath = norm(ot), slash = ownerPath.lastIndexOf("/");
+    const rp = slash >= 0 ? `${ownerPath.slice(0, slash)}/_rels/${ownerPath.slice(slash + 1)}.rels` : `_rels/${ownerPath}.rels`;
+    const rf = zip.file(rp); if (!rf) return undefined;
+    const sub = relTargets(await rf.async("string"));
+    const tgt = sub[relId]; if (!tgt) return undefined;
+    const f = zip.file(resolveRel(ownerPath, tgt));
+    return f ? await f.async("string") : undefined;
+  };
   let sa = 0;
-  const loadSA = async (frag: string): Promise<SAModel | null> => { const m = await loadSAFrag(frag, read); if (m) sa++; return m; };
+  const loadSA = async (frag: string): Promise<SAModel | null> => { const m = await loadSAFrag(frag, read, readPartRel); if (m) sa++; return m; };
   // our own packages: sequential altChunks + diagram drawings
   if (/<w:altChunk\b/.test(docXml)) {
     const out: string[] = [];

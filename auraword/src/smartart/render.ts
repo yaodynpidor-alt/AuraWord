@@ -5,11 +5,11 @@ import { FF, fit, pathOf, textBox, type Shp } from "./shapes";
 export interface RText { lines: string[]; size: number; color: string; bold: boolean; italic: boolean; underline: boolean; strike: boolean; font?: string; ta: "l" | "c" | "r"; va: "t" | "m" | "b"; x: number; y0: number; lh: number; placeholder: boolean; wa?: WAStyle; outline?: string; box: [number, number, number, number] }
 export interface RItem {
   s: Shp; d: string; tf: string; fill: string | null; stops?: [number, string][]; line: string | null; lw: number; dash?: string; opacity: number; fillAlpha: number; gradAngle?: number;
-  fx: FxSpec; extrude: number; bevel: number; shadow: number; text: RText | null; img?: string; picPlaceholder: boolean; selectable: boolean;
+  fx: FxSpec; extrude: number; bevel: number; shadow: number; text: RText | null; img?: string; picPlaceholder: boolean; avatarInitials?: string; exportMode?: boolean; selectable: boolean;
 }
 export interface LegibilityWarning { nid?: string; text: string; size: number; role: string }
 export interface Resolved { W: number; H: number; items: RItem[]; n: number; scene?: string; hidden: number; legibilityWarnings: LegibilityWarning[]; lowTextCount: number; overlayText?: boolean }
-export interface RenderOpts { thumb?: boolean; colors?: string; style?: string; nodes?: SANode[]; noText?: boolean }
+export interface RenderOpts { thumb?: boolean; colors?: string; style?: string; nodes?: SANode[]; noText?: boolean; exportMode?: boolean }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const rnd = (n: number) => Math.round(n * 100) / 100;
@@ -71,13 +71,12 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     let text: RText | null = null;
     if (!s.noText && !o.noText) {
       const [tx, ty, tw, th] = textBox(s);
-      const bullets = (s.bullets ?? []).map((b) => "•  " + (b.trim() ? b : "[Текст]"));
+      const bullets = (s.bullets ?? []).map((b) => b.trim()).filter(Boolean).map((b) => "•  " + b);
       const main = (s.text ?? "").length ? s.text!.split("\n") : [];
       let lines = [...main, ...bullets];
       let placeholder = false;
-      if (!lines.length && s.nid && !(nd && nd.img && s.pic)) { lines = ["[Текст]"]; placeholder = true; }
+      if (!lines.length && s.nid && !(nd && nd.img && s.pic) && !o.exportMode && !s.bullets?.length) { lines = ["[Текст]"]; placeholder = true; }
       if (s.pic && !placeholder && !lines.length) lines = [];
-      if (s.nid && s.bullets && s.bullets.some((b) => !b.trim()) && !main.length) placeholder = false;
       if (lines.length) {
         const t = nd?.tx ?? {};
         const bold = t.bold ?? !!s.bold;
@@ -103,7 +102,10 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     let tf = "";
     if (m.rtl) tf += `translate(${W} 0) scale(-1 1) `;
     if (s.rot) tf += `rotate(${rnd(s.rot)} ${rnd(s.x + s.w / 2)} ${rnd(s.y + s.h / 2)})`;
-    items.push({ s, d: pathOf(s), tf: tf.trim(), fill, stops, line, lw, dash: dashArray(nd?.dash, lw), opacity, fillAlpha, gradAngle, fx, extrude: style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0, bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0, shadow: hasShadow, text, img: nd?.img, picPlaceholder: !!s.pic && !nd?.img, selectable: sel });
+    const avatarInitials = !!s.pic && !nd?.img && m.layout === "hierPic" && nd?.text?.trim()
+      ? nd.text.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("")
+      : undefined;
+    items.push({ s, d: pathOf(s), tf: tf.trim(), fill, stops, line, lw, dash: dashArray(nd?.dash, lw), opacity, fillAlpha, gradAngle, fx, extrude: style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0, bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0, shadow: hasShadow, text, img: nd?.img, picPlaceholder: !!s.pic && !nd?.img, avatarInitials, exportMode: !!o.exportMode, selectable: sel });
   }
   // equal font sizes inside one role (Word's primFontSz "equ")
   for (const it of items) {
@@ -177,10 +179,15 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
           const cid = `${u}i${k}`;
           defs.push(`<clipPath id="${cid}"><path d="${it.d}"${tfA}/></clipPath>`);
           parts.push(`<image href="${esc(it.img)}" x="${rnd(s.x)}" y="${rnd(s.y)}" width="${rnd(s.w)}" height="${rnd(s.h)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`);
-        } else {
-          const cx = s.x + s.w / 2, cy = s.y + s.h / 2, q = Math.min(s.w, s.h) * 0.28;
+        } else if (it.avatarInitials) {
+          const cx = s.x + s.w / 2, cy = s.y + s.h / 2, fs = Math.max(9, Math.min(s.w, s.h) * 0.38);
           const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
-          parts.push(`<g fill="#fff" fill-opacity=".9"><circle cx="${rnd(px + q * 0.34)}" cy="${rnd(cy - q * 0.32)}" r="${rnd(q * 0.19)}"/><path d="M${rnd(px - q)} ${rnd(cy + q * 0.56)}l${rnd(q * 0.68)} ${rnd(-q * 0.78)}l${rnd(q * 0.52)} ${rnd(q * 0.52)}l${rnd(q * 0.32)} ${rnd(-q * 0.32)}l${rnd(q * 0.78)} ${rnd(q * 0.58)}z"/></g>`);
+          parts.push(`<text x="${rnd(px)}" y="${rnd(cy + fs * 0.35)}" font-family="${FF.replace(/"/g, "'")}" font-size="${rnd(fs)}" font-weight="600" text-anchor="middle" fill="#fff" fill-opacity=".95" style="pointer-events:none;user-select:none">${esc(it.avatarInitials)}</text>`);
+        } else if (!it.exportMode) {
+          // Subtle edit-state frame/camera outline (never masquerades as an actual inserted photo).
+          const cx = s.x + s.w / 2, cy = s.y + s.h / 2, q = Math.min(s.w, s.h) * 0.24;
+          const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
+          parts.push(`<g fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="${rnd(Math.max(1.2, q * 0.12))}" stroke-linecap="round" stroke-linejoin="round"><rect x="${rnd(px - q)}" y="${rnd(cy - q * 0.72)}" width="${rnd(q * 2)}" height="${rnd(q * 1.44)}" rx="${rnd(q * 0.22)}"/><circle cx="${rnd(px + q * 0.44)}" cy="${rnd(cy - q * 0.26)}" r="${rnd(q * 0.16)}"/><path d="M${rnd(px - q * 0.72)} ${rnd(cy + q * 0.48)}L${rnd(px - q * 0.16)} ${rnd(cy - q * 0.08)}L${rnd(px + q * 0.26)} ${rnd(cy + q * 0.28)}L${rnd(px + q * 0.56)} ${rnd(cy + q * 0.02)}L${rnd(px + q * 0.78)} ${rnd(cy + q * 0.48)}"/></g>`);
         }
       }
     }

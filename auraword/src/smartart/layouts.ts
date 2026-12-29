@@ -215,15 +215,26 @@ const colTable = (stacked: boolean): LayoutDef["build"] => ({ nodes, W, H }) => 
     const x = (W - (inRow * w + (inRow - 1) * g)) / 2 + c * (w + g);
     const y0 = r * (bandH + rg);
     const hh = mk ? Math.min(bandH / (mk + 1.2), 54) : Math.min(bandH * 0.82, 72);
-    const kh = mk ? Math.max(18, Math.min((bandH - hh - mk * 4) / mk, 48)) : 0;
+    const kh = mk ? Math.max(14, Math.min((bandH - hh - 6 - (mk - 1) * 4) / mk, 48)) : 0;
     if (!stacked) {
       out.push(N(nd, "round", x, mk ? y0 : y0 + (bandH - hh) / 2, w, hh, i, { bullets: undefined }));
       nd.children.forEach((k, j) => out.push({ nid: k.id, kind: "rect", x, y: y0 + hh + 4 + j * (kh + 4), w, h: kh, role: "child", ci: i, text: k.text }));
     } else {
-      const stackH = hh + (mk ? mk * (kh + 4) : 0);
-      const topY = y0 + Math.max(0, (bandH - stackH) / 2);
-      out.push(N(nd, "rect", x, topY + (mk ? mk * (kh + 4) : 0), w, hh, i, { bullets: undefined }));
-      nd.children.forEach((k, j) => out.push({ nid: k.id, kind: "round", x, y: topY + (mk - 1 - j) * (kh + 4), w, h: kh, role: "child", ci: i, text: k.text }));
+      // stackedList: keep parent clearly at top with roundTop header, soft group card backdrop, and spine-linked sub-cards.
+      const spineX = x + 10;
+      const topY = mk ? y0 : y0 + (bandH - hh) / 2;
+      const cardH = Math.min(bandH, mk ? hh + 4 + nd.children.length * (kh + 4) : hh);
+      out.push({ kind: "round", x, y: topY, w, h: cardH, role: "bg", ci: i, noText: true, arrow: true, op: 0.35 });
+      out.push(N(nd, "roundTop", x, topY, w, hh, i, { bullets: undefined }));
+      if (mk) {
+        const lastY = topY + hh + 4 + (mk - 1) * (kh + 4) + kh / 2;
+        out.push(LINE([[spineX, topY + hh], [spineX, lastY]], i, { lineW: 1.75, op: 0.65 }));
+      }
+      nd.children.forEach((k, j) => {
+        const cy = topY + hh + 4 + j * (kh + 4);
+        out.push(LINE([[spineX, cy + kh / 2], [x + 18, cy + kh / 2]], i, { lineW: 1.5, op: 0.65 }));
+        out.push({ nid: k.id, kind: "round", x: x + 18, y: cy, w: Math.max(18, w - 22), h: kh, role: "child", ci: i, text: k.text });
+      });
     }
   });
   return out;
@@ -301,24 +312,32 @@ const vCurved: LayoutDef["build"] = ({ nodes, W, H }) => {
 const basicProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length;
   const rows = n > 8 ? 3 : n > 4 ? 2 : 1, cols = Math.ceil(n / rows);
-  const gapF = 0.22, rg = 14, w = W / (cols + (cols - 1) * gapF);
+  const gapF = 0.22, rg = 22, w = W / (cols + (cols - 1) * gapF);
   const h = rows === 1 ? Math.min(Math.max(w * 0.65, 62), H * 0.72) : Math.min((H - (rows - 1) * rg) / rows, 88);
   const y0 = (H - (rows * h + (rows - 1) * rg)) / 2, out: Shp[] = [];
   nodes.forEach((nd, i) => {
-    const r = Math.floor(i / cols), c = i % cols;
+    const r = Math.floor(i / cols), cRaw = i % cols;
     const inRow = Math.min(cols, n - r * cols);
+    // Serpentine reversal on odd rows keeps flow visually continuous with row-turn downArrows.
+    const c = r % 2 === 1 ? inRow - 1 - cRaw : cRaw;
     const rw = inRow * w + Math.max(0, inRow - 1) * w * gapF;
     const x = (W - rw) / 2 + c * w * (1 + gapF), y = y0 + r * (h + rg);
     out.push(NB(nd, "rect", x, y, w, h, i));
-    if (i < n - 1 && c < inRow - 1) {
-      out.push(C("rightArrow", x + w + w * gapF * 0.14, y + h / 2 - Math.min(w, h) * 0.16, w * gapF * 0.72, Math.min(w, h) * 0.32, i));
+    if (i < n - 1) {
+      if (cRaw < inRow - 1) {
+        const ax = r % 2 === 1 ? x - w * gapF * 0.86 : x + w + w * gapF * 0.14;
+        out.push(C(r % 2 === 1 ? "leftArrow" : "rightArrow", ax, y + h / 2 - Math.min(w, h) * 0.16, w * gapF * 0.72, Math.min(w, h) * 0.32, i));
+      } else {
+        const aw = Math.min(20, w * 0.28);
+        out.push(C("downArrow", x + (w - aw) / 2, y + h + 2, aw, Math.max(12, rg - 4), i));
+      }
     }
   });
   return out;
 };
 const vProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length, cols = n > 4 ? 2 : 1, rows = Math.ceil(n / cols);
-  const gf = 0.24, cg = 22, h = Math.min(H / (rows + (rows - 1) * gf), 82);
+  const gf = 0.24, cg = 28, h = Math.min(H / (rows + (rows - 1) * gf), 82);
   const cw = cols === 1 ? Math.min(W, h * 3.8) : (W - (cols - 1) * cg) / cols;
   const xBase = cols === 1 ? (W - cw) / 2 : 0, y0 = (H - (rows * h + (rows - 1) * h * gf)) / 2, out: Shp[] = [];
   nodes.forEach((nd, i) => {
@@ -327,7 +346,12 @@ const vProcess: LayoutDef["build"] = ({ nodes, W, H }) => {
     out.push(NB(nd, "round", x, y, cw, h, i));
     if (i < n - 1) {
       if (row < rows - 1) out.push(C("downArrow", x + cw / 2 - h * 0.2, y + h + h * gf * 0.12, h * 0.4, h * gf * 0.76, i));
-      else if (col < cols - 1) out.push(C("rightArrow", x + cw + 3, y + h / 2 - 9, cg - 6, 18, i));
+      else if (col < cols - 1) {
+        const nx = xBase + (col + 1) * (cw + cg), ny = y0 + h / 2;
+        const midX = x + cw + cg / 2;
+        out.push(LINE([[x + cw, y + h / 2], [midX, y + h / 2], [midX, ny], [nx - 4, ny]], i, { lineW: 2, op: 0.7 }));
+        out.push(C("rightArrow", nx - 14, ny - 6, 12, 12, i));
+      }
     }
   });
   return out;
@@ -385,11 +409,16 @@ const chevronProc = (kind: "chev" | "closed"): LayoutDef["build"] => ({ nodes, W
   const h = hasKids ? Math.min(Math.max(cw * 0.44, 48), rowH * 0.48) : Math.min(Math.max(cw * 0.56, 56), rowH * 0.68);
   const out: Shp[] = [];
   const y0 = rows === 1 ? (hasKids ? (H - Math.min(H * 0.86, h + 110)) / 2 : (H - h) / 2) : (H - (rows * rowH + (rows - 1) * rg)) / 2;
+  let prevLast: { x: number; y: number } | null = null;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
     const rx = (W - (inRow * cw + (inRow - 1) * gap)) / 2 + c * (step + gap);
     const y = y0 + r * (rowH + rg) + (rows > 1 && !hasKids ? (rowH - h) / 2 : 0);
+    if (r > 0 && c === 0 && prevLast) {
+      const midY = y - Math.max(6, rg / 2);
+      out.push(LINE([[prevLast.x, prevLast.y], [prevLast.x, midY], [rx + 10, midY], [rx + 10, y - 2]], i - 1, { lineW: 1.75, op: 0.6 }));
+    }
     const a = Math.min(h * 0.30, cw * 0.17);
     const tb: [number, number, number, number] =
       kind === "closed" && i === 0
@@ -397,6 +426,7 @@ const chevronProc = (kind: "chev" | "closed"): LayoutDef["build"] => ({ nodes, W
         : [rx + a + 4, y + 4, Math.max(18, cw - 2 * a - 8), Math.max(18, h - 8)];
     out.push(N(nd, kind === "closed" && i === 0 ? "homePlate" : "chevron", rx, y, cw, h, i, { bullets: undefined, tb }));
     if (nd.children.length) out.push({ nid: nd.id, kind: "rect", x: rx + 2, y: y + h + 6, w: Math.max(12, cw - 4), h: Math.max(16, (rows === 1 ? H - y - h - 10 : rowH - h - 8)), role: "label", ci: i, text: "", bullets: bulletsOf(nd), ta: "l", va: "t" });
+    if (c === inRow - 1) prevLast = { x: rx + cw * 0.5, y: y + h };
   });
   return out;
 };
@@ -455,15 +485,21 @@ const contArrow: LayoutDef["build"] = ({ nodes, W, H }) => {
 };
 const procArrows: LayoutDef["build"] = ({ nodes, W, H }) => {
   const n = nodes.length, rows = n > 6 ? 2 : 1, cols = Math.ceil(n / rows);
-  const gap = 8, rg = 12, w = (W - gap * (cols - 1)) / cols, h = Math.min((H - (rows - 1) * rg) / rows * 0.66, 118), out: Shp[] = [];
+  const gap = 8, rg = 18, w = (W - gap * (cols - 1)) / cols, h = Math.min((H - (rows - 1) * rg) / rows * 0.66, 118), out: Shp[] = [];
   const y0 = (H - (rows * h + (rows - 1) * rg)) / 2;
+  let prevLast: { x: number; y: number } | null = null;
   nodes.forEach((nd, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = Math.min(cols, n - r * cols);
     const x = (W - (inRow * w + (inRow - 1) * gap)) / 2 + c * (w + gap);
     const y = y0 + r * (h + rg);
+    if (r > 0 && c === 0 && prevLast) {
+      const midY = y - rg / 2;
+      out.push(LINE([[prevLast.x, prevLast.y + h / 2], [prevLast.x, midY], [x + 12, midY], [x + 12, y - 2]], i - 1, { lineW: 1.75, op: 0.6 }));
+    }
     const a = Math.min(h * 0.30, w * 0.17);
     out.push(NB(nd, "homePlate", x, y, w, h, i, { tb: [x + 8, y + 6, Math.max(18, w - a - 14), Math.max(18, h - 12)] }));
+    if (c === inRow - 1) prevLast = { x: x + w * 0.5, y: y + h / 2 };
   });
   return out;
 };
@@ -705,9 +741,9 @@ const pie: LayoutDef["build"] = ({ nodes, W, H }) => {
   });
   return out;
 };
-function radialItems(nodes: SANode[]) { const c = nodes[0]; return { c, around: c.children.length ? c.children : nodes.slice(1) }; }
+function radialItems(nodes: SANode[], maxSpokes = 8) { const c = nodes[0]; const all = c.children.length ? c.children : nodes.slice(1); return { c, around: all.slice(0, maxSpokes) }; }
 const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"] => ({ nodes, W, H }) => {
-  const { c, around } = radialItems(nodes), n = around.length, out: Shp[] = [];
+  const { c, around } = radialItems(nodes, kind === "venn" ? 6 : 8), n = around.length, out: Shp[] = [];
   const R0 = Math.min(W, H) / 2, cx = W / 2, cy = H / 2;
   if (kind === "venn") {
     const cd = R0 * 0.72;
@@ -1058,7 +1094,26 @@ const hierLevels: LayoutDef["build"] = ({ nodes, W, H }) => {
     return out;
   }
   const bh = Math.min((H - hh - 8) / leaves - 6, 44);
-  const walk = (t: TNode) => { out.push(N(t.nd, "round", t.depth * colW + 6, hh + 8 + (t.pos + 0.5) * ((H - hh - 8) / leaves) - bh / 2, colW - 14, bh, t.depth, { role: t.depth ? "child" : "node", bullets: undefined })); t.kids.forEach(walk); };
+  const posOf = new Map<TNode, { x: number; y: number; w: number }>();
+  const recordPos = (t: TNode) => {
+    const x = t.depth * colW + 6, y = hh + 8 + (t.pos + 0.5) * ((H - hh - 8) / leaves) - bh / 2, w = colW - 14;
+    posOf.set(t, { x, y, w });
+    t.kids.forEach(recordPos);
+  };
+  roots.forEach(recordPos);
+  // Real parent-child orthogonal connector lines across columns so the tree structure is unmistakable.
+  const drawLinks = (t: TNode) => {
+    const p = posOf.get(t)!;
+    if (t.kids.length) {
+      const py = p.y + bh / 2, midX = p.x + p.w + 4;
+      const ys = t.kids.map((k) => posOf.get(k)!.y + bh / 2);
+      out.push(LINE([[p.x + p.w, py], [midX, py]], t.depth, { lineW: 1.5, op: 0.65 }));
+      if (ys.length > 1) out.push(LINE([[midX, Math.min(...ys)], [midX, Math.max(...ys)]], t.depth, { lineW: 1.5, op: 0.65 }));
+      t.kids.forEach((k) => { const kp = posOf.get(k)!; out.push(LINE([[midX, kp.y + bh / 2], [kp.x, kp.y + bh / 2]], t.depth, { lineW: 1.5, op: 0.65 })); drawLinks(k); });
+    }
+  };
+  roots.forEach(drawLinks);
+  const walk = (t: TNode) => { const p = posOf.get(t)!; out.push(N(t.nd, "round", p.x, p.y, p.w, bh, t.depth, { role: t.depth ? "child" : "node", bullets: undefined })); t.kids.forEach(walk); };
   roots.forEach(walk);
   return out;
 };
@@ -1136,16 +1191,37 @@ const arrowsRel = (kind: "opposing" | "conv" | "div" | "counter"): LayoutDef["bu
   const items = kind === "conv" ? nodes.slice(0, -1) : nodes.slice(1), hub = kind === "conv" ? nodes[nodes.length - 1] : nodes[0], n = Math.max(1, items.length);
   const cols = n > 6 ? 2 : 1, rows = Math.ceil(n / cols);
   const h = Math.min((H - (rows - 1) * 8) / rows, 60), y0 = (H - (rows * h + (rows - 1) * 8)) / 2;
-  const hubW = W * (cols > 1 ? 0.28 : 0.32), areaW = W * (cols > 1 ? 0.54 : 0.3);
-  const iw = cols > 1 ? (areaW - 8) / 2 : areaW;
+  const hubCy = H / 2, hubW = W * (cols > 1 ? 0.28 : 0.32), areaW = W * (cols > 1 ? 0.54 : 0.3);
+  const iw = cols > 1 ? (areaW - 18) / 2 : areaW;
   const hx = kind === "conv" ? W - hubW : 0, ix0 = kind === "conv" ? 0 : W - areaW;
+  // Draw connector lines from EVERY item (including both columns when n > 6) to the hub so no node looks orphaned.
+  if (cols > 1) {
+    const busX = kind === "conv" ? ix0 + areaW + (hx - (ix0 + areaW)) / 2 : hubW + (ix0 - hubW) / 2;
+    const ys = items.map((_, i) => y0 + (i % rows) * (h + 8) + h / 2);
+    out.push(LINE([[busX, Math.min(...ys)], [busX, Math.max(...ys)]], 0, { lineW: 1.75, op: 0.6 }));
+    const hubEdge = kind === "conv" ? hx - 2 : hubW + 2;
+    out.push(LINE([[busX, hubCy], [hubEdge, hubCy]], 0, { lineW: 2, op: 0.75 }));
+    const headLen = Math.max(10, Math.min(18, Math.abs(hubEdge - busX) * 0.7));
+    out.push(C("rightArrow", kind === "conv" ? hx - headLen - 1 : hubW + 1, hubCy - 8, headLen, 16, 0, { rot: 0 }));
+    items.forEach((_, i) => {
+      const c = Math.floor(i / rows), r = i % rows;
+      const x = ix0 + c * (iw + 18), y = y0 + r * (h + 8) + h / 2;
+      const ex = kind === "conv" ? x + iw : x;
+      if (c === (kind === "conv" ? 1 : 0)) {
+        out.push(LINE([[ex, y], [busX, y]], i + 1, { lineW: 1.5, op: 0.65 }));
+      } else {
+        // Outer column connects cleanly via small stub into the inter-column gap + top/bottom bus offset so every node is visibly wired.
+        const stubY = y + (r === 0 ? -h * 0.5 - 3 : h * 0.5 + 3);
+        out.push(LINE([[x + iw / 2, y], [x + iw / 2, stubY], [busX, stubY], [busX, y]], i + 1, { lineW: 1.3, op: 0.5 }));
+      }
+    });
+  }
   out.push(N(hub, "round", hx, H * 0.22, hubW, H * 0.56, 0));
   items.forEach((nd, i) => {
     const c = Math.floor(i / rows), r = i % rows;
-    const x = ix0 + c * (iw + 8), y = y0 + r * (h + 8);
+    const x = ix0 + c * (iw + 18), y = y0 + r * (h + 8);
     out.push(N(nd, "round", x, y, iw, h, i + 1, { bullets: undefined }));
-    if (cols === 1) out.push(C("rightArrow", W * 0.34, y + h / 2 - 14, W * 0.3, 28, i + 1, { rot: 0 }));
-    else if (c === (kind === "conv" ? 1 : 0)) out.push(C("rightArrow", kind === "conv" ? ix0 + areaW + 8 : hubW + 8, y + h / 2 - 10, Math.max(14, W - hubW - areaW - 16), 20, i + 1, { rot: 0 }));
+    if (cols === 1) out.push(C("rightArrow", W * 0.34, y + h / 2 - 12, W * 0.3, 24, i + 1, { rot: 0 }));
   });
   return out;
 };
@@ -1340,10 +1416,16 @@ const picBend: LayoutDef["build"] = ({ nodes, W, H }) => {
 const picCallout: LayoutDef["build"] = ({ nodes, W, H }) => {
   const { c, around } = radialItems(nodes), n = around.length, colW = W * 0.38, D = Math.min(H * 0.72, colW * 0.92), out: Shp[] = [];
   const capH = Math.max(28, Math.min(52, H - D - 14)), topY = (H - D - 8 - capH) / 2;
+  const cx = colW / 2, cy = topY + D / 2;
+  const h = Math.min((H - (n - 1) * 6) / Math.max(1, n), 60), yStart = (H - (n * h + (n - 1) * 6)) / 2;
+  around.forEach((_, i) => {
+    const ty = yStart + i * (h + 6) + h / 2;
+    const dx = colW + 14 - cx, dy = ty - cy, len = Math.max(1, Math.hypot(dx, dy));
+    out.push(LINE([[cx + (dx / len) * (D / 2 + 2), cy + (dy / len) * (D / 2 + 2)], [colW + 14, ty]], i + 1, { lineW: 1.5, op: 0.6 }));
+  });
   out.push({ nid: c.id, kind: "ellipse", x: (colW - D) / 2, y: topY, w: D, h: D, role: "accent", ci: 0, pic: true, noText: true });
   out.push(N(c, "round", 4, topY + D + 8, colW - 8, capH, 0, { bullets: undefined }));
-  const h = Math.min((H - (n - 1) * 6) / Math.max(1, n), 60);
-  around.forEach((nd, i) => out.push(N(nd, "round", colW + 14, (H - (n * h + (n - 1) * 6)) / 2 + i * (h + 6), W - colW - 14, h, i + 1, { ta: "l" })));
+  around.forEach((nd, i) => out.push(N(nd, "round", colW + 14, yStart + i * (h + 6), W - colW - 14, h, i + 1, { ta: "l" })));
   return out;
 };
 const picTitled: LayoutDef["build"] = ({ nodes, W, H }) => {
@@ -1376,7 +1458,7 @@ export const LAYOUTS: LayoutDef[] = [
   L("lProcess2", "Сгруппированный список", "list", "Для отображения групп информации и подпунктов; уровни разделены цветом.", S(2, 3), groupedList, { wordId: "lProcess2" }),
   L("LinedList", "Список с линиями", "list", "Для крупных объёмов текста с иерархией; горизонтальные линии разделяют группы.", S(3, 2), linedList, { wordId: "LinedList" }),
   L("tableList", "Табличный список", "list", "Для отображения групп связанной информации в виде таблицы.", S(3, 3), colTable(false), {}),
-  L("stackedList", "Составной список", "list", "Для групп информации, где подпункты расположены над родительским блоком.", S(3, 2), colTable(true), {}),
+  L("stackedList", "Составной список", "list", "Для групп информации с родительским заголовком сверху и соединёнными отступом подпунктами под ним.", S(3, 2), colTable(true), {}),
   L("chevron2", "Вертикальный список шевронов", "list", "Для шагов процесса с подпунктами. Шевроны указывают направление.", S(3, 2), vChevronList, { wordId: "chevron2" }),
   L("sqAccent", "Список с квадратным акцентом", "list", "Для информации без иерархии; цветной квадрат выделяет каждый элемент.", S(4), sqAccent, {}),
   L("trapList", "Список с трапециями", "list", "Для групп информации с заголовками в трапециях и подпунктами под ними.", S(3, 2), trapList, {}),
@@ -1384,55 +1466,55 @@ export const LAYOUTS: LayoutDef[] = [
   // ---- process
   L("process1", "Простой процесс", "process", "Для отображения последовательности шагов. Подходит для небольшого объёма текста.", S(3), basicProcess, { wordId: "process1" }),
   L("process2", "Вертикальный процесс", "process", "Для отображения последовательности шагов сверху вниз.", S(3), vProcess, { wordId: "process2" }),
-  L("altFlow", "Чередующийся поток", "process", "Для шагов процесса с чередованием положения блоков.", S(3), altFlow, {}),
-  L("chevron1", "Простой процесс из шевронов", "process", "Для шагов процесса или этапов проекта; подпункты — под шевронами.", S(3, 2), chevronProc("chev"), { wordId: "chevron1" }),
-  L("closedChevron", "Замкнутый процесс из шевронов", "process", "Для шагов процесса, где первый шаг выделен пятиугольником.", S(3), chevronProc("closed"), {}),
-  L("hProcess9", "Непрерывный блочный процесс", "process", "Для непрерывной последовательности. Блоки расположены поверх стрелки.", S(3), blockProcess, { wordId: "hProcess9", depth: 1 }),
-  L("incArrows", "Процесс из возрастающих стрелок", "process", "Для процесса, где значимость или размер шагов возрастает.", S(3), incArrows, { depth: 1 }),
-  L("contArrow", "Непрерывный стрелочный процесс", "process", "Для последовательных или связанных шагов вдоль стрелки.", S(3, 2), contArrow, {}),
-  L("procArrows", "Процесс со стрелками", "process", "Для отображения перекрывающихся шагов процесса.", S(3), procArrows, {}),
-  L("timeline", "Простая шкала времени", "process", "Для хронологии событий вдоль линии со стрелкой.", S(4, 1), timeline(false), { wordId: "hProcess11" }),
-  L("timelineCircle", "Шкала времени с круглыми акцентами", "process", "Для хронологии с выносками, чередующимися над и под линией.", S(4), timeline(true), {}),
-  L("stepUp", "Восходящий процесс", "process", "Для шагов, ведущих вверх к цели.", S(3), steps(true), { wordId: "StepUpProcess", depth: 1 }),
-  L("stepDown", "Нисходящий процесс", "process", "Для шагов, ведущих вниз.", S(3), steps(false), { depth: 1 }),
+  L("altFlow", "Чередующийся поток", "process", "Для шагов процесса с чередованием положения блоков (до 5 шагов).", S(3), altFlow, { max: 5 }),
+  L("chevron1", "Простой процесс из шевронов", "process", "Для шагов процесса или этапов проекта; подпункты — под шевронами.", S(3, 2), chevronProc("chev"), { wordId: "chevron1", max: 6 }),
+  L("closedChevron", "Замкнутый процесс из шевронов", "process", "Для шагов процесса, где первый шаг выделен пятиугольником.", S(3), chevronProc("closed"), { max: 6 }),
+  L("hProcess9", "Непрерывный блочный процесс", "process", "Для непрерывной последовательности. Блоки расположены поверх стрелки.", S(3), blockProcess, { wordId: "hProcess9", depth: 1, max: 6 }),
+  L("incArrows", "Процесс из возрастающих стрелок", "process", "Для процесса, где значимость или размер шагов возрастает.", S(3), incArrows, { depth: 1, max: 6 }),
+  L("contArrow", "Непрерывный стрелочный процесс", "process", "Для последовательных или связанных шагов вдоль стрелки.", S(3, 2), contArrow, { max: 6 }),
+  L("procArrows", "Процесс со стрелками", "process", "Для отображения последовательных шагов в виде стрелок.", S(3), procArrows, { max: 6 }),
+  L("timeline", "Простая шкала времени", "process", "Для хронологии событий вдоль линии со стрелкой.", S(4, 1), timeline(false), { wordId: "hProcess11", max: 8 }),
+  L("timelineCircle", "Шкала времени с круглыми акцентами", "process", "Для хронологии с выносками, чередующимися над и под линией.", S(4), timeline(true), { max: 8 }),
+  L("stepUp", "Восходящий процесс", "process", "Для шагов, ведущих вверх к цели (до 5 шагов).", S(3), steps(true), { wordId: "StepUpProcess", depth: 1, max: 5 }),
+  L("stepDown", "Нисходящий процесс", "process", "Для шагов, ведущих вниз (до 5 шагов).", S(3), steps(false), { depth: 1, max: 5 }),
   L("snake1", "Простой изогнутый процесс", "process", "Для длинной последовательности шагов, переносимых на следующую строку.", S(6), snake(false), {}),
   L("snake2", "Повторяющийся изогнутый процесс", "process", "Для длинных процессов; шаги в кругах с переносом строк.", S(6), snake(true), {}),
-  L("equation1", "Простое уравнение", "process", "Для отображения слагаемых, приводящих к результату.", S(3), equation(false), { depth: 1 }),
-  L("equationV", "Вертикальное уравнение", "process", "Для вертикального отображения слагаемых и результата.", S(3), equation(true), { depth: 1 }),
+  L("equation1", "Простое уравнение", "process", "Для отображения слагаемых, приводящих к результату (2–4 элемента).", S(3), equation(false), { depth: 1, min: 2, max: 4 }),
+  L("equationV", "Вертикальное уравнение", "process", "Для вертикального отображения слагаемых и результата (2–4 элемента).", S(3), equation(true), { depth: 1, min: 2, max: 4 }),
   // ---- cycle
-  L("cycle2", "Простой цикл", "cycle", "Для отображения непрерывного процесса. Подходит для небольшого объёма текста.", S(5), cycleBuild("basic"), { wordId: "cycle2", depth: 1 }),
-  L("cycle1", "Текстовый цикл", "cycle", "Для непрерывного процесса, текст в кругах соединён изогнутыми стрелками.", S(5), cycleBuild("text"), { depth: 1 }),
-  L("cycleBlock", "Блочный цикл", "cycle", "Для непрерывного процесса, шаги в блоках.", S(5), cycleBuild("block"), { depth: 1 }),
-  L("cycleNon", "Ненаправленный цикл", "cycle", "Для связанных элементов без направления.", S(5), cycleBuild("nondir"), { depth: 1 }),
-  L("cycleCont", "Непрерывный цикл", "cycle", "Для непрерывного процесса, стрелки образуют кольцо.", S(5), cycleBuild("cont"), { depth: 1 }),
-  L("cycleMulti", "Разнонаправленный цикл", "cycle", "Для связей в обоих направлениях между этапами.", S(5), cycleBuild("multi"), { depth: 1 }),
-  L("cycleSeg", "Сегментированный цикл", "cycle", "Для частей целого, образующих цикл.", S(3), segCycle, { depth: 1, max: 7 }),
-  L("pie", "Простая круговая диаграмма", "cycle", "Для частей целого в виде секторов.", S(4), pie, { depth: 1, max: 7 }),
-  L("radial1", "Простая радиальная", "cycle", "Для связи элементов с центральной идеей. Центральный блок — первый элемент.", S(1, 4).map((x) => ({ ...x, c: ["", "", "", ""] })), radial("basic"), { wordId: "radial1", min: 1 }),
-  L("radialDiv", "Расходящаяся радиальная", "cycle", "Для элементов, расходящихся от центральной идеи.", [{ t: "", c: ["", "", "", ""] }], radial("diverge"), {}),
-  L("radialVenn", "Радиальная диаграмма Венна", "cycle", "Для пересечения элементов с центральной идеей.", [{ t: "", c: ["", "", "", ""] }], radial("venn"), {}),
+  L("cycle2", "Простой цикл", "cycle", "Для отображения непрерывного процесса (до 8 шагов).", S(5), cycleBuild("basic"), { wordId: "cycle2", depth: 1, max: 8 }),
+  L("cycle1", "Текстовый цикл", "cycle", "Для непрерывного процесса, текст в кругах соединён изогнутыми стрелками (до 8 шагов).", S(5), cycleBuild("text"), { depth: 1, max: 8 }),
+  L("cycleBlock", "Блочный цикл", "cycle", "Для непрерывного процесса, шаги в блоках (до 8 шагов).", S(5), cycleBuild("block"), { depth: 1, max: 8 }),
+  L("cycleNon", "Ненаправленный цикл", "cycle", "Для связанных элементов без направления (до 8 элементов).", S(5), cycleBuild("nondir"), { depth: 1, max: 8 }),
+  L("cycleCont", "Непрерывный цикл", "cycle", "Для непрерывного процесса, стрелки образуют кольцо (до 8 шагов).", S(5), cycleBuild("cont"), { depth: 1, max: 8 }),
+  L("cycleMulti", "Разнонаправленный цикл", "cycle", "Для связей в обоих направлениях между этапами (до 8 шагов).", S(5), cycleBuild("multi"), { depth: 1, max: 8 }),
+  L("cycleSeg", "Сегментированный цикл", "cycle", "Для частей целого, образующих цикл (до 7 сегментов).", S(3), segCycle, { depth: 1, max: 7 }),
+  L("pie", "Составная круговая диаграмма", "cycle", "Для равных частей целого (не количественная диаграмма без числовых значений).", S(4), pie, { depth: 1, max: 7 }),
+  L("radial1", "Простая радиальная", "cycle", "Для связи до 8 элементов с центральной идеей (первый элемент — центр).", S(1, 4).map((x) => ({ ...x, c: ["", "", "", ""] })), radial("basic"), { wordId: "radial1", min: 1 }),
+  L("radialDiv", "Расходящаяся радиальная", "cycle", "Для до 8 элементов, расходящихся от центральной идеи.", [{ t: "", c: ["", "", "", ""] }], radial("diverge"), {}),
+  L("radialVenn", "Радиальная диаграмма Венна", "cycle", "Для пересечения до 6 элементов с центральной идеей.", [{ t: "", c: ["", "", "", ""] }], radial("venn"), {}),
   // ---- hierarchy
   L("orgChart1", "Организационная диаграмма", "hierarchy", "Для отображения иерархических отношений сверху вниз.", [{ t: "", c: ["", ""] }], treeBuild("org", false), { asst: true, wordId: "orgChart1", depth: 3 }),
   L("hierarchy1", "Иерархия", "hierarchy", "Для многоуровневой иерархии со скруглёнными блоками.", [{ t: "", c: ["", ""] }], treeBuild("hier", false), { wordId: "hierarchy1", depth: 3 }),
   L("orgNameTitle", "Организационная диаграмма с должностями", "hierarchy", "Для иерархии с именем и должностью в каждом блоке (должность — вторая строка).", [{ t: "", c: ["", ""] }], treeBuild("nameTitle", false), { asst: true, depth: 3 }),
   L("orgHalf", "Организационная диаграмма с полукругами", "hierarchy", "Для иерархии, где блоки отмечены полукруглым акцентом.", [{ t: "", c: ["", ""] }], treeBuild("half", false), { asst: true, depth: 3 }),
-  L("hierPic", "Иерархия с круглыми рисунками", "hierarchy", "Для иерархии с рисунками людей или объектов.", [{ t: "", c: ["", ""] }], treeBuild("picCircle", false, true, 2), { asst: true, depth: 2 }),
+  L("hierPic", "Иерархия с круглыми рисунками", "hierarchy", "Для иерархии с рисунками людей или объектов (при отсутствии фото — инициалы).", [{ t: "", c: ["", ""] }], treeBuild("picCircle", false, true, 2), { asst: true, depth: 2 }),
   L("hierLabeled", "Иерархия с подписями уровней", "hierarchy", "Для иерархии, где уровни выделены цветными полосами.", [{ t: "", c: ["", ""] }], treeBuild("labeled", false, false), { depth: 3 }),
   L("hierH", "Горизонтальная иерархия", "hierarchy", "Для иерархии слева направо.", [{ t: "", c: ["", ""] }], treeBuild("hier", true), { wordId: "hierarchy2", depth: 3 }),
   L("hierHOrg", "Горизонтальная организационная диаграмма", "hierarchy", "Для организационной структуры слева направо.", [{ t: "", c: ["", ""] }], treeBuild("org", true), { asst: true, depth: 3 }),
   L("hierHLab", "Горизонтальная иерархия с подписями", "hierarchy", "Для иерархии слева направо с выделенными уровнями.", [{ t: "", c: ["", ""] }], treeBuild("labeled", true), { depth: 3 }),
-  L("hierMulti", "Горизонтальная многоуровневая иерархия", "hierarchy", "Для сравнения уровней иерархии в колонках с заголовками-шевронами.", [{ t: "", c: ["", ""] }], hierLevels, { depth: 3 }),
+  L("hierMulti", "Горизонтальная многоуровневая иерархия", "hierarchy", "Для отображения уровней дерева слева направо со связями и заголовками.", [{ t: "", c: ["", ""] }], hierLevels, { depth: 3 }),
   // ---- relationship
   L("balance1", "Баланс", "relationship", "Для сравнения или противопоставления двух идей; подпункты — на чашах весов.", S(2, 2), balance, { wordId: "balance1", max: 2, min: 2 }),
   L("funnel1", "Воронка", "relationship", "Для отображения того, как элементы объединяются в результат (последний элемент).", S(4), funnel, { wordId: "funnel1", depth: 1, max: 5, min: 2 }),
   L("gear1", "Шестерёнки", "relationship", "Для отображения взаимосвязанных идей. Не более трёх шестерёнок.", S(3), gears, { wordId: "gear1", depth: 1, max: 3 }),
   L("arrOpp", "Противоположные стрелки", "relationship", "Для двух противоположных идей.", S(2), arrowsRel("opposing"), { max: 2, min: 2 }),
-  L("arrConv", "Сходящиеся стрелки", "relationship", "Для идей, сходящихся к центральной (последний элемент).", S(4), arrowsRel("conv"), { depth: 1, min: 2 }),
-  L("arrDiv", "Расходящиеся стрелки", "relationship", "Для идей, расходящихся от центральной (первый элемент).", S(4), arrowsRel("div"), { depth: 1, min: 2 }),
+  L("arrConv", "Сходящиеся стрелки", "relationship", "Для идей, сходящихся к центральной (последний элемент).", S(4), arrowsRel("conv"), { depth: 1, min: 2, max: 8 }),
+  L("arrDiv", "Расходящиеся стрелки", "relationship", "Для идей, расходящихся от центральной (первый элемент).", S(4), arrowsRel("div"), { depth: 1, min: 2, max: 8 }),
   L("arrCounter", "Стрелки противовеса", "relationship", "Для двух противодействующих сил или идей.", S(2), arrowsRel("counter"), { max: 2, min: 2 }),
-  L("venn1", "Простая диаграмма Венна", "relationship", "Для пересечения областей идей.", S(3), venn("basic"), { wordId: "venn1", depth: 1, max: 7 }),
-  L("vennLinear", "Линейная диаграмма Венна", "relationship", "Для последовательных перекрывающихся идей.", S(3), venn("linear"), { depth: 1, max: 7 }),
-  L("vennStacked", "Составная диаграмма Венна", "relationship", "Для вложенных идей, где каждая следующая содержится в предыдущей.", S(3), venn("stacked"), { depth: 1, max: 6 }),
+  L("venn1", "Простая диаграмма Венна", "relationship", "Для пересечения областей идей (до 5 множеств).", S(3), venn("basic"), { wordId: "venn1", depth: 1, max: 5 }),
+  L("vennLinear", "Линейная диаграмма Венна", "relationship", "Для последовательных перекрывающихся идей (до 5 множеств).", S(3), venn("linear"), { depth: 1, max: 5 }),
+  L("vennStacked", "Вложенные круги (составной Венн)", "relationship", "Для вложенных идей, где каждая следующая содержится в предыдущей (до 5 уровней).", S(3), venn("stacked"), { depth: 1, max: 5 }),
   L("target1", "Простая мишень", "relationship", "Для идей, вложенных друг в друга по уровню детализации.", S(3), target, { depth: 1, max: 6 }),
   L("circleRel", "Круговая связь", "relationship", "Для связи элементов с центральной идеей.", [{ t: "", c: ["", "", "", ""] }], circleRel, {}),
   L("radialConv", "Сходящаяся радиальная", "relationship", "Для элементов, сходящихся к центральной идее.", [{ t: "", c: ["", "", "", ""] }], radial("conv"), {}),
@@ -1447,14 +1529,17 @@ export const LAYOUTS: LayoutDef[] = [
   L("pyramidSeg", "Сегментированная пирамида", "pyramid", "Для пирамиды из сегментов с подписями справа.", S(3), pyramid("seg"), { depth: 1, max: 6 }),
   L("pyramidList", "Список-пирамида", "pyramid", "Для иерархического списка с растущими уровнями.", S(4), pyramid("list"), { depth: 1, max: 8 }),
   // ---- picture
-  L("picAccent", "Список с акцентными рисунками", "picture", "Для текста с сопровождающими рисунками в кругах.", S(3), picAccent, { depth: 1 }),
-  L("picCaption", "Рисунки с подписями", "picture", "Для набора рисунков с подписью под каждым.", S(3), picCaption(false), { depth: 1 }),
-  L("picCaptionCircle", "Круглые рисунки с подписями", "picture", "Для набора круглых рисунков с подписями.", S(3), picCaption(true), { depth: 1 }),
-  L("picBend", "Изогнутый список с рисунками", "picture", "Для рисунков с подписями, переносимых на новую строку.", S(6), picBend, { depth: 1 }),
+  L("picAccent", "Список с акцентными рисунками", "picture", "Для текста с сопровождающими рисунками в кругах.", S(3), picAccent, { depth: 1, max: 8 }),
+  L("picCaption", "Рисунки с подписями", "picture", "Для набора рисунков с подписью под каждым.", S(3), picCaption(false), { depth: 1, max: 8 }),
+  L("picCaptionCircle", "Круглые рисунки с подписями", "picture", "Для набора круглых рисунков с подписями.", S(3), picCaption(true), { depth: 1, max: 8 }),
+  L("picBend", "Изогнутый список с рисунками", "picture", "Для рисунков с подписями, переносимых на новую строку.", S(6), picBend, { depth: 1, max: 8 }),
   L("picCallout", "Круглый рисунок с выносками", "picture", "Для центрального рисунка и связанных пунктов (первый элемент — рисунок).", [{ t: "", c: ["", "", ""] }], picCallout, {}),
-  L("picTitled", "Рисунки с заголовками", "picture", "Для рисунков с заголовками в нижней части.", S(3), picTitled, { depth: 1 }),
+  L("picTitled", "Рисунки с заголовками", "picture", "Для рисунков с заголовками в нижней части.", S(3), picTitled, { depth: 1, max: 8 }),
 ];
-export const layoutById = (id: string) => LAYOUTS.find((l) => l.id === id) ?? LAYOUTS[0];
+/** Safe migration table for deprecated / merged layout IDs so older documents never lose data. */
+export const LAYOUT_ALIASES: Record<string, string> = {};
+export const migrateLayoutId = (id: string) => LAYOUT_ALIASES[id] ?? id;
+export const layoutById = (id: string) => { const m = migrateLayoutId(id); return LAYOUTS.find((l) => l.id === m) ?? LAYOUTS[0]; };
 export const layoutByWordId = (w: string) => LAYOUTS.find((l) => l.wordId === w);
 /** Explicit per-layout capability matrix (drives Add Bullet, Add Assistant, Picture picker, and layout-switch warnings). */
 const BULLET_INSIDE_IDS = new Set([

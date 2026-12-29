@@ -10,7 +10,7 @@ import { hfOoxmlToHtml } from "./fields";
 import { readProps, type DocProps } from "./docProps";
 import { captureDrawing } from "./drawingKeep";
 
-export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>) => Promise<string | null> }
+export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>) => Promise<string | null> }
 export interface ReadResult {
   html: string;
   page?: { columns?: number; color?: string; borders?: boolean; lineNumbers?: boolean; landscape: boolean; margins?: { t: number; r: number; b: number; l: number }; w?: number; h?: number; titlePg?: boolean; evenOddHeaders?: boolean };
@@ -168,7 +168,24 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   const opaque: OpaqueObject[] = [];
   if (relsF) Array.from(parse(await relsF.async("string")).getElementsByTagName("Relationship")).forEach((r) => { rels[r.getAttribute("Id")!] = { target: r.getAttribute("Target")!, ext: r.getAttribute("TargetMode") === "External", type: r.getAttribute("Type") ?? "" }; });
   const partPath = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
+  const resolveRelPath = (ownerPath: string, target: string) => {
+    const base = target.startsWith("/") ? target.slice(1) : ownerPath.replace(/[^/]*$/, "") + target;
+    return base.split("/").reduce((a: string[], seg) => { if (seg === "..") a.pop(); else if (seg && seg !== ".") a.push(seg); return a; }, []).join("/");
+  };
   const readRel = async (id: string) => { const r = rels[id]; const f = r && !r.ext ? zip.file(partPath(r.target)) : null; return f ? await f.async("string") : undefined; };
+  const readPartRel = async (ownerRelId: string, relId: string) => {
+    const owner = rels[ownerRelId]; if (!owner || owner.ext) return undefined;
+    const ownerPath = partPath(owner.target);
+    const slash = ownerPath.lastIndexOf("/");
+    const relsPath = slash >= 0 ? `${ownerPath.slice(0, slash)}/_rels/${ownerPath.slice(slash + 1)}.rels` : `_rels/${ownerPath}.rels`;
+    const rf = zip.file(relsPath); if (!rf) return undefined;
+    const rx = await rf.async("string");
+    const m = rx.match(new RegExp(`<Relationship\\b[^>]*\\bId="${relId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>`));
+    const target = m?.[0]?.match(/\bTarget="([^"]+)"/)?.[1];
+    if (!target) return undefined;
+    const tf = zip.file(resolveRelPath(ownerPath, target));
+    return tf ? await tf.async("string") : undefined;
+  };
   const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0, shapes: 0, equations: 0, opaque: 0 };
   /** OPC-01: carry an object AuraWord cannot edit (chart, OLE, VML pict, unknown DrawingML) verbatim; the editor shows a non-editable chip at the same position */
   const captureOpaque = (el: Element, kind: OpaqueObject["kind"]): string => {
@@ -254,7 +271,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   if (hooks.smartArt) {
     for (const d of Array.from(doc.getElementsByTagNameNS(W, "drawing"))) {
       if (!d.getElementsByTagNameNS("*", "relIds").length) continue;
-      const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel);
+      const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel);
       if (html) saHtml.set(d, html);
     }
   }

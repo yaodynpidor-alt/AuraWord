@@ -57,7 +57,7 @@ export function SADialog({ c }: { c: AppCtx }) {
             <div className="sa-prev"><Svg html={previewSVG(cur, mode === "change" && sa.model ? sa.model.colors : "accent1_2", mode === "change" && sa.model ? sa.model.style : "simple", 230, 150)} /></div>
             <h3>{cur.name}</h3>
             <p>{cur.desc}</p>
-            <p className="sa-lim">{cur.min === cur.max ? `Фигур: ${cur.min}.` : cur.max < 99 ? `Фигур первого уровня: до ${cur.max}.` : "Количество фигур не ограничено."}{cur.depth > 1 ? ` Уровней: до ${cur.depth}.` : ""}{(() => { const caps = layoutCapabilities(cur); return caps.origin === "word-mapped" ? " · Сопоставлен с ID Word." : " · Макет AuraWord."; })()}</p>
+            <p className="sa-lim">{cur.min === cur.max ? `Фигур: ${cur.min}.` : cur.max < 99 ? `Фигур первого уровня: до ${cur.max}.` : "Количество фигур не ограничено."}{cur.depth > 1 ? ` Уровней: до ${cur.depth}.` : ""}{(() => { const caps = layoutCapabilities(cur); return caps.origin === "word-mapped" ? " · Сопоставлен с ID Word (не проверено в Word)." : " · Пользовательский макет AuraWord."; })()}</p>
             {mode === "change" && sa.model && (() => {
               const warns: string[] = [];
               if (sa.model.nodes.length > cur.max) warns.push(`Будут скрыты ${sa.model.nodes.length - cur.max} из ${sa.model.nodes.length} фигур первого уровня (текст сохранится).`);
@@ -103,7 +103,7 @@ export function TextPane({ c }: { c: AppCtx }) {
       e.preventDefault(); sa.selectNode(id); sa.move(-1); focusId.current = id;
     } else if (e.altKey && e.shiftKey && e.key === "ArrowDown") {
       e.preventDefault(); sa.selectNode(id); sa.move(1); focusId.current = id;
-    } else if (e.key === "Backspace" && !rows[i].node.text && rows.length > 1) {
+    } else if ((e.key === "Backspace" || e.key === "Delete") && !rows[i].node.text && rows.length > 1) {
       e.preventDefault(); sa.selectNode(id); sa.remove(); const p = rows[Math.max(0, i - 1)].node.id; focusId.current = p;
     } else if (e.key === "ArrowDown" && rows[i + 1]) refs.current[rows[i + 1].node.id]?.focus();
     else if (e.key === "ArrowUp" && rows[i - 1]) refs.current[rows[i - 1].node.id]?.focus();
