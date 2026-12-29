@@ -97,8 +97,13 @@ console.log("distinct layoutDef bodies:", sigs.size, "of", LAYOUTS.length, "| al
       ok(!!zip.file(norm), `relationship target resolves: ${rn} → ${norm}`);
     }
   }
-  const back = await readDocxNative(data, { smartArt: (parts: any) => { try { return "<span class=\"smartart\"></span>"; } catch { return null; } } } as any).catch(() => null);
-  ok(back === null || back.stats.smartart >= 0, "package re-opens");
+  // the package must re-open through the REAL reader hook; an exception FAILS the test (previously `.catch(() => null)` + `back === null || …` could never fail)
+  const { loadSAFrag } = await import("../src/docx");
+  let back: any, readErr = "";
+  try { back = await readDocxNative(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer, { smartArt: async (frag: string, read: (id: string) => Promise<string | undefined>) => { const mm = await loadSAFrag(frag, read); return mm ? saHTML(mm) : null; } } as any); } catch (e) { readErr = String(e); }
+  ok(!readErr, "package re-opens without exception " + readErr);
+  ok(!!back && back.stats.smartart === 1, "re-opened package contains exactly 1 recognised SmartArt (got " + back?.stats?.smartart + ")");
+  ok(!!back && /data-sa=/.test(back.html), "re-opened SmartArt carries its editable model");
 }
 console.log(`SmartArt compat test: ${checks} checks, ${fail} failures`);
 process.exit(fail ? 1 : 0);

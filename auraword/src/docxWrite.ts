@@ -1,10 +1,11 @@
 /* Native WordprocessingML writer: editor DOM (inline-CSS HTML) → real w:p / w:r / w:tbl / numbering.xml parts.
  * Replaces the old HTML "altChunk" export for everything except what is listed in AURAWORD_FORMATTING_AUDIT.md as unsupported.
  * Pure DOM + JSZip, so it also runs in Node (jsdom) for the automated round-trip tests. */
+import { rebuildDrawing } from "./drawingKeep";
 import JSZip from "jszip";
 import { shapeDrawing, NS as NSX } from "./shapes/ooxml";
 import { writeShape, readShape, isShape } from "./shapes/model";
-import { applyKept, type KeptPackage } from "./opcKeep";
+import { applyKept, buildLedger, closureOf, USER_DELETED, mergeSettingsXml, mergeStylesXml, type KeptPackage, type LedgerEntry } from "./opcKeep";
 import { flattenComment, rangeXml, commentsXml, commentsExtendedXml, CT_COMMENTS, CT_COMMENTS_EXT, REL_COMMENTS, REL_COMMENTS_EXT, type OutComment } from "./comments";
 import type { Comment } from "./types";
 import { hfHtmlToOoxml, type FieldValues } from "./fields";
@@ -68,7 +69,9 @@ const tw = (px: number) => Math.round(px * 15);
 
 /* ---------------- run properties ---------------- */
 interface RPr { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; shd?: string; font?: string; sz?: number; spc?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean; hl?: string; link?: boolean }
-function rprXml(r: RPr): string {
+/** REV-01: tracked formatting change carried from the source document (w:rPrChange) */
+interface FmtChange { id: string; author: string; date: string; old: string }
+function rprXml(r: RPr, chg?: FmtChange): string {
   let x = "";
   if (r.link) x += '<w:rStyle w:val="Hyperlink"/>';
   if (r.font) x += `<w:rFonts w:ascii="${esc(r.font)}" w:hAnsi="${esc(r.font)}" w:cs="${esc(r.font)}"/>`;
@@ -87,6 +90,7 @@ function rprXml(r: RPr): string {
   if (r.u) x += `<w:u w:val="${r.ul || "single"}"${r.ulc ? ` w:color="${r.ulc}"` : ""}/>`;
   if (r.shd) x += `<w:shd w:val="clear" w:color="auto" w:fill="${r.shd}"/>`;
   if (r.sup) x += '<w:vertAlign w:val="superscript"/>'; else if (r.sub) x += '<w:vertAlign w:val="subscript"/>';
+  if (chg) x += `<w:rPrChange w:id="${esc(chg.id)}" w:author="${esc(chg.author)}" w:date="${esc(chg.date)}">${chg.old || "<w:rPr/>"}</w:rPrChange>`;
   return x ? `<w:rPr>${x}</w:rPr>` : "";
 }
 const HL: Record<string, string> = { FFFF00: "yellow", "00FF00": "green", "00FFFF": "cyan", FF00FF: "magenta", "0000FF": "blue", FF0000: "red", "000080": "darkBlue", "008080": "darkCyan", "008000": "darkGreen", "800080": "darkMagenta", "800000": "darkRed", "808000": "darkYellow", "808080": "darkGray", C0C0C0: "lightGray", "000000": "black" };
@@ -269,7 +273,7 @@ export const STYLES_XML = (() => {
 
 /** Word bookmark names: ≤ 40 chars, letters / digits / underscore, must not start with a digit */
 export const bmName = (n: string): string => { const x = n.replace(/[^\p{L}\p{N}_]/gu, "_").slice(0, 40); return /^[\p{L}_]/u.test(x) ? x : "_" + x.slice(0, 39); };
-export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: WriteHooks = {}): Promise<{ data: Uint8Array; stats: Record<string, number> }> {
+export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: WriteHooks = {}): Promise<{ data: Uint8Array; stats: Record<string, number>; ledger: LedgerEntry[] }> {
   const zip = new JSZip();
   let keptWritten: string[] = [];
   let cmN = 0, bmId = 0;
@@ -293,7 +297,13 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const noteSeen: Record<NoteKind, number> = { fn: 0, en: 0 };
   for (const k of ["fn", "en"] as NoteKind[]) noteItems[k] = Array.from(root.querySelectorAll<HTMLElement>(`.${k}-area p.note-item`));
   const stats: Record<string, number> = { paragraphs: 0, tables: 0, images: 0, lists: 0, hyperlinks: 0, smartart: 0, shapes: 0, textboxes: 0, equations: 0, unsupported: 0 };
-  let media = 0, revId = 1;
+  let media = 0;
+  /* REV-01: ids already used by imported revisions are never reused for new ones */
+  const usedRev = new Set<number>();
+  root.querySelectorAll("[data-rev-id]").forEach((e) => { const n = parseInt(e.getAttribute("data-rev-id") || "", 10); if (!Number.isNaN(n)) usedRev.add(n); });
+  let revId = 1;
+  const freshRevId = () => { while (usedRev.has(revId)) revId++; usedRev.add(revId); return revId++; };
+  const nowIso = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const textW = (o.orientation === "landscape" ? (o.pageTwips?.[1] ?? 16838) : (o.pageTwips?.[0] ?? 11906)) - o.margins.left - o.margins.right;
 
   const mathXml = (el: HTMLElement): string => {
@@ -317,11 +327,11 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   };
 
   /* ---- inline ---- */
-  type Ctx = { track?: "ins" | "del" };
+  type Ctx = { track?: "ins" | "del"; fmt?: FmtChange };
   const runText = (t: string, r: RPr, c: Ctx) => {
     if (!t) return "";
     const parts = clean(t).split("\t");
-    return parts.map((seg, i) => (i ? `<w:r>${rprXml(r)}<w:tab/></w:r>` : "") + (seg ? `<w:r>${rprXml(r)}<w:${c.track === "del" ? "delText" : "t"} xml:space="preserve">${esc(seg)}</w:${c.track === "del" ? "delText" : "t"}></w:r>` : "")).join("");
+    return parts.map((seg, i) => (i ? `<w:r>${rprXml(r, c.fmt)}<w:tab/></w:r>` : "") + (seg ? `<w:r>${rprXml(r, c.fmt)}<w:${c.track === "del" ? "delText" : "t"} xml:space="preserve">${esc(seg)}</w:${c.track === "del" ? "delText" : "t"}></w:r>` : "")).join("");
   };
   const imageRun = (img: HTMLImageElement): string => {
     const src = img.getAttribute("src") || "";
@@ -337,7 +347,46 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const rid = pkg.addRel("image", path);
     const cx = Math.round(w! * 9525), cy = Math.round(h! * 9525), id = pkg.nextDocPrId();
     stats.images++;
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="Рисунок ${n}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    const graphic = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
+    const bodyPic = `<wp:docPr id="${id}" name="Рисунок ${n}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const wrapAttr = (img.getAttribute("data-wrap") || "").toLowerCase();
+    const cssFloat = (img.style?.cssFloat || img.style?.float || "").toLowerCase();
+    // IMG-01: an imported drawing is written back from its ORIGINAL XML (patched only where the user changed something)
+    if (img.hasAttribute("data-drawing-xml")) {
+      const alignNow = (img.getAttribute("data-align-h") || (cssFloat === "right" ? "right" : cssFloat === "left" ? "left" : "")).toLowerCase();
+      const kept = rebuildDrawing(img, { w: cssPx(img.style?.width) ?? w!, h: cssPx(img.style?.height) ?? h!, wrap: wrapAttr, alignH: alignNow, posX: img.getAttribute("data-pos-x") || "", posY: img.getAttribute("data-pos-y") || "", alt, docPrId: id, rid });
+      if (kept) { stats.drawingsPreserved = (stats.drawingsPreserved ?? 0) + 1; return `<w:r><w:drawing>${kept.xml}</w:drawing></w:r>`; }
+      stats.drawingsSimplified = (stats.drawingsSimplified ?? 0) + 1;
+    }
+    const isFloat = wrapAttr === "square" || wrapAttr === "tight" || wrapAttr === "behind" || wrapAttr === "infront" || cssFloat === "left" || cssFloat === "right";
+    if (isFloat) {
+      const behind = wrapAttr === "behind" ? "1" : "0";
+      const wrapXml = wrapAttr === "tight"
+        ? `<wp:wrapTight wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapTight>`
+        : (wrapAttr === "behind" || wrapAttr === "infront") ? `<wp:wrapNone/>` : `<wp:wrapSquare wrapText="bothSides"/>`;
+      const alignH = (img.getAttribute("data-align-h") || (cssFloat === "right" ? "right" : cssFloat === "left" ? "left" : "")).toLowerCase();
+      const posH = (alignH === "left" || alignH === "right" || alignH === "center")
+        ? `<wp:positionH relativeFrom="margin"><wp:align>${alignH}</wp:align></wp:positionH>`
+        : `<wp:positionH relativeFrom="margin"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-x") || "0") || 0) * 9525)}</wp:posOffset></wp:positionH>`;
+      const posV = `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-y") || "0") || 0) * 9525)}</wp:posOffset></wp:positionV>`;
+      return `<w:r><w:drawing><wp:anchor distT="57150" distB="57150" distL="114300" distR="114300" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${posH}${posV}${graphic}${wrapXml}${bodyPic}</wp:anchor></w:drawing></w:r>`;
+    }
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${graphic}${bodyPic}</wp:inline></w:drawing></w:r>`;
+  };
+  /* OPC-01: re-emit an opaque body object (chart / OLE / VML pict) from its original XML with fresh relationship ids */
+  const opaqueDirect: string[] = [];
+  const opaqueRun = (el: HTMLElement): string => {
+    const ob = o.kept?.opaque?.find((x) => String(x.id) === el.getAttribute("data-opaque"));
+    if (!ob) { stats.unsupported++; return ""; }
+    let xml = ob.xml;
+    for (const r of ob.rels) {
+      const target = r.external ? r.target : r.path ? (r.path.startsWith("word/") ? r.path.slice(5) : "../" + r.path) : null;
+      if (target === null) { stats.unsupported++; xml = xml.split(r.token).join(""); continue; }
+      if (!r.external && r.path) opaqueDirect.push(r.path);
+      xml = xml.split(r.token).join(pkg.addRel(r.type, target, r.external));
+    }
+    stats.opaquePreserved = (stats.opaquePreserved ?? 0) + 1;
+    return `<w:r>${xml}</w:r>`;
   };
   const inline = (node: Node, r: RPr, c: Ctx): string => {
     if (node.nodeType === 3) { const t = (node.textContent ?? "").replace(/[ \n\r\f]+/g, " "); return runText(t, r, c); }
@@ -360,6 +409,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
         return `<w:r><w:rPr><w:rStyle w:val="${ref}"/></w:rPr><w:${k === "fn" ? "footnoteReference" : "endnoteReference"} w:id="${id}"/></w:r>`;
       }
     }
+    if (tag === "span" && el.classList?.contains("aw-opaque")) return opaqueRun(el);
     if (el.classList?.contains("aw-math") || el.classList?.contains("eq")) return mathXml(el);
     if (isShape(el)) return shapeRun(el);
     if (el.classList?.contains("textbox")) return legacyTextbox(el);
@@ -389,7 +439,13 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     }
     if ((tag === "ins" || tag === "del") && el.classList?.contains("tc")) {
       const inner = Array.from(el.childNodes).map((k) => inline(k, { ...r }, { track: tag })).join("");
-      return `<w:${tag} w:id="${revId++}" w:author="AuraWord" w:date="${new Date().toISOString().replace(/\.\d+Z$/, "Z")}">${inner}</w:${tag}>`;
+      // REV-01: original id/author/date win; only genuinely new edits get fresh values (stamped when the edit was made, else now)
+      const rid = el.getAttribute("data-rev-id"), rau = el.getAttribute("data-rev-author"), rdt = el.getAttribute("data-rev-date");
+      return `<w:${tag} w:id="${rid ?? freshRevId()}" w:author="${esc(rau ?? "AuraWord")}" w:date="${esc(rdt ?? nowIso())}">${inner}</w:${tag}>`;
+    }
+    if (tag === "span" && el.classList?.contains("tc-fmt")) {
+      const fc: FmtChange = { id: el.getAttribute("data-rev-id") ?? String(freshRevId()), author: el.getAttribute("data-rev-author") ?? "AuraWord", date: el.getAttribute("data-rev-date") ?? nowIso(), old: el.getAttribute("data-rev-old") ?? "" };
+      return Array.from(el.childNodes).map((k) => inline(k, { ...r }, { ...c, fmt: fc })).join("");
     }
     if (el.classList?.contains("pgbrk")) return '<w:r><w:br w:type="page"/></w:r>';
     if (el.classList?.contains("colbrk")) return '<w:r><w:br w:type="column"/></w:r>';
@@ -565,22 +621,24 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
 
   const rootExtra: string[] = [];
   const RESERVED = new Set(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/settings.xml", "docProps/core.xml", "docProps/app.xml"]);
+  const keptSkipped: string[] = [];
   keptWritten = applyKept(o.kept, {
     has: (p) => RESERVED.has(p) || files.some(([q]) => q === p),
     addFile: (p, d) => files.push([p, d]),
     addContentType: (part, type) => pkg.addContentType(part, type),
     addDocRel: (type, target) => { pkg.addRel(type, target); },
     addRootRel: (type, target) => rootExtra.push(`<Relationship Id="rIdK${rootExtra.length + 1}" Type="${type}" Target="${esc(target)}"/>`),
-  });
+  }, o.kept ? closureOf(o.kept, opaqueDirect) : undefined, keptSkipped);
   const rid = (type: string, target: string) => pkg.addRel(type, target);
   rid("styles", "styles.xml"); rid("numbering", "numbering.xml"); rid("settings", "settings.xml");
   zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...defaults].map((e) => `<Default Extension="${e}" ContentType="${e === "jpg" ? "image/jpeg" : "image/" + e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>${cts.join("")}</Types>`);
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RT}officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${RT}extended-properties" Target="docProps/app.xml"/>${rootExtra.join("")}</Relationships>`);
   zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>`);
   zip.file("word/document.xml", docXml);
-  zip.file("word/styles.xml", STYLES_XML);
+  zip.file("word/styles.xml", mergeStylesXml(o.kept?.sourceStylesXml, STYLES_XML));
   zip.file("word/numbering.xml", num.xml());
-  zip.file("word/settings.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`);
+  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, settingsNotes, fallbackXml: fallbackSettings }));
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };
   zip.file("docProps/core.xml", coreXml(props, now));
@@ -588,5 +646,10 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   for (const [p, d] of files) zip.file(p, d);
   const data = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   stats.keptParts = keptWritten.filter((p) => !p.endsWith(".rels")).length;
-  return { data, stats };
+  if (keptSkipped.length) stats.keptCollisions = keptSkipped.length;
+  const gone = new Set<string>();
+  if (o.kept) { const used = closureOf(o.kept, opaqueDirect); for (const p of o.kept.parts) if (p.opaqueOnly && !used.has(p.path)) gone.add(p.path); }
+  const ledger = await buildLedger(o.kept?.sourceParts, zip, gone);
+  stats.ledgerLost = ledger.filter((e) => e.status === "LOST" && e.note !== USER_DELETED).length;
+  return { data, stats, ledger };
 }

@@ -8,6 +8,7 @@ import { fromOMML, toLatex, ommlLossless } from "./math/math";
 import { eqSpanFromAst } from "./math/equation";
 import { hfOoxmlToHtml } from "./fields";
 import { readProps, type DocProps } from "./docProps";
+import { captureDrawing } from "./drawingKeep";
 
 export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>) => Promise<string | null> }
 export interface ReadResult {
@@ -20,9 +21,9 @@ export interface ReadResult {
   kept?: KeptPackage;
   /** word/comments.xml (+commentsExtended) → the editor's comment list; anchors are <span class="cm" data-cid> in `html` */
   comments?: Comment[];
-  stats: { paragraphs: number; tables: number; images: number; lists: number; unsupported: number; smartart: number; shapes: number; equations: number };
+  stats: { paragraphs: number; tables: number; images: number; lists: number; unsupported: number; smartart: number; shapes: number; equations: number; opaque?: number };
 }
-import { collectKept, type KeptPackage } from "./opcKeep";
+import { collectKept, type KeptPackage, type OpaqueObject, type OpaqueRel } from "./opcKeep";
 import { readComments, type ReadComments } from "./comments";
 import type { Comment } from "./types";
 const W = NSW.w;
@@ -87,6 +88,19 @@ function ppOf(p: Element | undefined): PP {
   if (kid(p, "keepNext")) o.keepNext = onOff(kid(p, "keepNext"));
   return o;
 }
+/** REV-01: w:id / w:author / w:date of a revision element → data-rev-* attributes (round-tripped verbatim by the writer) */
+function revAttrs(e: Element): string {
+  const id = wa(e, "id"), au = wa(e, "author"), dt = wa(e, "date");
+  return (id !== null ? ` data-rev-id="${escA(id)}"` : "") + (au !== null ? ` data-rev-author="${escA(au)}"` : "") + (dt !== null ? ` data-rev-date="${escA(dt)}"` : "");
+}
+/** REV-01: w:rPrChange (tracked formatting change) → the old w:rPr is kept as serialized XML so it can be written back unchanged */
+function fmtChangeAttrs(rPr: Element | undefined): string {
+  const ch = rPr ? kid(rPr, "rPrChange") : undefined;
+  if (!ch) return "";
+  const old = kid(ch, "rPr");
+  const oldXml = old ? new XMLSerializer().serializeToString(old) : "";
+  return `${revAttrs(ch)} data-rev-old="${escA(oldXml)}"`;
+}
 const px = (n: number) => Math.round(n * 100) / 100 + "px";
 function ppAttrs(p: PP): string {
   let a = "";
@@ -147,11 +161,30 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   const parse = (x: string) => { const d = new DOMParser().parseFromString(x, "application/xml"); if (d.getElementsByTagName("parsererror").length) throw new Error("XML parse error"); return d; };
   const doc = parse(await docF.async("string"));
   const relsF = zip.file("word/_rels/document.xml.rels");
-  const rels: Record<string, { target: string; ext: boolean }> = {};
-  if (relsF) Array.from(parse(await relsF.async("string")).getElementsByTagName("Relationship")).forEach((r) => { rels[r.getAttribute("Id")!] = { target: r.getAttribute("Target")!, ext: r.getAttribute("TargetMode") === "External" }; });
+  const rels: Record<string, { target: string; ext: boolean; type: string }> = {};
+  const opaque: OpaqueObject[] = [];
+  if (relsF) Array.from(parse(await relsF.async("string")).getElementsByTagName("Relationship")).forEach((r) => { rels[r.getAttribute("Id")!] = { target: r.getAttribute("Target")!, ext: r.getAttribute("TargetMode") === "External", type: r.getAttribute("Type") ?? "" }; });
   const partPath = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
   const readRel = async (id: string) => { const r = rels[id]; const f = r && !r.ext ? zip.file(partPath(r.target)) : null; return f ? await f.async("string") : undefined; };
-  const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0, shapes: 0, equations: 0 };
+  const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0, shapes: 0, equations: 0, opaque: 0 };
+  /** OPC-01: carry an object AuraWord cannot edit (chart, OLE, VML pict, unknown DrawingML) verbatim; the editor shows a non-editable chip at the same position */
+  const captureOpaque = (el: Element, kind: OpaqueObject["kind"]): string => {
+    const cl = el.cloneNode(true) as Element;
+    const id = opaque.length, orels: OpaqueRel[] = [];
+    for (const e of [cl, ...Array.from(cl.getElementsByTagName("*"))]) for (const at of Array.from(e.attributes)) {
+      if (at.namespaceURI !== NSW.r) continue;
+      const rel = rels[at.value];
+      if (!rel) continue; // dangling in the source package already
+      const token = `{{AWREL:${id}.${orels.length}}}`;
+      orels.push({ token, type: rel.type, external: rel.ext, target: rel.target });
+      at.value = token;
+    }
+    const uri = el.getElementsByTagNameNS(NSW.a, "graphicData")[0]?.getAttribute("uri") ?? "";
+    const label = kind === "object" ? "Встроенный объект (OLE)" : kind === "pict" ? "Объект VML" : /chart/i.test(uri) ? "Диаграмма" : /ink/i.test(uri) ? "Рукописный ввод" : "Графический объект";
+    opaque.push({ id, kind, label, xml: new XMLSerializer().serializeToString(cl), rels: orels });
+    stats.opaque++;
+    return `<span class="aw-opaque" contenteditable="false" data-opaque="${id}" title="${escA(label + " — сохраняется без изменений, редактирование не поддерживается")}">${esc("⟦" + label + "⟧")}</span>`;
+  };
 
   /* footnotes / endnotes (word/footnotes.xml, word/endnotes.xml): id → inline HTML. They come back as <sup class="fnref"> + a note list, the editor's own note model */
   const bmNames = new Set(Array.from(doc.getElementsByTagNameNS(W, "bookmarkStart")).map((e) => e.getAttributeNS(W, "name") ?? e.getAttribute("w:name") ?? ""));
@@ -262,7 +295,8 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     Object.assign(rp, rpOf(kid(r, "rPr")));
     const parts: { html: string; blocks: string[]; breakKind?: "page" | "column" }[] = [];
     let txt = "";
-    const flush = () => { if (txt) { parts.push({ html: wrapRun(txt, rp), blocks: [] }); txt = ""; } };
+    const fmtAttrs = fmtChangeAttrs(kid(r, "rPr"));
+    const flush = () => { if (txt) { const h = wrapRun(txt, rp); parts.push({ html: fmtAttrs ? `<span class="tc-fmt"${fmtAttrs}>${h}</span>` : h, blocks: [] }); txt = ""; } };
     for (const c of Array.from(r.children)) {
       switch (c.localName) {
         case "t": case "delText": txt += esc(c.textContent ?? ""); break;
@@ -279,12 +313,48 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           const blip = c.getElementsByTagNameNS(NSW.a, "blip")[0];
           const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
           const src = id ? imgData.get(id) : undefined;
-          if (!src) { stats.unsupported++; break; }
+          if (!src) { parts.push({ html: captureOpaque(c, "drawing"), blocks: [] }); break; }
           const ext = c.getElementsByTagNameNS(NSW.wp, "extent")[0];
           const dp = c.getElementsByTagNameNS(NSW.wp, "docPr")[0];
           const wpx = ext ? Math.round(+ext.getAttribute("cx")! / 9525) : 0, hpx = ext ? Math.round(+ext.getAttribute("cy")! / 9525) : 0;
           stats.images++;
-          parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${wpx ? ` style="width:${wpx}px;height:${hpx}px"` : ""}>`, blocks: [] });
+          const anchorEl = c.getElementsByTagNameNS(NSW.wp, "anchor")[0];
+          const extraAttrs: string[] = [];
+          const imgCss: string[] = [];
+          if (wpx) { imgCss.push(`width:${wpx}px`); imgCss.push(`height:${hpx}px`); }
+          if (anchorEl) {
+            const behindDoc = anchorEl.getAttribute("behindDoc") === "1";
+            const hasSquare = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapSquare").length > 0;
+            const hasTight = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTight").length > 0;
+            const hasNone = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapNone").length > 0;
+            const wrapMode = hasTight ? "tight" : hasSquare ? "square" : hasNone ? (behindDoc ? "behind" : "infront") : "square";
+            extraAttrs.push(`data-wrap="${wrapMode}"`);
+            const posH = anchorEl.getElementsByTagNameNS(NSW.wp, "positionH")[0];
+            const alEl = posH?.getElementsByTagNameNS(NSW.wp, "align")[0];
+            const poH = posH?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+            if (alEl?.textContent) {
+              const al = alEl.textContent.trim();
+              if (al === "left" || al === "right" || al === "center") {
+                extraAttrs.push(`data-align-h="${al}"`);
+                if (al === "left" || al === "right") imgCss.push(`float:${al}`);
+              }
+            } else if (poH?.textContent) {
+              extraAttrs.push(`data-pos-x="${Math.round(+poH.textContent / 9525)}"`);
+            }
+            const posV = anchorEl.getElementsByTagNameNS(NSW.wp, "positionV")[0];
+            const poV = posV?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+            if (poV?.textContent) extraAttrs.push(`data-pos-y="${Math.round(+poV.textContent / 9525)}"`);
+          }
+          // IMG-01: keep the ORIGINAL wp:anchor / wp:inline so a re-save does not rebuild it from the simplified model
+          const hostEl = anchorEl ?? c.getElementsByTagNameNS(NSW.wp, "inline")[0];
+          if (hostEl) {
+            const attr = (n: string) => new RegExp(`${n}="([^"]*)"`).exec(extraAttrs.join(" "))?.[1] ?? "";
+            const al0 = attr("data-align-h");
+            extraAttrs.push(captureDrawing(hostEl, { kind: anchorEl ? "anchor" : "inline", w: wpx, h: hpx, wrap: attr("data-wrap"), alignH: al0, posX: attr("data-pos-x"), posY: attr("data-pos-y") }).trim());
+          }
+          const attrStr = extraAttrs.filter(Boolean).length ? " " + extraAttrs.filter(Boolean).join(" ") : "";
+          const styleStr = imgCss.length ? ` style="${imgCss.join(";")}"` : "";
+          parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${attrStr}${styleStr}>`, blocks: [] });
           break;
         }
         case "AlternateContent": {
@@ -304,7 +374,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           break;
         }
         case "commentReference": if (!cmts.anchors.has(wa(c, "id") ?? "") && !cmts.replyIds.has(wa(c, "id") ?? "")) stats.unsupported++; break;
-        case "pict": case "object": stats.unsupported++; break;
+        case "pict": case "object": flush(); parts.push({ html: captureOpaque(c, c.localName as "pict" | "object"), blocks: [] }); break;
         default: break;
       }
     }
@@ -341,7 +411,10 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           case "ins": case "del": {
             const before = seg[seg.length - 1]; seg[seg.length - 1] = "";
             walk(c, { ...ctx, del: c.localName === "del" });
-            const inner = seg[seg.length - 1]; seg[seg.length - 1] = before + `<${c.localName} class="tc">${inner}</${c.localName}>`;
+            const inner = seg[seg.length - 1];
+            // REV-01: keep the ORIGINAL revision id / author / date so a re-save does not rewrite history
+            const rv = revAttrs(c);
+            seg[seg.length - 1] = before + `<${c.localName} class="tc"${rv}>${inner}</${c.localName}>`;
             break;
           }
           case "sdt": { const sc = kid(c, "sdtContent"); if (sc) walk(sc, ctx); break; }
@@ -520,6 +593,6 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     for (const c of cmts.list) { const m = new RegExp(`<span class="cm" data-cid="${c.id}">([\\s\\S]*?)</span>`).exec(res.html); c.quote = m ? m[1].replace(/<[^>]*>/g, "").slice(0, 120) : ""; }
     res.comments = cmts.list;
   }
-  try { res.kept = await collectKept(zip); } catch { /* preservation is best-effort; the document itself is already read */ }
+  try { res.kept = await collectKept(zip, opaque); } catch { /* preservation is best-effort; the document itself is already read */ }
   return res;
 }

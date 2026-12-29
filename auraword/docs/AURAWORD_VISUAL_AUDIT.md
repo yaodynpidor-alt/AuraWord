@@ -1,3 +1,5 @@
+> **SUPERSEDED (2026-12-28).** Документ описывает другую ревизию и/или проверки в headless Chromium, а не реальный Windows EXE; не используйте его как доказательство. Актуально: [AURAWORD_PROJECT_AUDIT.md](AURAWORD_PROJECT_AUDIT.md), [AURAWORD_WINDOWS_BUILD_FIXES.md](AURAWORD_WINDOWS_BUILD_FIXES.md), [AURAWORD_EXE_RUNTIME_QA.md](AURAWORD_EXE_RUNTIME_QA.md), [AURAWORD_WORD_FEATURE_MATRIX.md](AURAWORD_WORD_FEATURE_MATRIX.md).
+
 # AuraWord — визуальный аудит
 
 ## Что сохранено без изменений (по требованию)

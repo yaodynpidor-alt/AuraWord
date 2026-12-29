@@ -4,6 +4,12 @@ target
 tmp
 out
 smoke
+release
+release-candidate
+diagnostics
 portable
 *.aw-tmp
 /AuraWord-Complete*.zip
+
+# V1.2 build outputs
+/artifacts/

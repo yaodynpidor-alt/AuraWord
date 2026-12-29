@@ -41,12 +41,12 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
 }
 
 /** Native WordprocessingML export (no altChunk). Throws (never degrades silently) if the native writer fails. */
-export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number; native: boolean; stats?: Record<string, number> }> {
+export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number; native: boolean; stats?: Record<string, number>; ledger?: import("./opcKeep").LedgerEntry[] }> {
   try {
     let n = 0;
     const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, bgColor: o.bgColor, borders: o.borders, lineNumbers: o.lineNumbers }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n) });
     const blob = new Blob([r.data as BlobPart], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
-    return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats };
+    return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats, ledger: r.ledger };
   } catch (e) {
     // No silent degradation: the lossy HTML-chunk package is NOT produced any more. The caller shows the error and offers a different format.
     throw new Error("Не удалось сформировать DOCX: " + (e instanceof Error ? e.message : String(e)));

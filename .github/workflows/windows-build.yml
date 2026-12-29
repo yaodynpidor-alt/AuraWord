@@ -1,5 +1,9 @@
 name: Windows build (EXE, NSIS, MSI, portable ZIP, EXE smoke test)
 # Builds the real AuraWord from ./auraword. Fails on any error; nothing is skipped.
+# Two separate uploads:
+#   AuraWord-Diagnostics      - logs, reports, screenshots; uploaded ALWAYS (if: always()) and carries an explicit status.json.
+#   AuraWord-Windows-Release  - EXE / NSIS / MSI / Portable ZIP / checksums / manifest; uploaded ONLY when every build, validation,
+#                               smoke and installer step above succeeded. A failed run therefore has NO release artifact.
 on:
   push:
     branches: [main, "fix/**", "codex/**"]
@@ -16,15 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Guard - the real project must be present (no starter template)
-        shell: bash
-        working-directory: .
-        run: |
-          for f in auraword/src/App.tsx auraword/src/Ribbon.tsx auraword/src/ContextMenu.tsx auraword/src/smartart/model.ts \
-                   auraword/src-tauri/src/main.rs auraword/crates/auraword-core/src/lib.rs auraword/Cargo.toml; do
-            test -f "$f" || { echo "MISSING real AuraWord file: $f"; exit 1; }
-          done
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -39,13 +34,31 @@ jobs:
 
       - run: npm ci
 
+      - name: Guard - real project present, no starter template in product source (scripts/tests/docs are not UI)
+        run: node scripts/guard-project.mjs
+
+      - name: Record environment (Windows build, WebView2, toolchains)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force diagnostics | Out-Null
+          $os = Get-CimInstance Win32_OperatingSystem
+          $wv = $null
+          foreach ($k in "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}", "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}") { if (Test-Path $k) { $wv = (Get-ItemProperty $k).pv; break } }
+          if (-not $wv) { throw "WebView2 runtime is not installed on this runner - the EXE cannot be tested" }
+          [ordered]@{ commit = $env:GITHUB_SHA; run = "$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT"; windows = "$($os.Caption) $($os.Version)"; webview2 = $wv; node = (node -v); npm = (npm -v); rustc = (rustc --version); cargo = (cargo --version); tauriCli = (npx tauri --version) } | ConvertTo-Json | Set-Content diagnostics/environment.json
+          Get-Content diagnostics/environment.json
+
       - name: Static analysis and tests
         shell: bash
         run: |
           npx tsc --noEmit
           cargo fmt --all -- --check
           npm run test:unit
+          node scripts/binary-checks-test.mjs
           npm run build
+          node scripts/guard-project.mjs --dist
+          node scripts/guard-test.mjs
           npx playwright install chromium
           mkdir -p tmp
           npm run test:e2e
@@ -61,45 +74,102 @@ jobs:
           cargo test --workspace
           cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      - name: Remove stale build outputs (never reuse an old binary)
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force target/release/auraword.exe, target/release/bundle -ErrorAction SilentlyContinue
+          (Get-Date).ToUniversalTime().ToString("o") | Set-Content diagnostics/build-start.txt
+
       - name: Build EXE + NSIS + MSI
         run: npx tauri build
 
-      - name: Assemble artifacts and check them
+      - name: Assemble candidate artifacts (fresh, from this commit only)
+        id: assemble
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force out, portable | Out-Null
-          Copy-Item target/release/auraword.exe out/AuraWord.exe
-          Copy-Item target/release/auraword.exe portable/AuraWord.exe
-          Copy-Item desktop/README-RU.txt portable/README-RU.txt; Copy-Item desktop/README-RU.txt out/README-RU.txt
-          $sha = (git rev-parse --short HEAD)
-          "AuraWord 0.2.0`nсборка: $sha`nдата: $(Get-Date -Format s)`nrustc: $(rustc --version)" | Set-Content portable/VERSION.txt -Encoding utf8
-          Copy-Item portable/VERSION.txt out/VERSION.txt
-          Compress-Archive -Path portable/* -DestinationPath out/AuraWord-Windows-Portable.zip
+          $start = [datetime]::Parse((Get-Content diagnostics/build-start.txt)).ToUniversalTime()
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($version -ne $tauriVersion) { throw "package.json version $version != tauri.conf.json version $tauriVersion" }
+          New-Item -ItemType Directory -Force release-candidate, portable | Out-Null
+          $exe = Get-Item target/release/auraword.exe
           $setup = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
-          if (-not $setup) { throw "NSIS installer was not produced" }
-          Copy-Item $setup.FullName out/AuraWord-Setup.exe
           $msi = Get-ChildItem target/release/bundle/msi/*.msi | Select-Object -First 1
-          if (-not $msi) { throw "MSI installer was not produced" }
-          Copy-Item $msi.FullName out/AuraWord.msi
-          if ((Get-Item out/AuraWord.exe).Length -lt 2MB) { throw "AuraWord.exe is suspiciously small" }
-          if ((Get-Item out/AuraWord-Setup.exe).Length -lt 2MB) { throw "NSIS installer is suspiciously small" }
-          if ((Get-Item out/AuraWord.msi).Length -lt 2MB) { throw "MSI is suspiciously small" }
-          foreach ($i in "icon.ico", "icon.png", "32x32.png", "128x128.png") { if (-not (Test-Path "src-tauri/icons/$i")) { throw "icon missing: $i" } }
-          # (assets inside the EXE are compressed by Tauri, so the embedded UI is proven by the live smoke test below, not by grepping the binary)
-          Get-ChildItem out -File | Where-Object Name -ne SHA256SUMS.txt | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)" } | Set-Content out/SHA256SUMS.txt -Encoding ascii
-          Get-Content out/SHA256SUMS.txt
+          if (-not $setup) { throw "NSIS installer was not produced" }
+          if (-not $msi) { throw "MSI was not produced" }
+          foreach ($f in $exe, $setup, $msi) { if ($f.LastWriteTimeUtc -lt $start) { throw "$($f.Name) is older than this build ($($f.LastWriteTimeUtc) < $start): stale artifact" } }
+          Copy-Item $exe.FullName release-candidate/AuraWord.exe
+          Copy-Item $exe.FullName portable/AuraWord.exe
+          Copy-Item desktop/README-RU.txt portable/README-RU.txt; Copy-Item desktop/README-RU.txt release-candidate/README-RU.txt
+          "AuraWord $version`nверсия: $version`nкоммит: $env:GITHUB_SHA`nдата сборки: $((Get-Date).ToUniversalTime().ToString('s'))Z (UTC)`nrustc: $(rustc --version)`nnode: $(node -v)`ntauri-cli: $(npx tauri --version)`nцель: x86_64-pc-windows-msvc" | Set-Content portable/VERSION.txt -Encoding utf8
+          Copy-Item portable/VERSION.txt release-candidate/VERSION.txt
+          Compress-Archive -Path portable/* -DestinationPath release-candidate/AuraWord-Windows-Portable.zip
+          Copy-Item $setup.FullName release-candidate/AuraWord-Setup.exe
+          Copy-Item $msi.FullName release-candidate/AuraWord.msi
+          Get-ChildItem release-candidate | Format-Table Name, Length
 
-      - name: EXE smoke test - start the unpacked portable ZIP, open a DOCX, edit, save, restart
+      - name: Validate artifacts by CONTENT (PE headers, x64, version info, signature state, NSIS/MSI structure, ZIP contents, hashes)
         shell: pwsh
         run: |
-          Expand-Archive out/AuraWord-Windows-Portable.zip -DestinationPath smoke
-          node scripts/exe-smoke.mjs smoke/AuraWord.exe out/smoke-screens
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          node scripts/validate-artifacts.mjs --exe release-candidate/AuraWord.exe --nsis release-candidate/AuraWord-Setup.exe --msi release-candidate/AuraWord.msi --zip release-candidate/AuraWord-Windows-Portable.zip --built-exe target/release/auraword.exe --commit $env:GITHUB_SHA --version $version --report diagnostics/artifact-validation.json --manifest release-candidate/ARTIFACT-MANIFEST.json --sums release-candidate/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw "artifact validation failed" }
+          Get-Content release-candidate/SHA256SUMS.txt
+
+      - name: EXE smoke - target/release/auraword.exe (open DOCX, edit, save, restart)
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          node scripts/exe-smoke.mjs target/release/auraword.exe diagnostics/smoke-build-output build-output
           if ($LASTEXITCODE -ne 0) { throw "EXE smoke test failed" }
+
+      - name: Portable ZIP smoke - extract into a folder with spaces and non-ASCII characters, run, open a DOCX from such a folder
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP ("AuraWord Portable " + [char]0x0422 + [char]0x0435 + [char]0x0441 + [char]0x0442 + " " + [char]0x00DF)
+          Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+          Expand-Archive release-candidate/AuraWord-Windows-Portable.zip -DestinationPath $dir
+          $env:SMOKE_DOC_DIR = Join-Path $dir ("Docs " + [char]0x0414 + [char]0x043E + [char]0x043A)
+          node scripts/exe-smoke.mjs (Join-Path $dir "AuraWord.exe") diagnostics/smoke-portable portable
+          if ($LASTEXITCODE -ne 0) { throw "Portable smoke test failed" }
+          Get-Process auraword -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: NSIS - real install, launch installed app, same-version reinstall, uninstall
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/win/install-test.ps1 -Kind nsis -Installer release-candidate/AuraWord-Setup.exe -BuiltExe target/release/auraword.exe -Out diagnostics/nsis
+
+      - name: MSI - real msiexec install, launch installed app, uninstall
+        if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/win/install-test.ps1 -Kind msi -Installer release-candidate/AuraWord.msi -BuiltExe target/release/auraword.exe -Out diagnostics/msi
+
+      - name: Promote candidate to release (reached ONLY if every step above succeeded)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item release-candidate/* release/
+          [ordered]@{ status = "ALL VALIDATION, SMOKE AND INSTALLER STEPS PASSED"; commit = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID } | ConvertTo-Json | Set-Content release/RELEASE-STATUS.json
+
+      - name: Write diagnostics status (explicit, also on failure)
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force diagnostics | Out-Null
+          [ordered]@{ jobStatus = "${{ job.status }}"; releaseArtifactPublished = ("${{ job.status }}" -eq "success"); commit = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID; note = "If jobStatus is not success there is NO release artifact for this run; this archive is for diagnosis only." } | ConvertTo-Json | Set-Content diagnostics/status.json
+          if (Test-Path release-candidate) { Get-ChildItem release-candidate | Select-Object Name, Length | ConvertTo-Json | Set-Content diagnostics/candidate-listing.json }
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AuraWord-Windows
-          path: auraword/out/*
+          name: AuraWord-Diagnostics
+          path: auraword/diagnostics/**
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuraWord-Windows-Release
+          path: auraword/release/*
           if-no-files-found: error

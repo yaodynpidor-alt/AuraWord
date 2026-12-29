@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sanitizeExternal, sanitizeInternal } from "./sanitize";
 import { embedExternalImages } from "./images";
+import { loadPastePrefs, savePastePrefs, transformPasteHtml, type PasteMode, type PastePrefs } from "./paste";
+
+export interface PasteOptionsState {
+  mode: PasteMode;
+  internal: boolean;
+  top: number;
+  left: number;
+  data: { html?: string; text?: string; image?: string };
+}
 
 export interface Fmt {
   bold: boolean;
@@ -121,6 +130,23 @@ export function useEditor(toast: (m: string) => void) {
   const tracking = useRef(false);
   const painter = useRef<null | Record<string, string>>(null);
   const [painterOn, setPainterOn] = useState(false);
+  const [pastePrefs, setPastePrefsState] = useState<PastePrefs>(() => loadPastePrefs());
+  const pastePrefsRef = useRef<PastePrefs>(pastePrefs);
+  pastePrefsRef.current = pastePrefs;
+  const [pasteOptions, setPasteOptions] = useState<PasteOptionsState | null>(null);
+  const lastPasteBeforeRef = useRef<string | null>(null);
+  const setPastePrefs = useCallback((next: Partial<PastePrefs>) => {
+    setPastePrefsState((prev) => {
+      const merged = { ...prev, ...next };
+      savePastePrefs(merged);
+      pastePrefsRef.current = merged;
+      return merged;
+    });
+  }, []);
+  const dismissPasteOptions = useCallback(() => {
+    setPasteOptions(null);
+    lastPasteBeforeRef.current = null;
+  }, []);
   const [fmt, setFmt] = useState<Fmt>({ bold: false, italic: false, underline: false, strike: false, sub: false, sup: false, ul: false, ol: false, align: "left", font: "Aptos (основной текст)", size: 12, style: "normal", rtl: false, lineH: 1.08 });
   const [block, setBlock] = useState<BlockInfo>({ left: 0, right: 0, before: 0, after: 8 });
   const [hist, setHist] = useState({ undo: false, redo: false });
@@ -491,19 +517,47 @@ export function useEditor(toast: (m: string) => void) {
    *  keep  = keep source formatting   merge = keep structure, drop colours/fonts/sizes   text = plain text only
    *  HTML that was copied inside AuraWord (SmartArt, shapes, equations …) is recognised by its plain-text twin and re-inserted with the internal allowlist;
    *  everything else is sanitized with the strict external allowlist BEFORE it reaches the DOM. */
-  const pasteData = (d: { html?: string; text?: string; image?: string }, mode: "keep" | "merge" | "text") => {
+  const computePasteAnchor = () => {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return { top: 0, left: 0 };
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    return { top: Math.max(8, r.bottom + 6), left: Math.max(8, r.right + 4) };
+  };
+  const executePasteInsert = (d: { html?: string; text?: string; image?: string }, mode: PasteMode, internal: boolean) => {
     if (d.image && !d.html && !(d.text ?? "").trim()) { exec("insertHTML", `<img src="${d.image}" alt="">`); return; }
     const text = d.text ?? "";
     if (mode === "text" || !d.html) { if (text) exec("insertText", text); return; }
-    const internal = internalClip && internalClip.text === text;
-    let html = internal ? sanitizeInternal(internalClip!.html) : sanitizeExternal(d.html);
-    if (mode === "merge" && !internal) html = html.replace(/\sstyle="[^"]*"/g, "");
+    const base = internal ? sanitizeInternal(internalClip?.html ?? d.html) : sanitizeExternal(d.html);
+    const html = transformPasteHtml(base, mode, { keepBulletsAndNumbers: pastePrefsRef.current.keepBulletsAndNumbers, internal });
     if (!html.replace(/<[^>]*>|\s|&nbsp;/g, "") && !/<img|<table|<hr/.test(html)) { if (text) exec("insertText", text); return; }
     exec("insertHTML", html);
     if (/<img[^>]+src="(https?:|blob:)/i.test(html) && ref.current) void embedExternalImages(ref.current).then((r) => { if (r.embedded) touch(); if (r.failed.length) toast(`Не удалось загрузить изображений: ${r.failed.length}`); });
   };
-  const paste = async (m: boolean | "keep" | "merge" | "text" = "keep") => {
-    const mode = m === true ? "text" : m === false ? "keep" : m;
+  const pasteData = (d: { html?: string; text?: string; image?: string }, mode?: PasteMode) => {
+    const text = d.text ?? "";
+    const internal = !!(internalClip && d.html && internalClip.text === text);
+    const effectiveMode: PasteMode = mode ?? (internal ? pastePrefsRef.current.withinDoc : pastePrefsRef.current.fromOtherApps);
+    const beforeHtml = ref.current ? ref.current.innerHTML : null;
+    executePasteInsert(d, effectiveMode, internal);
+    if (pastePrefsRef.current.showPasteOptionsButton && (d.html || d.text || d.image)) {
+      lastPasteBeforeRef.current = beforeHtml;
+      const pos = computePasteAnchor();
+      setPasteOptions({ mode: effectiveMode, internal, top: pos.top, left: pos.left, data: d });
+    } else {
+      dismissPasteOptions();
+    }
+  };
+  const applyPasteMode = (mode: PasteMode) => {
+    if (!pasteOptions || !ref.current || lastPasteBeforeRef.current === null) return;
+    ref.current.innerHTML = lastPasteBeforeRef.current;
+    restore();
+    executePasteInsert(pasteOptions.data, mode, pasteOptions.internal);
+    const pos = computePasteAnchor();
+    setPasteOptions((prev) => (prev ? { ...prev, mode, top: pos.top, left: pos.left } : null));
+    touch();
+  };
+  const paste = async (m?: boolean | PasteMode) => {
+    const mode: PasteMode | undefined = m === undefined ? undefined : m === true ? "text" : m === false ? "keep" : m;
     try {
       let html = "", text = "", image = "";
       if (navigator.clipboard.read) {
@@ -627,10 +681,12 @@ export function useEditor(toast: (m: string) => void) {
   };
 
   /* ---------- track changes ---------- */
+  /** REV-01: a NEW revision is stamped when the edit happens (not when the file is saved); imported ones keep their own data-rev-* */
+  const tcStamp = () => ` data-rev-author="AuraWord" data-rev-date="${new Date().toISOString().replace(/\.\d+Z$/, "Z")}"`;
   const setTracking = (on: boolean) => {
     tracking.current = on;
   };
-  const changes = () => Array.from(ref.current?.querySelectorAll<HTMLElement>("ins.tc, del.tc") ?? []);
+  const changes = () => Array.from(ref.current?.querySelectorAll<HTMLElement>("ins.tc, del.tc, span.tc-fmt") ?? []);
   const nearestChange = (dir: 1 | -1): HTMLElement | null => {
     const list = changes();
     if (!list.length) return null;
@@ -663,12 +719,16 @@ export function useEditor(toast: (m: string) => void) {
     } else el.remove();
   };
   const resolve = (accept: boolean, all: boolean) => {
-    const list = all ? changes() : (() => { const s = window.getSelection(); const a = s?.anchorNode; const e = (a && (a.nodeType === 3 ? a.parentElement : (a as HTMLElement))?.closest("ins.tc, del.tc")) as HTMLElement | null; const n = e ?? nearestChange(1); return n ? [n] : []; })();
+    const list = all ? changes() : (() => { const s = window.getSelection(); const a = s?.anchorNode; const e = (a && (a.nodeType === 3 ? a.parentElement : (a as HTMLElement))?.closest("ins.tc, del.tc, span.tc-fmt")) as HTMLElement | null; const n = e ?? nearestChange(1); return n ? [n] : []; })();
     if (!list.length) {
       toast("В документе нет исправлений");
       return;
     }
-    list.forEach((el) => resolveChange(el, accept));
+    // a tracked FORMATTING change (w:rPrChange): accepting keeps the new look; reverting would need the old rPr → mapped back to CSS, which is not implemented
+    const fmt = list.filter((el) => el.classList.contains("tc-fmt"));
+    list.filter((el) => !el.classList.contains("tc-fmt")).forEach((el) => resolveChange(el, accept));
+    if (accept) fmt.forEach((el) => { const p = el.parentNode!; while (el.firstChild) p.insertBefore(el.firstChild, el); p.removeChild(el); });
+    else if (fmt.length) toast("Отклонение изменений форматирования пока не поддерживается — они сохранены в документе без изменений");
     computeStats();
     touch();
     toast(all ? (accept ? "Все изменения приняты" : "Все изменения отклонены") : accept ? "Изменение принято" : "Изменение отклонено");
@@ -697,10 +757,10 @@ export function useEditor(toast: (m: string) => void) {
         if (!sel.isCollapsed) {
           const txt = sel.toString();
           e.preventDefault();
-          document.execCommand("insertHTML", false, `<del class="tc">${esc(txt)}</del><ins class="tc">${esc(e.data)}</ins>`);
+          document.execCommand("insertHTML", false, `<del class="tc"${tcStamp()}>${esc(txt)}</del><ins class="tc"${tcStamp()}>${esc(e.data)}</ins>`);
         } else if (!inNode(sel.anchorNode, "ins.tc")) {
           e.preventDefault();
-          document.execCommand("insertHTML", false, `<ins class="tc">${esc(e.data)}</ins>`);
+          document.execCommand("insertHTML", false, `<ins class="tc"${tcStamp()}>${esc(e.data)}</ins>`);
         }
       } else if (t === "deleteContentBackward" || t === "deleteContentForward" || t === "deleteByCut") {
         const back = t !== "deleteContentForward";
@@ -720,7 +780,7 @@ export function useEditor(toast: (m: string) => void) {
           return;
         }
         const txt = sel.toString();
-        document.execCommand("insertHTML", false, `<del class="tc">${esc(txt)}</del>`);
+        document.execCommand("insertHTML", false, `<del class="tc"${tcStamp()}>${esc(txt)}</del>`);
         const del = root.querySelectorAll("del.tc");
         const last = Array.from(del).find((d) => d.textContent === txt);
         if (last && back) {
@@ -766,7 +826,7 @@ export function useEditor(toast: (m: string) => void) {
       const dt = e.clipboardData;
       if (!dt) return;
       const img = Array.from(dt.files).find((f) => /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type));
-      const go = (image = "") => pasteData({ html: dt.getData("text/html"), text: dt.getData("text/plain"), image }, plainNext ? "text" : "keep");
+      const go = (image = "") => pasteData({ html: dt.getData("text/html"), text: dt.getData("text/plain"), image }, plainNext ? "text" : undefined);
       if (img && !dt.getData("text/html")) { const fr = new FileReader(); fr.onload = () => go(String(fr.result)); fr.readAsDataURL(img); } else go();
     };
     root.addEventListener("copy", onCopy);
@@ -829,6 +889,11 @@ export function useEditor(toast: (m: string) => void) {
     cut,
     copy,
     paste,
+    pasteOptions,
+    pastePrefs,
+    setPastePrefs,
+    applyPasteMode,
+    dismissPasteOptions,
     startPainter,
     changeCase,
     clearFormat,

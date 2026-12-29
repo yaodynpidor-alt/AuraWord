@@ -16,22 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Guard - the real project must be present (no starter template)
-        working-directory: .
-        run: |
-          for f in auraword/src/App.tsx auraword/src/Ribbon.tsx auraword/src/ContextMenu.tsx auraword/src/useEditor.ts \
-                   auraword/src/docxRead.ts auraword/src/docxWrite.ts auraword/src/smartart/model.ts auraword/src/shapes/model.ts \
-                   auraword/src/math/math.ts auraword/src-tauri/src/main.rs auraword/crates/auraword-core/src/lib.rs auraword/Cargo.toml; do
-            test -f "$f" || { echo "MISSING real AuraWord file: $f"; exit 1; }
-          done
-          if grep -rIl --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=target --exclude-dir=dist --exclude-dir=docs --exclude-dir=Reference \
-                -e "Ready to build" -e "Arena Web Dev App" . | grep -v "^./.github/"; then echo "starter template contamination"; exit 1; fi
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: auraword/package-lock.json
+      - name: Guard - real project present, no starter template in product source (tests/scripts/docs are not UI)
+        run: node scripts/guard-project.mjs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -52,6 +43,11 @@ jobs:
         run: npm run test:unit
       - name: Production build
         run: npm run build
+      - name: Guard on the REAL built UI + guard/binary-check regression tests
+        run: |
+          node scripts/guard-project.mjs --dist
+          npm run test:guard
+          npm run test:binary
 
       - name: Icons (needed by tauri::generate_context!)
         run: npm run icons

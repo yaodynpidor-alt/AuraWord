@@ -4,6 +4,7 @@ import { Icon } from "./icons";
 import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, saveFeedbackLocally, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
 import { FONTS, SIZES, STYLES, STYLE_GROUPS, stylePreview } from "./useEditor";
 import { esc } from "./useEditor";
+import { linkHref } from "./sanitize";
 import { SADesign, SAFormat } from "./smartart/ui";
 import { WORDART } from "./smartart/model";
 import { CM, PAGE_CM, type AppCtx, type PageSize } from "./types";
@@ -544,7 +545,7 @@ function Insert({ c }: { c: AppCtx }) {
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="link" label="Ссылка" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 220 }}>
-              <MenuItem icon="link" label="Вставить ссылку…" hint="Ctrl+K" onClick={() => { close(); c.ask("Гиперссылка", [{ key: "t", label: "Отображаемый текст", value: window.getSelection()?.toString() || "" }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => r?.u && ed.insertHTML(`<a href="${esc(r.u)}">${esc(r.t || r.u)}</a>`)); }} />
+              <MenuItem icon="link" label="Вставить ссылку…" hint="Ctrl+K" onClick={() => { close(); c.ask("Гиперссылка", [{ key: "t", label: "Отображаемый текст", value: window.getSelection()?.toString() || "" }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { c.toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); }); }} />
               <MenuItem icon="close" label="Удалить ссылку" onClick={() => { ed.exec("unlink"); close(); }} />
             </div>
           )}
@@ -568,7 +569,9 @@ function Insert({ c }: { c: AppCtx }) {
       <Group label="Носитель"><Big icon="video" label={"Видео из\nИнтернета"} onClick={() => c.ask("Видео из Интернета", [{ key: "u", label: "Ссылка YouTube / Vimeo" }]).then((r) => {
         if (!r?.u) return;
         const m = r.u.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/);
-        ed.insertHTML(m ? `<p><iframe width="480" height="270" src="https://www.youtube.com/embed/${m[1]}" frameborder="0" allowfullscreen></iframe></p>` : `<p><a href="${esc(r.u)}">${esc(r.u)}</a></p>`);
+        const lh = m ? null : linkHref(r.u);
+        if (!m && !lh) { c.toast("Недопустимый адрес: разрешены http(s), mailto, tel"); return; }
+        ed.insertHTML(m ? `<p><iframe width="480" height="270" src="https://www.youtube.com/embed/${m[1]}" frameborder="0" allowfullscreen></iframe></p>` : `<p><a href="${esc(lh!)}">${esc(r.u)}</a></p>`);
       })} /></Group>
       <Group label="Примечания"><Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} /></Group>
       <Group label="Колонтитулы">

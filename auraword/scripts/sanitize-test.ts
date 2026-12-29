@@ -1,7 +1,7 @@
 import { JSDOM } from "jsdom";
 const dom = new JSDOM("<!doctype html><body></body>");
 (globalThis as any).DOMParser = dom.window.DOMParser;
-const { sanitizeExternal, sanitizeInternal, safeUrl, sanitizeClipboardHtml } = await import("../src/sanitize");
+const { sanitizeExternal, sanitizeInternal, safeUrl, sanitizeClipboardHtml, linkHref } = await import("../src/sanitize");
 let fail = 0;
 const t = (name: string, ok: boolean, info = "") => { console.log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : "  " + info)); if (!ok) fail++; };
 const ext = sanitizeExternal, int = sanitizeInternal;
@@ -58,5 +58,15 @@ t("clipboard: data:text/html href removed", !/data:text/i.test(cb('<a href="data
 t("clipboard: CF_HTML markers and wrapper stripped, text kept", cb("<p>keep</p>") === "<p>keep</p>");
 t("clipboard: mXSS style/math payload", !/onerror|<style|<math|<img[^>]*title="--/i.test(cb('<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=alert(1)&gt;">')));
 t("clipboard merge: colours/fonts/sizes dropped, structure kept", (() => { const r = cb('<p style="color:red"><font face="Comic" color="red"><span style="font-size:30pt"><b>x</b></span></font></p><ul><li>i</li></ul>', true); return !/style=|font|color|<span/i.test(r) && /<b>x<\/b>/.test(r) && /<ul><li>i<\/li><\/ul>/.test(r); })());
+// SEC-004: addresses typed into hyperlink dialogs (Ctrl+K, Ribbon, context menu) must go through linkHref
+t("linkHref: refuses script/data/file/vbscript schemes", ["javascript:alert(1)", " JaVa\tScript:alert(1)", "data:text/html,<b>x</b>", "vbscript:x", "file:///C:/Windows/win.ini", "blob:https://x/1", "ftp://x"].every((u) => linkHref(u) === null));
+t("linkHref: refuses empty / schemeless-host-less input", linkHref("") === null && linkHref("   ") === null && linkHref("https://") === null && linkHref("http:///") === null);
+t("linkHref: accepts http(s), mailto, tel, #anchors", linkHref("https://a.b/c?d=1") === "https://a.b/c?d=1" && linkHref("http://a.b") === "http://a.b" && linkHref("mailto:a@b.c") === "mailto:a@b.c" && linkHref("tel:+4912345") === "tel:+4912345" && linkHref("#bookmark") === "#bookmark");
+t("linkHref: bare domains get https://", linkHref("www.example.com") === "https://www.example.com" && linkHref("example.org/x") === "https://example.org/x");
+{ // lint: no dialog may build an <a href> straight from user input again
+  const fs = await import("node:fs");
+  const offenders = ["App.tsx", "Ribbon.tsx", "ContextMenu.tsx"].filter((f) => /href=\\?"\$\{esc\(r\.u\)\}/.test(fs.readFileSync("src/" + f, "utf8")));
+  t("lint: no insertHTML of <a href=esc(r.u)> bypassing linkHref", offenders.length === 0, offenders.join(","));
+}
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

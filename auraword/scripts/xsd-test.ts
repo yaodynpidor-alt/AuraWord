@@ -1,0 +1,69 @@
+/* XSD-01: parts written by AuraWord are validated against the ECMA-376 transitional schemas stored in schemas/ooxml (no network at test time).
+ * Negative tests prove the validator really rejects invalid OOXML (so a green run means something). */
+import fs from "node:fs";
+import path from "node:path";
+import assert from "node:assert/strict";
+import JSZip from "jszip";
+import { validateXML } from "xmllint-wasm";
+import { doc, check, done, OPTS, buildDocx, reopenSave, PNG_BYTES, PNG_1X1 } from "./lib/docx-harness";
+import { writeDocxNative } from "../src/docxWrite";
+
+const dir = path.resolve(import.meta.dirname ?? ".", "..", "schemas", "ooxml");
+const load = (f: string) => fs.readFileSync(path.join(dir, f), "utf8").replace(/schemaLocation="http:\/\/www\.w3\.org\/[^"]*xml\.xsd"/g, 'schemaLocation="xml.xsd"').replace(/<xsd:import namespace="http:\/\/www\.w3\.org\/XML\/1998\/namespace"\s*\/>/g, '<xsd:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="xml.xsd"/>');
+const files = fs.readdirSync(dir).filter((f) => f.endsWith(".xsd"));
+const preload = files.filter((f) => f !== "wml.xsd").map((f) => ({ fileName: f, contents: load(f) }));
+const schema = [load("wml.xsd")];
+
+/** ONE call validates every document: the schema set is compiled once (a call per document is minutes slower and exhausts memory) */
+async function validateAll(docs: { name: string; xml: string }[]): Promise<Map<string, string[]>> {
+  const r = await validateXML({ xml: docs.map((d) => ({ fileName: d.name, contents: d.xml })), schema, preload, initialMemoryPages: 2048, maxMemoryPages: 8192 });
+  const by = new Map<string, string[]>(docs.map((d) => [d.name, []]));
+  for (const e of r.errors as any[]) {
+    const raw: string = e.rawMessage ?? e.message ?? String(e);
+    const owner = docs.find((d) => raw.startsWith(d.name + ":"));
+    if (owner) by.get(owner.name)!.push(raw);
+    else if (!/Schemas parser warning|Skipping import|fails to validate$|validates$/.test(raw)) throw new Error("schema set itself failed to compile: " + raw.slice(0, 300));
+  }
+  return by;
+}
+let results = new Map<string, string[]>();
+const expectValid = (name: string) => { const e = results.get(name); assert.ok(e, `${name} was not validated`); assert.equal(e!.length, 0, `${name} violates the schema:\n` + e!.slice(0, 6).join("\n")); };
+const expectInvalid = (name: string, re: RegExp) => { const e = results.get(name); assert.ok(e && e.length > 0, `${name} should have been rejected`); assert.match(e!.join("\n"), re); };
+
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+(async () => {
+  const docs: { name: string; xml: string }[] = [];
+  const add = (name: string, xml: string) => { docs.push({ name, xml }); return name; };
+  add("bad1.xml", `<w:document ${W}><w:body><w:p><w:r><w:bogus/></w:r></w:p></w:body></w:document>`);
+  add("bad2.xml", `<w:document ${W}><w:body><w:p><w:pPr><w:jc w:val="left"/><w:spacing w:after="0"/></w:pPr></w:p></w:body></w:document>`);
+  add("bad3.xml", `<w:document ${W}><w:body><w:p><w:pPr><w:jc w:val="middle"/></w:pPr></w:p></w:body></w:document>`);
+  add("bad4.xml", `<w:document ${W}><w:body><w:sectPr/><w:p/></w:body></w:document>`);
+  add("ok.xml", `<w:document ${W}><w:body><w:p><w:pPr><w:spacing w:after="0"/><w:jc w:val="left"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>`);
+  // ---- AuraWord output ----
+  const root = doc.createElement("div");
+  root.innerHTML =
+    `<h1>Заголовок</h1><p style="text-align:justify;margin-left:20px;line-height:1.5"><b>Жирный</b> <i>курсив</i> <u>подчёркнутый</u> <span style="color:#c00000;font-size:14pt;font-family:Georgia">цвет</span> <a href="https://example.org/">ссылка</a></p>` +
+    `<ul><li>один</li><li>два<ul><li>вложенный</li></ul></li></ul><ol><li>первый</li><li>второй</li></ol>` +
+    `<table><tbody><tr><th>A</th><th>B</th></tr><tr><td>1</td><td colspan="1">2</td></tr></tbody></table>` +
+    `<p>Картинка <img src="${PNG_1X1}" alt="px" style="width:40px;height:40px"><img src="${PNG_1X1}" alt="fl" data-wrap="square" data-align-h="right" style="width:30px;height:30px;float:right"></p>` +
+    `<p>Правка <ins class="tc" data-rev-id="5" data-rev-author="Автор" data-rev-date="2024-01-02T03:04:05Z">вставка</ins><del class="tc" data-rev-id="6" data-rev-author="Автор" data-rev-date="2024-01-02T03:04:05Z">удалено</del></p>`;
+  const w = await writeDocxNative(root, { ...OPTS, header: "<p>Колонтитул</p>", footer: "<p>Стр. <span data-field=\"page\">1</span></p>", title: "T" });
+  const zip = await JSZip.loadAsync(w.data);
+  const parts: string[] = [];
+  for (const part of ["document", "styles", "numbering", "settings", "header1", "footer1"]) { const f = zip.file(`word/${part}.xml`); if (f) parts.push(add(`out-${part}.xml`, await f.async("string"))); }
+  // ---- round-trip of Word-shaped input (tracked changes, rPrChange, opaque OLE object, anchored picture) ----
+  const body = `<w:p><w:ins w:id="1" w:author="A" w:date="2023-03-14T09:26:53Z"><w:r><w:t>i</w:t></w:r></w:ins><w:r><w:rPr><w:i/><w:rPrChange w:id="2" w:author="B" w:date="2022-01-01T00:00:00Z"><w:rPr><w:b/></w:rPr></w:rPrChange></w:rPr><w:t>f</w:t></w:r></w:p>`;
+  const seed = await buildDocx(body);
+  const g = await reopenSave(seed);
+  add("rev.xml", g.docXml);
+  void PNG_BYTES;
+  results = await validateAll(docs);
+  await check("NEGATIVE: unknown element inside a run is rejected", () => expectInvalid("bad1.xml", /bogus/));
+  await check("NEGATIVE: wrong element ORDER inside w:pPr (jc before spacing) is rejected", () => expectInvalid("bad2.xml", /spacing|Expected|jc/));
+  await check("NEGATIVE: invalid attribute value w:jc=middle is rejected", () => expectInvalid("bad3.xml", /middle|jc|val/));
+  await check("NEGATIVE: w:sectPr before content is rejected", () => expectInvalid("bad4.xml", /sectPr|Expected|p/));
+  await check("POSITIVE control: minimal valid document passes", () => expectValid("ok.xml"));
+  for (const p of parts) await check(`AuraWord output ${p} is valid WordprocessingML (ECMA-376 transitional)`, () => expectValid(p));
+  await check("round-trip with tracked changes + rPrChange stays schema-valid", () => expectValid("rev.xml"));
+  done("XSD-01 schema validation");
+})();

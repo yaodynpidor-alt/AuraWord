@@ -1,0 +1,131 @@
+{
+ "vList2": [
+  "small-text"
+ ],
+ "vList5": [
+  "small-text"
+ ],
+ "list1": [
+  "small-text"
+ ],
+ "lProcess2": [
+  "small-text"
+ ],
+ "LinedList": [
+  "small-text"
+ ],
+ "chevron2": [
+  "small-text",
+  "text-overflow"
+ ],
+ "vCurved": [
+  "small-text"
+ ],
+ "process1": [
+  "small-text",
+  "text-overflow"
+ ],
+ "process2": [
+  "small-text",
+  "text-overflow"
+ ],
+ "chevron1": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "closedChevron": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "hProcess9": [
+  "small-text"
+ ],
+ "incArrows": [
+  "shape-overlap"
+ ],
+ "procArrows": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "stepUp": [
+  "text-overflow"
+ ],
+ "stepDown": [
+  "text-overflow"
+ ],
+ "equation1": [
+  "small-text",
+  "text-overflow"
+ ],
+ "equationV": [
+  "small-text",
+  "text-overflow"
+ ],
+ "cycleSeg": [
+  "shape-overlap"
+ ],
+ "pie": [
+  "shape-overlap"
+ ],
+ "orgChart1": [
+  "small-text"
+ ],
+ "hierarchy1": [
+  "small-text"
+ ],
+ "orgNameTitle": [
+  "small-text",
+  "text-overflow"
+ ],
+ "orgHalf": [
+  "shape-overlap",
+  "small-text"
+ ],
+ "hierPic": [
+  "shape-overlap",
+  "small-text",
+  "text-overflow"
+ ],
+ "hierLabeled": [
+  "small-text"
+ ],
+ "hierH": [
+  "small-text"
+ ],
+ "hierHOrg": [
+  "small-text"
+ ],
+ "hierHLab": [
+  "small-text"
+ ],
+ "hierMulti": [
+  "small-text"
+ ],
+ "arrConv": [
+  "small-text"
+ ],
+ "arrDiv": [
+  "small-text"
+ ],
+ "vennStacked": [
+  "small-text",
+  "text-overlap"
+ ],
+ "pyramid1": [
+  "small-text",
+  "text-overflow"
+ ],
+ "pyramidInv": [
+  "small-text",
+  "text-overflow"
+ ],
+ "picCaption": [
+  "text-overflow"
+ ],
+ "picCaptionCircle": [
+  "text-overflow"
+ ]
+}

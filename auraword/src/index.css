@@ -663,3 +663,5 @@ body.aw-drawing .canvas, body.aw-drawing .canvas * { cursor: crosshair !importan
 .ru-left { top: 19px; height: 5px; background: #444; border: 0; }
 .ru-right { top: 10px; clip-path: polygon(50% 0,100% 100%,0 100%); background: #444; border: 0; }
 .ruler-tick.half { bottom: auto; height: 5px; }
+.editor span.tc-fmt { border-bottom: 1px dotted #c00000; }
+.editor .aw-opaque { display:inline-block; padding:0 6px; margin:0 2px; border:1px dashed #8a8a8a; background:#f3f3f3; color:#555; font:12px/18px "Segoe UI",sans-serif; border-radius:3px; user-select:none; cursor:default; }
