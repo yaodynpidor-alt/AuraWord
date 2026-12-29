@@ -1842,9 +1842,9 @@ export default function App() {
             const inc = mailDs.records.filter((r) => r.selected);
             const rec = inc[Math.min(mailIndex, Math.max(0, inc.length - 1))];
             return (
-              <div className="no-print" style={{ margin: "6px auto", padding: "6px 12px", maxWidth: pageDims.w * zoomF, background: "#f0f6fc", border: "1px solid var(--accent)", borderRadius: 4, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+              <div className="no-print" style={{ margin: "6px auto", padding: "6px 12px", maxWidth: pageDims.w * zoomF, background: "#eef5fc", border: "1px solid #b8d3ea", borderRadius: 4, fontSize: 12, color: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <span>{rec ? `Предпросмотр слияния — запись ${Math.min(mailIndex + 1, inc.length)} из ${inc.length}` : "Предпросмотр слияния: нет подключённых получателей"}</span>
-                <button type="button" className="btn" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setMailPreview(false)}>Закрыть предпросмотр</button>
+                <button type="button" className="aw-chip" onClick={() => setMailPreview(false)}>Закрыть предпросмотр</button>
               </div>
             );
           })()}
@@ -1913,7 +1913,8 @@ export default function App() {
                         className="editor"
                         style={{
                           position: "absolute",
-                          inset: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${(m.l + (page.gutter ?? 0)) * CM}px`,
+                          inset: 0,
+                          padding: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${(m.l + (page.gutter ?? 0)) * CM}px`,
                           background: pageBgCss(page),
                           zIndex: 5,
                           pointerEvents: "auto",
@@ -2006,7 +2007,7 @@ export default function App() {
                       <button
                         key={em}
                         type="button"
-                        className="btn"
+                        className={"aw-chip" + (c.reactions?.[em] ? " is-active" : "")}
                         style={{ padding: "1px 6px", fontSize: 11 }}
                         onClick={() => setComments((l) => l.map((x) => (x.id === c.id ? { ...x, reactions: { ...(x.reactions ?? {}), [em]: ((x.reactions ?? {})[em] ?? 0) + 1 } } : x)))}
                       >
@@ -2049,7 +2050,7 @@ export default function App() {
         </div>
       )}
       {openDocs.length > 1 && (
-        <div className="no-print" style={{ position: "fixed", top: 38, right: 180, zIndex: 800, display: "flex", gap: 4, background: "rgba(255,255,255,0.92)", padding: "2px 6px", borderRadius: 4, border: "1px solid var(--line)", fontSize: 11 }}>
+        <div className="no-print" style={{ position: "fixed", bottom: 30, left: 10, zIndex: 800, display: "flex", gap: 4, background: "rgba(255,255,255,0.96)", padding: "3px 6px", borderRadius: 6, border: "1px solid var(--line)", boxShadow: "0 2px 8px rgba(0,0,0,0.08)", fontSize: 11.5 }}>
           {openDocs.map((d) => (
             <span key={d.id} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "1px 6px", borderRadius: 3, background: d.id === docId.current ? "var(--accent)" : "#eef0f3", color: d.id === docId.current ? "#fff" : "#242424", cursor: "pointer" }} onClick={() => switchToDocTab(d.id)}>
               <span>{d.title}</span>

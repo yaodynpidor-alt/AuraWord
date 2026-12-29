@@ -9,7 +9,7 @@ const LS_DICT = "auraword.custom_dict.v1";
 const loadDict = (): string[] => { try { const a = JSON.parse(localStorage.getItem(LS_DICT) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
 const saveDict = (l: string[]) => { try { localStorage.setItem(LS_DICT, JSON.stringify(l)); } catch { /* ignore */ } };
 
-function ModalShell({ title, onClose, width = 620, footer, children }: { title: string; onClose: () => void; width?: number; footer?: React.ReactNode; children: React.ReactNode }) {
+function ModalShell({ title, onClose, width = 620, tabs, footer, children }: { title: string; onClose: () => void; width?: number; tabs?: React.ReactNode; footer?: React.ReactNode; children: React.ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k);
@@ -22,6 +22,7 @@ function ModalShell({ title, onClose, width = 620, footer, children }: { title: 
           <span>{title}</span>
           <button className="x" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={14} /></button>
         </div>
+        {tabs}
         <div className="modal-body" style={{ overflowY: "auto", gap: 10 }}>{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -65,7 +66,7 @@ export function ReviewPane({ c, onClose }: { c: AppCtx; onClose: () => void }) {
   };
 
   return (
-    <aside className="pane pane-right no-print" style={{ width: 320 }}>
+    <aside className="pane pane-right no-print">
       <div className="pane-head">
         <b>Область рецензирования</b>
         <button className="x" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={14} /></button>
@@ -194,6 +195,12 @@ export function CompareModal({ c, onClose }: { c: AppCtx; onClose: () => void })
       title="Сравнить и объединить документы"
       onClose={onClose}
       width={720}
+      tabs={
+        <div className="aw-mtabs">
+          <button className={mode === "compare" ? "is-active" : ""} onClick={() => setMode("compare")}>Сравнить версии</button>
+          <button className={mode === "combine" ? "is-active" : ""} onClick={() => setMode("combine")}>Объединить (Combine)</button>
+        </div>
+      }
       footer={
         <>
           <button className="btn" onClick={onClose}>Отмена</button>
@@ -203,10 +210,6 @@ export function CompareModal({ c, onClose }: { c: AppCtx; onClose: () => void })
         </>
       }
     >
-      <div className="aw-mtabs" style={{ margin: "-12px -14px 4px" }}>
-        <button className={mode === "compare" ? "is-active" : ""} onClick={() => setMode("compare")}>Сравнить версии</button>
-        <button className={mode === "combine" ? "is-active" : ""} onClick={() => setMode("combine")}>Объединить (Combine)</button>
-      </div>
       <div className="flex gap-2 items-center flex-wrap text-[12px]">
         <label className="btn" style={{ display: "inline-flex", alignItems: "center", cursor: "pointer" }}>
           Выбрать файл (.docx / .txt / .html)…
@@ -453,7 +456,7 @@ export function EditorProofPane({ c, onClose }: { c: AppCtx; onClose: () => void
   const score = Math.max(40, 100 - issues.length * 6);
 
   return (
-    <aside className="pane pane-right no-print" style={{ width: 320 }}>
+    <aside className="pane pane-right no-print">
       <div className="pane-head">
         <b>Редактор (Проверка текста)</b>
         <button className="x" onClick={onClose}><Icon name="close" size={14} /></button>

@@ -448,7 +448,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
             {/* ==================== INFO (PROPS, INSPECTOR, COMPAT, PROTECT) ==================== */}
             {tab === "info" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "flex", gap: 6, borderBottom: "1px solid #d9dee5", paddingBottom: 8 }}>
+                <div style={{ display: "flex", gap: 6, borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
                   {([["props", "Свойства и пользовательские поля"], ["inspect", "Инспектор документа"], ["compat", "Проверка совместимости"], ["protect", "Защита документа"]] as const).map(([id, lbl]) => (
                     <button key={id} className={"btn" + (infoSub === id ? " primary" : "")} style={{ fontSize: 12 }} onClick={() => { setInfoSub(id); if (id === "inspect") runInspect(); if (id === "compat") runCompat(); }}>{lbl}</button>
                   ))}

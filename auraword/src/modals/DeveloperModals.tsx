@@ -17,7 +17,7 @@ import {
 } from "../developer";
 import type { AppCtx } from "../types";
 
-function ModalShell({ title, onClose, width = 600, footer, children }: { title: string; onClose: () => void; width?: number; footer?: React.ReactNode; children: React.ReactNode }) {
+function ModalShell({ title, onClose, width = 600, tabs, footer, children }: { title: string; onClose: () => void; width?: number; tabs?: React.ReactNode; footer?: React.ReactNode; children: React.ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k);
@@ -30,6 +30,7 @@ function ModalShell({ title, onClose, width = 600, footer, children }: { title: 
           <span>{title}</span>
           <button className="x" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={14} /></button>
         </div>
+        {tabs}
         <div className="modal-body" style={{ overflowY: "auto", gap: 10 }}>{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -108,7 +109,7 @@ export function XmlMappingPane({ c, onClose }: { c: AppCtx; onClose: () => void 
   };
 
   return (
-    <aside className="pane pane-right no-print" style={{ width: 320 }}>
+    <aside className="pane pane-right no-print">
       <div className="pane-head">
         <b>Сопоставление XML</b>
         <button className="x" onClick={onClose}><Icon name="close" size={14} /></button>
@@ -180,12 +181,19 @@ export function MacrosModal({ c, onClose }: { c: AppCtx; onClose: () => void }) 
   };
 
   return (
-    <ModalShell title="Макросы (безопасные сценарии AuraWord)" onClose={onClose} width={620} footer={<><button className="btn" onClick={onClose}>Закрыть</button>{tab === "run" && <button className="btn primary" disabled={!active} onClick={runActive}>Выполнить</button>}</>}>
-      <div className="aw-mtabs" style={{ margin: "-12px -14px 4px" }}>
-        <button className={tab === "run" ? "is-active" : ""} onClick={() => setTab("run")}>Выполнить</button>
-        <button className={tab === "create" ? "is-active" : ""} onClick={() => setTab("create")}>Создать сценарий</button>
-        <button className={tab === "security" ? "is-active" : ""} onClick={() => setTab("security")}>Безопасность</button>
-      </div>
+    <ModalShell
+      title="Макросы (безопасные сценарии AuraWord)"
+      onClose={onClose}
+      width={620}
+      tabs={
+        <div className="aw-mtabs">
+          <button className={tab === "run" ? "is-active" : ""} onClick={() => setTab("run")}>Выполнить</button>
+          <button className={tab === "create" ? "is-active" : ""} onClick={() => setTab("create")}>Создать сценарий</button>
+          <button className={tab === "security" ? "is-active" : ""} onClick={() => setTab("security")}>Безопасность</button>
+        </div>
+      }
+      footer={<><button className="btn" onClick={onClose}>Закрыть</button>{tab === "run" && <button className="btn primary" disabled={!active} onClick={runActive}>Выполнить</button>}</>}
+    >
       {tab === "run" && (
         <div className="flex flex-col gap-2">
           {macros.map((m) => (

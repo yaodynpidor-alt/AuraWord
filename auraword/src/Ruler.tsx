@@ -340,32 +340,44 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
 }
 
 export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
-  const { page, zoom, pageDims } = c;
+  const { page, zoom, pageDims, pages } = c;
   const z = zoom / 100;
+  const ph = pageDims.h * z;
   const m = page.margins;
-  const topM = Math.max(0, Math.min(height, m.t * CM * z));
-  const botM = Math.max(0, Math.min(height, m.b * CM * z));
-  const botSeam = Math.max(topM, height - botM);
   const maxCm = Math.floor(pageDims.h / CM);
-  const ticks: ReactNode[] = [];
-  for (let cm = 1; cm < maxCm; cm++) {
-    const y = cm * CM * z;
-    if (y > height - 6) break;
-    ticks.push(
-      <g key={cm}>
-        <line x1={12} y1={y} x2={19} y2={y} stroke="#888" strokeWidth="1" />
-        <text x={7} y={y + 3} fontSize="8" fill="#505050" textAnchor="middle">{cm}</text>
+  const pageCount = Math.max(1, pages || 1);
+  const elems: ReactNode[] = [];
+  for (let p = 0; p < pageCount; p++) {
+    const baseY = p * ph;
+    const topM = Math.max(0, Math.min(ph, m.t * CM * z));
+    const botM = Math.max(0, Math.min(ph, m.b * CM * z));
+    const botSeam = Math.max(topM, ph - botM);
+    if (baseY >= height) break;
+    elems.push(
+      <g key={`p-${p}`}>
+        <rect x="1" y={baseY + topM} width="18" height={Math.max(0, botSeam - topM)} fill="#ffffff" />
+        <line x1="1" y1={baseY + topM} x2="19" y2={baseY + topM} stroke="#b3b3b3" strokeWidth="1" />
+        <line x1="1" y1={baseY + botSeam} x2="19" y2={baseY + botSeam} stroke="#b3b3b3" strokeWidth="1" />
+        {p > 0 && <line x1="0" y1={baseY} x2="20" y2={baseY} stroke="#a6a6a6" strokeWidth="1" />}
+        {Array.from({ length: maxCm - 1 }, (_, i) => {
+          const cm = i + 1;
+          const y = baseY + cm * CM * z;
+          if (y > baseY + ph - 6 || y > height - 4) return null;
+          return (
+            <g key={`${p}-${cm}`}>
+              <line x1={13} y1={y} x2={19} y2={y} stroke="#888" strokeWidth="1" />
+              <text x={7.5} y={y + 3} fontSize="8" fill="#505050" textAnchor="middle" fontFamily='"Segoe UI", system-ui, sans-serif'>{cm}</text>
+            </g>
+          );
+        })}
       </g>
     );
   }
   return (
-    <div className="vruler no-print" style={{ width: 20, height, flex: "none", position: "relative" }} aria-hidden>
+    <div className="vruler no-print" style={{ width: 20, height, position: "absolute", left: -26, top: 0 }} aria-hidden>
       <svg width={20} height={height} viewBox={`0 0 20 ${height}`}>
-        <rect x="0.5" y="0.5" width="19" height={Math.max(0, height - 1)} fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" />
-        <rect x="1" y={topM} width="18" height={Math.max(0, botSeam - topM)} fill="#ffffff" />
-        <line x1="1" y1={topM} x2="19" y2={topM} stroke="#b3b3b3" strokeWidth="1" />
-        <line x1="1" y1={botSeam} x2="19" y2={botSeam} stroke="#b3b3b3" strokeWidth="1" />
-        {ticks}
+        <rect x="0.5" y="0.5" width="19" height={Math.max(0, height - 1)} fill="#e0e0e0" stroke="#c8c8c8" strokeWidth="1" />
+        {elems}
       </svg>
     </div>
   );

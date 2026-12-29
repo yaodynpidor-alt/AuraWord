@@ -13,7 +13,7 @@ import {
 } from "../mailings";
 import type { AppCtx } from "../types";
 
-function ModalShell({ title, onClose, width = 760, footer, children }: { title: string; onClose: () => void; width?: number; footer?: React.ReactNode; children: React.ReactNode }) {
+function ModalShell({ title, onClose, width = 760, tabs, footer, children }: { title: string; onClose: () => void; width?: number; tabs?: React.ReactNode; footer?: React.ReactNode; children: React.ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k);
@@ -26,6 +26,7 @@ function ModalShell({ title, onClose, width = 760, footer, children }: { title: 
           <span>{title}</span>
           <button className="x" onClick={onClose} aria-label="Закрыть"><Icon name="close" size={14} /></button>
         </div>
+        {tabs}
         <div className="modal-body" style={{ overflowY: "auto", gap: 10 }}>{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -94,6 +95,12 @@ export function MailRecipientsModal({ c, ds, setDs, onClose }: { c: AppCtx; ds: 
       title={`Получатели слияния — ${draft.sourceName}`}
       onClose={onClose}
       width={900}
+      tabs={
+        <div className="aw-mtabs">
+          <button className={tab === "list" ? "is-active" : ""} onClick={() => setTab("list")}>Список получателей</button>
+          <button className={tab === "map" ? "is-active" : ""} onClick={() => setTab("map")}>Сопоставление полей</button>
+        </div>
+      }
       footer={
         <>
           <span className="text-[12px] text-[#616161] mr-auto">
@@ -104,10 +111,6 @@ export function MailRecipientsModal({ c, ds, setDs, onClose }: { c: AppCtx; ds: 
         </>
       }
     >
-      <div className="aw-mtabs" style={{ margin: "-12px -14px 4px" }}>
-        <button className={tab === "list" ? "is-active" : ""} onClick={() => setTab("list")}>Список получателей</button>
-        <button className={tab === "map" ? "is-active" : ""} onClick={() => setTab("map")}>Сопоставление полей</button>
-      </div>
       {tab === "list" ? (
         <>
           <div className="flex flex-wrap gap-2 items-center">
@@ -299,11 +302,18 @@ export function EnvelopesLabelsModal({ c, initialTab = "envelope", onClose }: { 
   };
 
   return (
-    <ModalShell title="Конверты и наклейки" onClose={onClose} width={540} footer={<><button className="btn" onClick={onClose}>Отмена</button><button className="btn primary" onClick={insertDoc}>Создать в документе</button></>}>
-      <div className="aw-mtabs" style={{ margin: "-12px -14px 4px" }}>
-        <button className={tab === "envelope" ? "is-active" : ""} onClick={() => setTab("envelope")}>Конверт</button>
-        <button className={tab === "label" ? "is-active" : ""} onClick={() => setTab("label")}>Наклейки</button>
-      </div>
+    <ModalShell
+      title="Конверты и наклейки"
+      onClose={onClose}
+      width={540}
+      tabs={
+        <div className="aw-mtabs">
+          <button className={tab === "envelope" ? "is-active" : ""} onClick={() => setTab("envelope")}>Конверт</button>
+          <button className={tab === "label" ? "is-active" : ""} onClick={() => setTab("label")}>Наклейки</button>
+        </div>
+      }
+      footer={<><button className="btn" onClick={onClose}>Отмена</button><button className="btn primary" onClick={insertDoc}>Создать в документе</button></>}
+    >
       {tab === "envelope" ? (
         <>
           <label className="flex flex-col gap-1"><span className="aw-lbl">Размер конверта</span><select className="aw-inp" value={envId} onChange={(e) => setEnvId(e.target.value)}>{ENVELOPE_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>

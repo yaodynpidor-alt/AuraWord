@@ -13,6 +13,7 @@ import { ShapeGallery, ShapeFormat } from "./shapes/ShapeUI";
 import { PRESETS, eqSpan } from "./math/equation";
 import { buildCellGrid, deleteLogicalColumns, deleteLogicalRows, insertLogicalColumns, insertLogicalRow } from "./tableGrid";
 import { STYLE_SETS, designStore } from "./designThemes";
+import { COLOR_THEMES } from "./fonts";
 import { CONTROL_META } from "./developer";
 export { openParagraphDialog };
 
@@ -1234,6 +1235,19 @@ function Review({ c }: { c: AppCtx }) {
 }
 
 /* ============ DESIGN (КОНСТРУКТОР) ============ */
+function styleSetPreview(id: string): React.CSSProperties {
+  switch (id) {
+    case "modern": return { fontWeight: 700, color: "var(--aw-accent1, #0f6cbd)", letterSpacing: "-0.02em", lineHeight: 1.2 };
+    case "academic": return { fontFamily: "Georgia, 'Times New Roman', serif", fontWeight: 700, color: "#111", lineHeight: 1.2 };
+    case "ruled": return { display: "inline-block", lineHeight: 1.15, fontWeight: 600, color: "var(--aw-dark2, #0f4761)", borderBottom: "2px solid var(--aw-accent1, #0f6cbd)", paddingBottom: 1 };
+    case "compact": return { fontSize: 13, fontWeight: 700, color: "#242424", lineHeight: 1.2 };
+    case "elegant": return { display: "inline-block", lineHeight: 1.15, fontSize: 12, fontWeight: 400, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--aw-dark2, #103b5c)", borderTop: "1px solid var(--aw-accent1, #0f6cbd)", borderBottom: "1px solid var(--aw-accent1, #0f6cbd)", padding: "1px 4px" };
+    case "business": return { display: "inline-block", lineHeight: 1.15, fontWeight: 600, color: "var(--aw-dark2, #0e2841)", borderLeft: "3px solid var(--aw-accent1, #0f6cbd)", paddingLeft: 5 };
+    case "editorial": return { fontFamily: "'Palatino Linotype', Georgia, serif", fontWeight: 700, fontSize: 15, color: "#111", lineHeight: 1.2 };
+    default: return { fontFamily: "'Aptos Display', Aptos, Calibri, sans-serif", fontWeight: 400, color: "#0f4761", lineHeight: 1.2 };
+  }
+}
+
 function Design({ c }: { c: AppCtx }) {
   const allThemes = designStore.allThemes();
   const wmPresets = [
@@ -1246,42 +1260,79 @@ function Design({ c }: { c: AppCtx }) {
   ] as const;
   return (
     <>
-      <Group label="Форматирование документа">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="theme" label="Темы" chev onClick={toggle} />}>
+      <Group label="Темы">
+        <Pop menuClass="styles-menu" trigger={({ toggle, open }) => <Big open={open} icon="theme" label="Темы" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 240 }}>
-              {allThemes.map((t) => (
-                <MenuItem key={t.id} icon="theme" label={t.name + (t.custom ? " (польз.)" : "")} checked={c.activeThemeId === t.id} onClick={() => { c.applyTheme(t.id); close(); }} />
-              ))}
+            <div className="styles-gallery" style={{ width: 390 }}>
+              <div className="sg-title">Встроенные и пользовательские темы</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, marginBottom: 6 }}>
+                {allThemes.map((t) => {
+                  const ct = COLOR_THEMES.find((x) => x.id === t.colorThemeId) || COLOR_THEMES[0];
+                  const pal = t.customColors || ct.colors;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={"aw-theme-card" + (c.activeThemeId === t.id ? " is-active" : "")}
+                      onClick={() => { c.applyTheme(t.id); close(); }}
+                    >
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink)" }}>{t.name}{t.custom ? " (польз.)" : ""}</span>
+                      <div className="aw-theme-swatches">
+                        {pal.slice(4, 9).map((col, idx) => <span key={idx} style={{ background: col }} />)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
               <MenuSep />
               <MenuItem icon="settings" label="Настроить и сохранить тему…" onClick={() => { close(); c.openThemeEditorModal("colors"); }} />
+              <MenuItem icon="star" label="Сделать темой по умолчанию" onClick={() => { c.setDefaultTheme(); close(); }} />
             </div>
           )}
         </Pop>
-        <div className="flex items-center gap-1 px-1" style={{ alignSelf: "center" }}>
-          {STYLE_SETS.slice(0, 4).map((s) => (
+      </Group>
+      <Group label="Форматирование документа" launcher onLauncher={() => c.setStylesPane(!c.stylesPane)}>
+        <div className="rb-styles">
+          {STYLE_SETS.slice(0, 3).map((s) => (
             <button
               key={s.id}
               type="button"
               className={"style-card" + (c.activeStyleSetId === s.id ? " sel" : "")}
-              style={{ width: 84, height: 56, padding: "4px 6px", alignItems: "flex-start" }}
               title={s.description}
               onClick={() => c.applyStyleSet(s.id)}
             >
-              <span className="text-[11px] font-semibold truncate w-full text-left" style={{ color: "var(--accent)" }}>Заголовок</span>
-              <span className="text-[9.5px] text-[#616161] truncate w-full text-left">{s.name}</span>
+              <span className="sc-t" style={styleSetPreview(s.id)}>Заголовок</span>
+              <span className="sc-s">{s.name}</span>
             </button>
           ))}
+          <Pop align="right" menuClass="styles-menu" trigger={({ toggle }) => (
+            <button type="button" className="style-more" onClick={toggle} title="Больше наборов стилей"><ChevIcon /></button>
+          )}>
+            {(close) => (
+              <div className="styles-gallery">
+                <div className="sg-title">Наборы стилей документа</div>
+                <div className="sg-grid">
+                  {STYLE_SETS.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={"style-card sg-card" + (c.activeStyleSetId === s.id ? " sel" : "")}
+                      title={s.description}
+                      onClick={() => { c.applyStyleSet(s.id); close(); }}
+                    >
+                      <span className="sc-t" style={styleSetPreview(s.id)}>Заголовок</span>
+                      <span className="sc-s">{s.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <MenuSep />
+                <MenuItem icon="settings" label="Настроить тему…" onClick={() => { close(); c.openThemeEditorModal("colors"); }} />
+                <MenuItem label="Панель стилей" checked={c.stylesPane} onClick={() => { close(); c.setStylesPane(!c.stylesPane); }} />
+                <MenuItem icon="star" label="Сделать оформлением по умолчанию" onClick={() => { c.setDefaultTheme(); close(); }} />
+              </div>
+            )}
+          </Pop>
         </div>
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="styleSet" label={"Наборы\nстилей"} chev onClick={toggle} />}>
-          {(close) => (
-            <div style={{ width: 250 }}>
-              {STYLE_SETS.map((s) => (
-                <MenuItem key={s.id} label={<span><b>{s.name}</b><br /><span className="text-[11px] text-[#616161]">{s.description}</span></span>} checked={c.activeStyleSetId === s.id} onClick={() => { c.applyStyleSet(s.id); close(); }} />
-              ))}
-            </div>
-          )}
-        </Pop>
       </Group>
       <Group label="Параметры темы">
         <Big icon="colors" label="Цвета" onClick={() => c.openThemeEditorModal("colors")} />
@@ -1347,10 +1398,13 @@ function Mailings({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Просмотр результатов">
         <Big icon="preview" label={"Просмотр\nрезультатов"} active={c.mailPreview} onClick={() => c.setMailPreview(!c.mailPreview)} />
-        <div className="flex items-center gap-1 px-1" style={{ alignSelf: "center" }}>
-          <button className="rb-sq" title="Предыдущая запись" disabled={!c.mailCount} onClick={() => c.setMailIndex(Math.max(0, c.mailIndex - 1))}><Icon name="chevR" size={14} className="rot180" /></button>
-          <span className="text-[12px] px-1" style={{ minWidth: 44, textAlign: "center" }}>{c.mailCount ? `${c.mailIndex + 1} / ${c.mailCount}` : "0 / 0"}</span>
-          <button className="rb-sq" title="Следующая запись" disabled={!c.mailCount} onClick={() => c.setMailIndex(Math.min(c.mailCount - 1, c.mailIndex + 1))}><Icon name="chevR" size={14} /></button>
+        <div className="rb-fields">
+          <div className="rb-selrow"><Icon name="users" size={16} /><span>Запись:</span></div>
+          <div className="rb-mail-nav">
+            <Sq title="Предыдущая запись" disabled={!c.mailCount || c.mailIndex <= 0} onClick={() => c.setMailIndex(Math.max(0, c.mailIndex - 1))}><Icon name="chevR" size={14} className="rot180" /></Sq>
+            <span className="rb-mail-count">{c.mailCount ? `${c.mailIndex + 1} / ${c.mailCount}` : "0 / 0"}</span>
+            <Sq title="Следующая запись" disabled={!c.mailCount || c.mailIndex >= c.mailCount - 1} onClick={() => c.setMailIndex(Math.min(c.mailCount - 1, c.mailIndex + 1))}><Icon name="chevR" size={14} /></Sq>
+          </div>
         </div>
       </Group>
       <Group label="Завершить">
