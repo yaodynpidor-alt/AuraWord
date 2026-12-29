@@ -1,0 +1,381 @@
+/* Deterministic page layout / pagination engine (mirrors auraword-core::layout).
+ * Replaces naive Math.ceil(totalHeight / pageHeight) with real block/line/table/section/footnote layout. */
+import { CM, pageCmOf, type HFState, type PageSettings, type SectionBreakKind } from "./types";
+
+export type BreakReason =
+  | "start"
+  | "overflow"
+  | "explicitPageBreak"
+  | "pageBreakBefore"
+  | "sectionBreak"
+  | "evenPagePad"
+  | "oddPagePad"
+  | "keepWithNext";
+
+export type HeaderFooterSlot = "default" | "first" | "even";
+
+export interface LayoutBlock {
+  kind: "paragraph" | "table" | "pageBreak" | "sectionBreak" | "image" | "shape" | "smartart" | "equation" | "opaque";
+  heightPx?: number;
+  lineHeightsPx?: number[];
+  spaceBeforePx?: number;
+  spaceAfterPx?: number;
+  widowControl?: boolean;
+  keepWithNext?: boolean;
+  keepLines?: boolean;
+  pageBreakBefore?: boolean;
+  breakKind?: SectionBreakKind;
+  rows?: { heightPx: number; isHeader?: boolean; cantSplit?: boolean }[];
+  footnoteHeightPx?: number;
+  footnoteIds?: string[];
+}
+
+export interface LayoutSectionInput {
+  page: PageSettings;
+  breakKind?: SectionBreakKind;
+  pageNumStart?: number;
+  blocks: LayoutBlock[];
+}
+
+export interface PlacedItem {
+  blockIndex: number;
+  blockKind: LayoutBlock["kind"];
+  yOffsetPx: number;
+  heightPx: number;
+  lineStart?: number;
+  lineEnd?: number;
+  rowStart?: number;
+  rowEnd?: number;
+  repeatedTableHeader?: boolean;
+}
+
+export interface LayoutPage {
+  pageNumber: number;
+  sectionIndex: number;
+  sectionPageNumber: number;
+  sectionPageCount: number;
+  pageWidthPx: number;
+  pageHeightPx: number;
+  contentWidthPx: number;
+  contentHeightPx: number;
+  landscape: boolean;
+  headerFooterSlot: HeaderFooterSlot;
+  breakReason: BreakReason;
+  usedHeightPx: number;
+  footnoteHeightPx: number;
+  items: PlacedItem[];
+}
+
+export interface LayoutResult {
+  pageCount: number;
+  pages: LayoutPage[];
+  sectionPageCounts: number[];
+}
+
+export function geometryPx(page: PageSettings): { pw: number; ph: number; cw: number; ch: number } {
+  const [wCm, hCm] = pageCmOf(page);
+  const pw = Math.max(76, (page.landscape ? hCm : wCm) * CM);
+  const ph = Math.max(76, (page.landscape ? wCm : hCm) * CM);
+  const cw = Math.max(24, pw - (Math.max(0, page.margins.l) + Math.max(0, page.margins.r)) * CM);
+  const ch = Math.max(24, ph - (Math.max(0, page.margins.t) + Math.max(0, page.margins.b)) * CM);
+  return { pw, ph, cw, ch };
+}
+
+function hfSlot(sectionPageNum: number, globalPageNum: number, page: PageSettings): HeaderFooterSlot {
+  if (page.titlePg && sectionPageNum === 1) return "first";
+  if (page.evenOddHeaders && globalPageNum % 2 === 0) return "even";
+  return "default";
+}
+
+export function hfForPage(hf: HFState, page: PageSettings, sectionPageNum: number, globalPageNum: number): { header: string; footer: string; slot: HeaderFooterSlot } {
+  const slot = hfSlot(sectionPageNum, globalPageNum, page);
+  if (slot === "first") {
+    return { header: hf.firstHeader ?? "", footer: hf.firstFooter ?? "", slot };
+  }
+  if (slot === "even") {
+    return { header: hf.evenHeader ?? hf.header, footer: hf.evenFooter ?? hf.footer, slot };
+  }
+  return { header: hf.header, footer: hf.footer, slot };
+}
+
+function blockMinHeight(blk: LayoutBlock): number {
+  if (blk.kind === "paragraph") {
+    const lines = blk.lineHeightsPx?.length ? blk.lineHeightsPx : [blk.heightPx ?? 20];
+    return (blk.spaceBeforePx ?? 0) + lines[0] + (lines.length > 1 ? lines[1] : 0);
+  }
+  if (blk.kind === "table") return blk.rows?.[0]?.heightPx ?? 24;
+  if (blk.kind === "pageBreak" || blk.kind === "sectionBreak") return 0;
+  return Math.max(12, blk.heightPx ?? 20);
+}
+
+/** Pure deterministic pagination across sections, breaks, keep-with-next, widow/orphan, tables, and footnotes. */
+export function paginateSections(sectionsInput: LayoutSectionInput[]): LayoutResult {
+  const sections: LayoutSectionInput[] = sectionsInput.length ? sectionsInput : [{ page: { size: "A4", landscape: false, margins: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, columns: 1, color: "#fff", borders: false, lineNumbers: false }, blocks: [] }];
+  const pages: LayoutPage[] = [];
+
+  for (let secIdx = 0; secIdx < sections.length; secIdx++) {
+    const sec = sections[secIdx];
+    const g = geometryPx(sec.page);
+    let secPageNum = Math.max(1, sec.pageNumStart ?? 1);
+
+    const makePage = (num: number, sIdx: number, sPn: number, geom: { pw: number; ph: number; cw: number; ch: number }, pgConf: PageSettings, reason: BreakReason): LayoutPage => ({
+      pageNumber: num,
+      sectionIndex: sIdx,
+      sectionPageNumber: sPn,
+      sectionPageCount: 1,
+      pageWidthPx: geom.pw,
+      pageHeightPx: geom.ph,
+      contentWidthPx: geom.cw,
+      contentHeightPx: geom.ch,
+      landscape: pgConf.landscape,
+      headerFooterSlot: hfSlot(sPn, num, pgConf),
+      breakReason: reason,
+      usedHeightPx: 0,
+      footnoteHeightPx: 0,
+      items: [],
+    });
+
+    if (secIdx === 0) {
+      pages.push(makePage(1, secIdx, secPageNum, g, sec.page, "start"));
+    } else {
+      const prev = pages[pages.length - 1];
+      const sameSize = Math.abs(prev.pageWidthPx - g.pw) < 1 && Math.abs(prev.pageHeightPx - g.ph) < 1;
+      if (!(sec.breakKind === "continuous" && sameSize)) {
+        let nextNum = pages.length + 1;
+        if (sec.breakKind === "evenPage" && nextNum % 2 === 1) {
+          pages.push(makePage(nextNum, secIdx - 1, prev.sectionPageNumber + 1, { pw: prev.pageWidthPx, ph: prev.pageHeightPx, cw: prev.contentWidthPx, ch: prev.contentHeightPx }, sections[secIdx - 1].page, "evenPagePad"));
+          nextNum++;
+        } else if (sec.breakKind === "oddPage" && nextNum % 2 === 0) {
+          pages.push(makePage(nextNum, secIdx - 1, prev.sectionPageNumber + 1, { pw: prev.pageWidthPx, ph: prev.pageHeightPx, cw: prev.contentWidthPx, ch: prev.contentHeightPx }, sections[secIdx - 1].page, "oddPagePad"));
+          nextNum++;
+        }
+        pages.push(makePage(nextNum, secIdx, secPageNum, g, sec.page, "sectionBreak"));
+      }
+    }
+
+    const pushPage = (reason: BreakReason) => {
+      secPageNum++;
+      pages.push(makePage(pages.length + 1, secIdx, secPageNum, g, sec.page, reason));
+    };
+
+    const cur = () => pages[pages.length - 1];
+    const fnSeen = new Set<string>();
+
+    const reserveFn = (blk: LayoutBlock): number => {
+      const h = blk.footnoteHeightPx ?? 0;
+      if (h <= 0) return 0;
+      const ids = blk.footnoteIds ?? [];
+      if (ids.length && ids.every((id) => fnSeen.has(id))) return 0;
+      return h + (cur().footnoteHeightPx === 0 ? 14 : 0);
+    };
+    const commitFn = (blk: LayoutBlock) => {
+      const add = reserveFn(blk);
+      if (add > 0) {
+        cur().footnoteHeightPx += add;
+        for (const id of blk.footnoteIds ?? []) fnSeen.add(id);
+      }
+    };
+
+    for (let bi = 0; bi < sec.blocks.length; bi++) {
+      const blk = sec.blocks[bi];
+      if (blk.kind === "pageBreak") {
+        pushPage("explicitPageBreak");
+        continue;
+      }
+      if (blk.kind === "sectionBreak") continue;
+
+      if (blk.kind === "paragraph") {
+        if (blk.pageBreakBefore && cur().items.length > 0) pushPage("pageBreakBefore");
+        const lines = blk.lineHeightsPx?.length ? blk.lineHeightsPx.map((h) => Math.max(8, h)) : [Math.max(12, blk.heightPx ?? 20)];
+        const before = Math.max(0, blk.spaceBeforePx ?? 0);
+        const after = Math.max(0, blk.spaceAfterPx ?? 0);
+        const totalH = before + lines.reduce((a, b) => a + b, 0) + after;
+
+        const fnAdd = reserveFn(blk);
+        const nextMin = blk.keepWithNext && bi + 1 < sec.blocks.length ? Math.min(blockMinHeight(sec.blocks[bi + 1]), g.ch * 0.4) : 0;
+        const avail = Math.max(0, cur().contentHeightPx - cur().usedHeightPx - cur().footnoteHeightPx - fnAdd);
+        if (blk.keepWithNext && totalH + nextMin > avail && cur().items.length > 0) {
+          pushPage("keepWithNext");
+        }
+
+        const availNow = Math.max(0, cur().contentHeightPx - cur().usedHeightPx - cur().footnoteHeightPx - reserveFn(blk));
+        if (totalH <= availNow) {
+          commitFn(blk);
+          cur().items.push({ blockIndex: bi, blockKind: "paragraph", yOffsetPx: cur().usedHeightPx, heightPx: totalH, lineStart: 0, lineEnd: lines.length });
+          cur().usedHeightPx += totalH;
+        } else if (blk.keepLines || lines.length <= 2) {
+          if (cur().items.length > 0) pushPage("overflow");
+          commitFn(blk);
+          cur().items.push({ blockIndex: bi, blockKind: "paragraph", yOffsetPx: cur().usedHeightPx, heightPx: totalH, lineStart: 0, lineEnd: lines.length });
+          cur().usedHeightPx += totalH;
+        } else {
+          const widowMin = blk.widowControl !== false && lines.length >= 4 ? 2 : 1;
+          let li = 0;
+          while (li < lines.length) {
+            const firstChunk = li === 0;
+            const padTop = firstChunk ? before : 0;
+            const chunkAvail = Math.max(0, cur().contentHeightPx - cur().usedHeightPx - cur().footnoteHeightPx - (firstChunk ? reserveFn(blk) : 0));
+            let used = padTop;
+            let take = 0;
+            while (li + take < lines.length) {
+              const lh = lines[li + take];
+              if (used + lh <= chunkAvail || (take === 0 && cur().items.length === 0)) {
+                used += lh;
+                take++;
+              } else break;
+            }
+            const rem = lines.length - (li + take);
+            if (take < widowMin && cur().items.length > 0) {
+              pushPage("overflow");
+              continue;
+            }
+            if (rem > 0 && rem < widowMin && take > widowMin) {
+              take -= widowMin - rem;
+              used = padTop + lines.slice(li, li + take).reduce((a, b) => a + b, 0);
+            }
+            if (take === 0) {
+              pushPage("overflow");
+              continue;
+            }
+            const isLast = li + take >= lines.length;
+            const ch = used + (isLast ? after : 0);
+            if (firstChunk) commitFn(blk);
+            cur().items.push({ blockIndex: bi, blockKind: "paragraph", yOffsetPx: cur().usedHeightPx, heightPx: ch, lineStart: li, lineEnd: li + take });
+            cur().usedHeightPx += ch;
+            li += take;
+            if (li < lines.length) pushPage("overflow");
+          }
+        }
+        continue;
+      }
+
+      if (blk.kind === "table") {
+        const rows = blk.rows ?? [];
+        if (!rows.length) continue;
+        let hdrCount = 0;
+        let hdrH = 0;
+        while (hdrCount < rows.length && rows[hdrCount].isHeader) {
+          hdrH += Math.max(20, rows[hdrCount].heightPx);
+          hdrCount++;
+        }
+        let rIdx = 0;
+        let cont = false;
+        while (rIdx < rows.length) {
+          const repHdr = cont && hdrCount > 0 ? hdrH : 0;
+          let avail = Math.max(0, cur().contentHeightPx - cur().usedHeightPx - cur().footnoteHeightPx);
+          if (repHdr + Math.max(20, rows[rIdx].heightPx) > avail && cur().items.length > 0) {
+            pushPage("overflow");
+            avail = cur().contentHeightPx;
+          }
+          let used = repHdr;
+          const start = rIdx;
+          while (rIdx < rows.length) {
+            const rh = Math.max(20, rows[rIdx].heightPx);
+            if (used + rh <= avail || rIdx === start) {
+              used += rh;
+              rIdx++;
+            } else break;
+          }
+          cur().items.push({ blockIndex: bi, blockKind: "table", yOffsetPx: cur().usedHeightPx, heightPx: used, rowStart: start, rowEnd: rIdx, repeatedTableHeader: cont && hdrCount > 0 });
+          cur().usedHeightPx += used;
+          if (rIdx < rows.length) {
+            cont = true;
+            pushPage("overflow");
+          }
+        }
+        continue;
+      }
+
+      const h = Math.max(12, blk.heightPx ?? 20);
+      const avail = Math.max(0, cur().contentHeightPx - cur().usedHeightPx - cur().footnoteHeightPx);
+      if (h > avail && cur().items.length > 0) pushPage("overflow");
+      cur().items.push({ blockIndex: bi, blockKind: blk.kind, yOffsetPx: cur().usedHeightPx, heightPx: h });
+      cur().usedHeightPx += h;
+    }
+  }
+
+  const sectionPageCounts = new Array(sections.length).fill(0);
+  for (const p of pages) sectionPageCounts[p.sectionIndex]++;
+  for (const p of pages) p.sectionPageCount = sectionPageCounts[p.sectionIndex];
+
+  return { pageCount: pages.length, pages, sectionPageCounts };
+}
+
+/** Measure live editor DOM blocks and run deterministic pagination. */
+export function paginateEditorDOM(root: HTMLElement, page: PageSettings): LayoutResult {
+  const sections: LayoutSectionInput[] = [];
+  let current: LayoutSectionInput = { page, blocks: [] };
+
+  const fnArea = root.querySelector<HTMLElement>(".fn-area");
+  const fnCount = fnArea ? fnArea.querySelectorAll(".note-item").length : 0;
+  const avgFnH = fnCount > 0 && fnArea ? Math.max(18, (fnArea.offsetHeight - 14) / fnCount) : 0;
+
+  for (const node of Array.from(root.children)) {
+    const el = node as HTMLElement;
+    const tag = el.tagName?.toLowerCase();
+    if (!tag || el.classList.contains("fn-area") || el.classList.contains("en-area")) continue;
+
+    if (el.classList.contains("pgbrk")) {
+      current.blocks.push({ kind: "pageBreak" });
+      continue;
+    }
+    if (el.classList.contains("secbrk")) {
+      const bk = (el.getAttribute("data-break") || "nextPage") as SectionBreakKind;
+      sections.push(current);
+      current = { page, breakKind: bk, blocks: [] };
+      continue;
+    }
+    if (tag === "table") {
+      const rows = Array.from(el.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")) as HTMLTableRowElement[];
+      current.blocks.push({
+        kind: "table",
+        rows: rows.map((tr) => ({
+          heightPx: Math.max(20, tr.getBoundingClientRect().height || tr.offsetHeight || 24),
+          isHeader: tr.parentElement?.tagName.toLowerCase() === "thead",
+          cantSplit: tr.style.breakInside === "avoid" || tr.style.pageBreakInside === "avoid",
+        })),
+      });
+      continue;
+    }
+    if (el.classList.contains("smartart")) {
+      current.blocks.push({ kind: "smartart", heightPx: Math.max(40, el.offsetHeight) });
+      continue;
+    }
+    if (el.classList.contains("aw-shape") || el.classList.contains("textbox")) {
+      current.blocks.push({ kind: "shape", heightPx: Math.max(24, el.offsetHeight) });
+      continue;
+    }
+    const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    const rawH = Math.max(12, el.getBoundingClientRect().height || el.offsetHeight || 20);
+    const mt = cs ? parseFloat(cs.marginTop) || 0 : 0;
+    const mb = cs ? parseFloat(cs.marginBottom) || 0 : 0;
+    const lh = cs ? parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14.67) * 1.25 : 20;
+    const lineCount = Math.max(1, Math.round(rawH / Math.max(10, lh)));
+    const fnRefs = Array.from(el.querySelectorAll("sup.fnref")).map((s, idx) => s.textContent?.trim() || `${current.blocks.length}-${idx}`);
+    current.blocks.push({
+      kind: "paragraph",
+      lineHeightsPx: new Array(lineCount).fill(rawH / lineCount),
+      spaceBeforePx: mt,
+      spaceAfterPx: mb,
+      widowControl: el.getAttribute("data-widow") !== "0",
+      keepWithNext: /^h[1-6]$/.test(tag) || el.style.pageBreakAfter === "avoid" || el.style.breakAfter === "avoid",
+      keepLines: el.style.pageBreakInside === "avoid" || el.style.breakInside === "avoid",
+      pageBreakBefore: el.style.pageBreakBefore === "always" || el.style.breakBefore === "page",
+      footnoteIds: fnRefs,
+      footnoteHeightPx: fnRefs.length * avgFnH,
+    });
+  }
+
+  sections.push(current);
+  return paginateSections(sections);
+}
+
+/** Generate dynamic @page print CSS matching document dimensions, orientation, and margins. */
+export function buildPrintPageCss(page: PageSettings): string {
+  const [wCm, hCm] = pageCmOf(page);
+  const w = page.landscape ? hCm : wCm;
+  const h = page.landscape ? wCm : hCm;
+  const m = page.margins;
+  const bg = page.color && !/^#?ffffff$/i.test(page.color) ? page.color : "#ffffff";
+  return `@media print { @page { size: ${w}cm ${h}cm; margin: ${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm; } body, .page { background: ${bg} !important; } }`;
+}

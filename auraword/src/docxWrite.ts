@@ -24,7 +24,11 @@ export interface WriteOpts {
   margins: { top: number; right: number; bottom: number; left: number }; // twips
   pageTwips?: [number, number]; // portrait width,height
   /** header / footer as editor HTML (fields are exported as real Word fields) */
-  header?: string; footer?: string; title?: string;
+  header?: string; footer?: string;
+  headerFirst?: string; footerFirst?: string;
+  headerEven?: string; footerEven?: string;
+  titlePg?: boolean; evenAndOddHeaders?: boolean;
+  title?: string;
   props?: DocProps; appStats?: AppStats; fieldValues?: FieldValues;
   /** parts of the source package that AuraWord does not model (see opcKeep.ts) */
   kept?: KeptPackage | null;
@@ -465,7 +469,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       if (n.nodeType === 3) { run.push(n); return; }
       if (n.nodeType !== 1) return;
       const el = n as HTMLElement, tag = el.tagName.toLowerCase();
-      const special = el.classList.contains("pgbrk") || el.classList.contains("colbrk") || el.classList.contains("smartart") || el.classList.contains("textbox") || el.classList.contains("aw-shape") || el.classList.contains("toc");
+      const special = el.classList.contains("pgbrk") || el.classList.contains("secbrk") || el.classList.contains("colbrk") || el.classList.contains("smartart") || el.classList.contains("textbox") || el.classList.contains("aw-shape") || el.classList.contains("toc");
       if (!isBlock(tag) && !special) { run.push(n); return; }
       flush();
       out += block(el, p);
@@ -477,6 +481,15 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const tag = el.tagName.toLowerCase(), cl = el.classList;
     if ((cl.contains("fn-area") && noteItems.fn.length) || (cl.contains("en-area") && noteItems.en.length)) return ""; // exported as real footnotes.xml / endnotes.xml parts
     if (cl.contains("pgbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`; }
+    if (cl.contains("secbrk")) {
+      const bkRaw = (el.getAttribute("data-break") || "nextPage").toLowerCase();
+      const bk = bkRaw === "continuous" ? "continuous" : bkRaw === "evenpage" ? "evenPage" : bkRaw === "oddpage" ? "oddPage" : "nextPage";
+      const [pwS, phS] = o.pageTwips ?? [11906, 16838];
+      const landS = o.orientation === "landscape";
+      stats.paragraphs++;
+      stats.sections = (stats.sections ?? 1) + 1;
+      return `<w:p><w:pPr><w:sectPr><w:type w:val="${bk}"/><w:pgSz w:w="${landS ? phS : pwS}" w:h="${landS ? pwS : phS}"${landS ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${o.margins.top}" w:right="${o.margins.right}" w:bottom="${o.margins.bottom}" w:left="${o.margins.left}" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:pPr></w:p>`;
+    }
     if (cl.contains("colbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="column"/></w:r></w:p>`; }
     if (cl.contains("smartart")) { const x = hooks.smartArt?.(el, pkg); if (x) { stats.smartart++; const wr = el.getAttribute("data-wrap"); return `<w:p>${pXml({ rpr: {}, jc: wr === "center" ? "center" : wr === "right" ? "right" : undefined })}${x}</w:p>`; } stats.unsupported++; return ""; }
     if (cl.contains("aw-shape")) { stats.paragraphs++; const wr = readShape(el).wrap; return wr === "inline" ? `<w:p>${shapeRun(el)}</w:p>` : `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${shapeRun(el)}</w:p>`; }
@@ -586,17 +599,23 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const land = o.orientation === "landscape";
   let hf = "";
   const fv: FieldValues = o.fieldValues ?? { page: 1, numpages: 1, section: 1, sectionpages: 1, filename: o.title ?? "", title: o.title ?? "", author: o.props?.author ?? "", subject: o.props?.subject ?? "", keywords: o.props?.keywords ?? "", comments: o.props?.comments ?? "" };
-  const mkHF = (kind: "header" | "footer", html: string) => {
-    const part = `${kind}1.xml`;
+  const mkHF = (kind: "header" | "footer", variant: "default" | "first" | "even", idx: number, html: string) => {
+    const part = `${kind}${idx}.xml`;
     const { xml, fields } = hfHtmlToOoxml(html, fv);
     stats.fields = (stats.fields ?? 0) + fields;
     pkg.addFile("word/" + part, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${kind === "header" ? "hdr" : "ftr"} xmlns:w="${NSW.w}" xmlns:r="${NSW.r}">${xml}</w:${kind === "header" ? "hdr" : "ftr"}>`);
     pkg.addContentType("/word/" + part, `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml`);
-    hf += `<w:${kind}Reference w:type="default" r:id="${pkg.addRel(kind, part)}"/>`;
+    hf += `<w:${kind}Reference w:type="${variant}" r:id="${pkg.addRel(kind, part)}"/>`;
   };
-  if (o.header?.replace(/<[^>]*>|&nbsp;|\s/g, "") || /data-field/.test(o.header ?? "")) mkHF("header", o.header!);
-  if (o.footer?.replace(/<[^>]*>|&nbsp;|\s/g, "") || /data-field/.test(o.footer ?? "")) mkHF("footer", o.footer!);
+  const hasHF = (s?: string) => !!(s && (s.replace(/<[^>]*>|&nbsp;|\s/g, "") || /data-field/.test(s)));
+  if (hasHF(o.header)) mkHF("header", "default", 1, o.header!);
+  if (hasHF(o.footer)) mkHF("footer", "default", 1, o.footer!);
+  if (hasHF(o.headerFirst)) mkHF("header", "first", 2, o.headerFirst!);
+  if (hasHF(o.footerFirst)) mkHF("footer", "first", 2, o.footerFirst!);
+  if (hasHF(o.headerEven)) mkHF("header", "even", 3, o.headerEven!);
+  if (hasHF(o.footerEven)) mkHF("footer", "even", 3, o.footerEven!);
   let settingsNotes = "";
+  const evenOddXml = o.evenAndOddHeaders || hasHF(o.headerEven) || hasHF(o.footerEven) ? "<w:evenAndOddHeaders/>" : "";
   for (const k of ["fn", "en"] as NoteKind[]) {
     if (!noteOut[k].length) continue;
     const tag = k === "fn" ? "footnote" : "endnote";
@@ -613,10 +632,11 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   }
   const enPr = noteOut.en.length ? '<w:endnotePr><w:numFmt w:val="lowerRoman"/></w:endnotePr>' : "";
   const bdr = (side: string) => `<w:${side} w:val="single" w:sz="8" w:space="24" w:color="auto"/>`;
-  // schema order inside w:sectPr: … pgSz, pgMar, paperSrc, pgBorders, lnNumType, pgNumType, cols …
+  // schema order inside w:sectPr: … pgSz, pgMar, paperSrc, pgBorders, lnNumType, pgNumType, cols, titlePg …
   const pgExtra = (o.borders ? `<w:pgBorders w:offsetFrom="page">${["top", "left", "bottom", "right"].map(bdr).join("")}</w:pgBorders>` : "") + (o.lineNumbers ? '<w:lnNumType w:countBy="1" w:restart="continuous"/>' : "");
+  const titlePgXml = o.titlePg || hasHF(o.headerFirst) || hasHF(o.footerFirst) ? "<w:titlePg/>" : "";
   const bg = /^#?[0-9a-f]{6}$/i.test(o.bgColor ?? "") && !/^#?ffffff$/i.test(o.bgColor!) ? o.bgColor!.replace("#", "").toUpperCase() : "";
-  const sect = `<w:sectPr>${hf}${enPr}<w:pgSz w:w="${land ? ph : pw}" w:h="${land ? pw : ph}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${o.margins.top}" w:right="${o.margins.right}" w:bottom="${o.margins.bottom}" w:left="${o.margins.left}" w:header="708" w:footer="708" w:gutter="0"/>${pgExtra}<w:cols ${(o.columns ?? 1) > 1 ? `w:num="${o.columns}" w:space="567"` : 'w:space="708"'}/></w:sectPr>`;
+  const sect = `<w:sectPr>${hf}${enPr}<w:pgSz w:w="${land ? ph : pw}" w:h="${land ? pw : ph}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${o.margins.top}" w:right="${o.margins.right}" w:bottom="${o.margins.bottom}" w:left="${o.margins.left}" w:header="708" w:footer="708" w:gutter="0"/>${pgExtra}<w:cols ${(o.columns ?? 1) > 1 ? `w:num="${o.columns}" w:space="567"` : 'w:space="708"'}/>${titlePgXml}<w:docGrid w:linePitch="360"/></w:sectPr>`;
   const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:m="${NS_M}">${bg ? `<w:background w:color="${bg}"/>` : ""}<w:body>${body}${sect}</w:body></w:document>`;
 
   const rootExtra: string[] = [];
@@ -637,8 +657,8 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   zip.file("word/document.xml", docXml);
   zip.file("word/styles.xml", mergeStylesXml(o.kept?.sourceStylesXml, STYLES_XML));
   zip.file("word/numbering.xml", num.xml());
-  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
-  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, settingsNotes, fallbackXml: fallbackSettings }));
+  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/>${evenOddXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, evenOdd: !!evenOddXml, settingsNotes, fallbackXml: fallbackSettings }));
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };
   zip.file("docProps/core.xml", coreXml(props, now));

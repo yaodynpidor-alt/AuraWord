@@ -323,7 +323,11 @@ function textMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
     { label: "Вставить из Markdown", icon: "ctxPasteMd", onClick: () => pasteMarkdown(c) },
     sep,
     { label: "Перевод", icon: "ctxTranslate", sub: [
-      { label: "Перевести выделенный фрагмент (внешняя служба)", icon: "ctxTranslate", disabled: !sel, onClick: () => window.open("https://translate.google.com/?sl=auto&tl=ru&text=" + encodeURIComponent(sel), "_blank", "noopener") },
+      { label: "Перевести выделенный фрагмент (Google Translate)…", icon: "ctxTranslate", disabled: !sel, onClick: () => {
+        void c.ask("Внешний перевод", [{ key: "ok", label: `Выделенный фрагмент (${sel.length} симв.) будет передан во внешнюю службу translate.google.com. Продолжить?`, type: "group" }], "Открыть перевод").then((r) => {
+          if (r) window.open("https://translate.google.com/?sl=auto&tl=ru&text=" + encodeURIComponent(sel), "_blank", "noopener,noreferrer");
+        });
+      } },
     ] },
     sep,
     { label: "Задать язык проверки правописания", icon: "ctxSpell", onClick: () => proofLangDialog(c) },

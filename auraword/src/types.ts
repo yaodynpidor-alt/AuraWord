@@ -8,14 +8,29 @@ export type MenuEntry =
   | { label: ReactNode; icon?: string; hint?: string; onClick?: () => void; disabled?: boolean; checked?: boolean; danger?: boolean; ref?: boolean; sub?: MenuEntry[]; header?: boolean; swatches?: { color: string; title: string; onPick: () => void }[] };
 
 export type PageSize = "A4" | "A3" | "A5" | "Letter" | "Legal";
+export type SectionBreakKind = "nextPage" | "continuous" | "evenPage" | "oddPage";
+export interface HFState {
+  header: string;
+  footer: string;
+  firstHeader?: string;
+  firstFooter?: string;
+  evenHeader?: string;
+  evenFooter?: string;
+}
 export interface PageSettings {
   size: PageSize;
+  /** Portrait [widthCm, heightCm] when the document uses a non-preset OOXML w:pgSz */
+  customCm?: [number, number];
   landscape: boolean;
   margins: { t: number; r: number; b: number; l: number }; // cm
   columns: 1 | 2 | 3;
   color: string;
   borders: boolean;
   lineNumbers: boolean;
+  /** Different first-page header/footer (w:titlePg) */
+  titlePg?: boolean;
+  /** Different odd and even page headers/footers (w:evenAndOddHeaders) */
+  evenOddHeaders?: boolean;
 }
 export const PAGE_CM: Record<PageSize, [number, number]> = {
   A4: [21, 29.7],
@@ -25,6 +40,30 @@ export const PAGE_CM: Record<PageSize, [number, number]> = {
   Legal: [21.59, 35.56],
 };
 export const CM = 37.7953;
+
+/** Portrait [width, height] in cm for a PageSettings value (honors custom w:pgSz). */
+export function pageCmOf(page: Pick<PageSettings, "size" | "customCm">): [number, number] {
+  if (page.customCm && Number.isFinite(page.customCm[0]) && Number.isFinite(page.customCm[1]) && page.customCm[0] >= 2 && page.customCm[1] >= 2) {
+    return page.customCm;
+  }
+  return PAGE_CM[page.size];
+}
+
+/** Match OOXML page dimensions (in cm) to the nearest preset within tolerance, or preserve as customCm. */
+export function matchPageSize(wCm: number, hCm: number, explicitLandscape?: boolean): { size: PageSize; landscape: boolean; customCm?: [number, number] } {
+  const validW = Number.isFinite(wCm) && wCm >= 2 ? wCm : 21;
+  const validH = Number.isFinite(hCm) && hCm >= 2 ? hCm : 29.7;
+  const landscape = explicitLandscape !== undefined ? explicitLandscape : validW > validH;
+  const pW = Math.min(validW, validH);
+  const pH = Math.max(validW, validH);
+  const TOL = 0.25;
+  for (const [k, [pw, ph]] of Object.entries(PAGE_CM) as [PageSize, [number, number]][]) {
+    if (Math.abs(pW - pw) <= TOL && Math.abs(pH - ph) <= TOL) {
+      return { size: k, landscape };
+    }
+  }
+  return { size: "A4", landscape, customCm: [+pW.toFixed(2), +pH.toFixed(2)] };
+}
 
 export interface ViewState {
   ruler: boolean;
@@ -98,8 +137,8 @@ export interface AppCtx {
   selImg: HTMLImageElement | null;
   spell: boolean;
   setSpell: (b: boolean) => void;
-  hf: { header: string; footer: string };
-  setHF: (h: Partial<{ header: string; footer: string }>) => void;
+  hf: HFState;
+  setHF: (h: Partial<HFState>) => void;
   mode: "edit" | "review" | "view";
   setTab: (t: string) => void;
   sa: SA;

@@ -8,7 +8,7 @@ import { readDocxNative } from "./docxRead";
 import { readSA, saHTML } from "./smartart/dom";
 import { sigOf, type SAModel } from "./smartart/model";
 
-export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; bgColor?: string; borders?: boolean; lineNumbers?: boolean }
+export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; titlePg?: boolean; evenAndOddHeaders?: boolean; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; bgColor?: string; borders?: boolean; lineNumbers?: boolean }
 const toBuf = async (b: unknown): Promise<ArrayBuffer | Uint8Array> => (b instanceof Blob ? b.arrayBuffer() : (b as Uint8Array));
 
 /** SmartArt as real DrawingML diagram parts (data / layout / quickStyle / colors / drawing) inside the native package */
@@ -44,7 +44,7 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
 export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number; native: boolean; stats?: Record<string, number>; ledger?: import("./opcKeep").LedgerEntry[] }> {
   try {
     let n = 0;
-    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, bgColor: o.bgColor, borders: o.borders, lineNumbers: o.lineNumbers }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n) });
+    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, headerFirst: o.headerFirst, footerFirst: o.footerFirst, headerEven: o.headerEven, footerEven: o.footerEven, titlePg: o.titlePg, evenAndOddHeaders: o.evenAndOddHeaders, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, bgColor: o.bgColor, borders: o.borders, lineNumbers: o.lineNumbers }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n) });
     const blob = new Blob([r.data as BlobPart], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats, ledger: r.ledger };
   } catch (e) {
@@ -151,13 +151,13 @@ export async function loadSAFrag(frag: string, read: (id: string) => Promise<str
 }
 const norm = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
 
-export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import("./types").Comment[]; kept?: import("./opcKeep").KeptPackage; html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; props?: import("./docProps").DocProps | Partial<import("./docProps").DocProps>; native?: boolean; unsupported?: number }> {
+export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import("./types").Comment[]; kept?: import("./opcKeep").KeptPackage; html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; sectionsCount?: number; props?: import("./docProps").DocProps | Partial<import("./docProps").DocProps>; native?: boolean; unsupported?: number }> {
   const head = await JSZip.loadAsync(buf.slice(0));
   const dx = await head.file("word/document.xml")?.async("string");
   if (dx && !/<w:altChunk\b/.test(dx)) {
     try {
       const r = await readDocxNative(buf, { smartArt: async (frag, read) => { const m = await loadSAFrag(frag, read); return m ? saHTML(m) : null; } });
-      return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, props: r.props, native: true, unsupported: r.stats.unsupported, kept: r.kept, comments: r.comments };
+      return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, headerFirst: r.headerFirst, footerFirst: r.footerFirst, headerEven: r.headerEven, footerEven: r.footerEven, sectionsCount: r.sectionsCount, props: r.props, native: true, unsupported: r.stats.unsupported, kept: r.kept, comments: r.comments };
     } catch (e) { console.warn("native DOCX import failed, falling back to Mammoth", e); }
   }
   const zip = await JSZip.loadAsync(buf);

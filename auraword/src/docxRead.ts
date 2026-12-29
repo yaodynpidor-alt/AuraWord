@@ -13,9 +13,12 @@ import { captureDrawing } from "./drawingKeep";
 export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>) => Promise<string | null> }
 export interface ReadResult {
   html: string;
-  page?: { columns?: number; color?: string; borders?: boolean; lineNumbers?: boolean; landscape: boolean; margins?: { t: number; r: number; b: number; l: number }; w?: number; h?: number };
+  page?: { columns?: number; color?: string; borders?: boolean; lineNumbers?: boolean; landscape: boolean; margins?: { t: number; r: number; b: number; l: number }; w?: number; h?: number; titlePg?: boolean; evenOddHeaders?: boolean };
   /** header / footer as editor HTML (Word fields become data-field spans) */
   header?: string; footer?: string;
+  headerFirst?: string; footerFirst?: string;
+  headerEven?: string; footerEven?: string;
+  sectionsCount?: number;
   props?: Partial<DocProps>;
   /** parts AuraWord does not model: carried through on save (kept) / reported to the user (kept.lost) */
   kept?: KeptPackage;
@@ -451,13 +454,22 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     // blocks: alternating paragraph chunks and \u0001-prefixed block html
     const chunks = blocks.filter((b) => b !== "" || blocks.length === 1);
     const body = chunks.map((b) => (b.startsWith("\u0001") ? b.slice(1) : null));
+    const pSect = kid(ppr, "sectPr");
+    let secBrk = "";
+    if (pSect && !inCell) {
+      const bType = (wa(kid(pSect, "type"), "val") ?? "nextPage").toLowerCase();
+      const normType = bType === "continuous" ? "continuous" : bType === "evenpage" ? "evenPage" : bType === "oddpage" ? "oddPage" : "nextPage";
+      const lbl = normType === "continuous" ? "Разрыв раздела (непрерывный)" : normType === "evenPage" ? "Разрыв раздела (чётная страница)" : normType === "oddPage" ? "Разрыв раздела (нечётная страница)" : "Разрыв раздела (со следующей страницы)";
+      secBrk = `<div class="secbrk" data-break="${normType}" contenteditable="false"><span>${lbl}</span></div>`;
+    }
     if (body.every((b) => b === null)) {
       const inner = chunks.join("") || "<br>";
+      if (secBrk) return { raw: `<${tag}${css}>${inner}</${tag}>${secBrk}` };
       return { html: `<${tag}${css}>${inner}</${tag}>`, list: isList ? { numId: numId!, lvl } : undefined, inner, plain: true, css, tag };
     }
     let html = "";
     chunks.forEach((b, i) => { html += body[i] !== null ? body[i] : b ? `<${tag}${css}>${b}</${tag}>` : ""; });
-    return { raw: html };
+    return { raw: html + secBrk };
   }
 
   function openList(numId: string, lvl: number, pp: string) {
@@ -568,7 +580,17 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   /* page setup + header/footer */
   const area = (k: "fn" | "en") => noteRefs[k].length ? `<div class="${k}-area">${k === "en" ? '<p class="note-head">Концевые сноски</p>' : "<hr>"}${noteRefs[k].map((t, i) => `<p class="note-item"><sup>${noteMark(k, i + 1)}</sup> ${t}</p>`).join("")}</div>` : "";
   const res: ReadResult = { html: html + area("fn") + area("en"), stats };
+  const allSectCount = bodyEl.getElementsByTagNameNS(W, "sectPr").length;
+  res.sectionsCount = Math.max(1, allSectCount);
   const sect = Array.from(bodyEl.children).filter((e) => e.localName === "sectPr").pop();
+  let evenOdd = false;
+  try {
+    const sf = zip.file("word/settings.xml");
+    if (sf) {
+      const sd = parse(await sf.async("string"));
+      evenOdd = sd.getElementsByTagNameNS(W, "evenAndOddHeaders").length > 0;
+    }
+  } catch { /* optional settings */ }
   if (sect) {
     const sz = kid(sect, "pgSz"), mar = kid(sect, "pgMar");
     if (sz) res.page = { landscape: wa(sz, "orient") === "landscape" || +(wa(sz, "w") ?? 0) > +(wa(sz, "h") ?? 1), w: +(wa(sz, "w") ?? 0) / 567, h: +(wa(sz, "h") ?? 0) / 567 };
@@ -577,15 +599,29 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       if (cols && n > 1) { res.page.columns = Math.min(3, n); if (n > 3) stats.unsupported++; }
       if (kid(sect, "pgBorders")) res.page.borders = true;
       if (kid(sect, "lnNumType")) res.page.lineNumbers = true;
+      if (kid(sect, "titlePg")) res.page.titlePg = true;
+      if (evenOdd) res.page.evenOddHeaders = true;
       const bgc = Array.from(bodyEl.parentElement?.children ?? []).find((e) => e.localName === "background");
       const col = bgc ? wa(bgc, "color") : undefined;
       if (col && /^[0-9a-f]{6}$/i.test(col)) res.page.color = "#" + col.toLowerCase();
     }
     if (mar && res.page) res.page.margins = { t: +(wa(mar, "top") ?? 1134) / 567, r: +(wa(mar, "right") ?? 1134) / 567, b: +(wa(mar, "bottom") ?? 1134) / 567, l: +(wa(mar, "left") ?? 1134) / 567 };
     for (const k of ["header", "footer"] as const) {
-      const ref = kids(sect, k + "Reference").find((e) => (wa(e, "type") ?? "default") === "default");
-      const id = ref?.getAttributeNS(NSW.r, "id") ?? ref?.getAttribute("r:id");
-      if (id) { const x = await readRel(id); if (x) { const t = hfOoxmlToHtml(x); if (t.html) res[k] = t.html; } }
+      for (const variant of ["default", "first", "even"] as const) {
+        const ref = kids(sect, k + "Reference").find((e) => (wa(e, "type") ?? "default") === variant);
+        const id = ref?.getAttributeNS(NSW.r, "id") ?? ref?.getAttribute("r:id");
+        if (id) {
+          const x = await readRel(id);
+          if (x) {
+            const t = hfOoxmlToHtml(x);
+            if (t.html) {
+              if (variant === "default") res[k] = t.html;
+              else if (variant === "first") res[k === "header" ? "headerFirst" : "footerFirst"] = t.html;
+              else res[k === "header" ? "headerEven" : "footerEven"] = t.html;
+            }
+          }
+        }
+      }
     }
   }
   try { res.props = readProps(await zip.file("docProps/core.xml")?.async("string"), await zip.file("docProps/app.xml")?.async("string")); } catch { /* damaged properties never block opening */ }

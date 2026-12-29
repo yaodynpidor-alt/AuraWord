@@ -15,16 +15,16 @@ import { describeLost, USER_DELETED, type KeptPackage } from "./opcKeep";
 import { embedExternalImages } from "./images";
 import { fillFields, fieldSpan, type FieldKind, type FieldValues } from "./fields";
 import { emptyProps, type DocProps } from "./docProps";
-import { newId, signature, parseSnapshot, recents, hasFsAccess, pickSaveHandle, pickOpenHandle, type DocSnapshot, type FsHandle } from "./session";
+import { newId, signature, parseSnapshot, historyKeyFor, versionStore, recents, hasFsAccess, pickSaveHandle, pickOpenHandle, type DocSnapshot, type FsHandle } from "./session";
+import { paginateEditorDOM, hfForPage, buildPrintPageCss } from "./pagination";
 import { useShapes } from "./shapes/useShapes";
 import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
 import { eqSpan, updateEq } from "./math/equation";
 import type { MathFormat } from "./math/math";
 import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
-import { CM, PAGE_CM, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
+import { CM, matchPageSize, pageCmOf, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 
 const LS_DOC = "auraword.doc";
-const LS_VER = "auraword.versions";
 const DEFAULT_PAGE: PageSettings = { size: "A4", landscape: false, margins: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, columns: 1, color: "#ffffff", borders: false, lineNumbers: false };
 
 /* ---------------- Dictation (Web Speech API) ---------------- */
@@ -211,8 +211,8 @@ export default function App() {
   const [markup, setMarkup] = useState("all");
   const [spell, setSpell] = useState(true);
   const [mode, setMode] = useState<"edit" | "review" | "view">("edit");
-  const [hf, setHFState] = useState({ header: "", footer: "" });
-  const setHF = (h: Partial<{ header: string; footer: string }>) => setHFState((s) => ({ ...s, ...h }));
+  const [hf, setHFState] = useState<HFState>({ header: "", footer: "" });
+  const setHF = (h: Partial<HFState>) => setHFState((s) => ({ ...s, ...h }));
   const [comments, setComments] = useState<Comment[]>([]);
   const [ctxKind, setCtxKind] = useState<"table" | "image" | null>(null);
   const [selImg, setSelImg] = useState<HTMLImageElement | null>(null);
@@ -236,9 +236,19 @@ export default function App() {
   const [pages, setPages] = useState(1);
 
   const pageDims = useMemo(() => {
-    const [w, h] = PAGE_CM[page.size];
+    const [w, h] = pageCmOf(page);
     return page.landscape ? { w: Math.round(h * CM), h: Math.round(w * CM) } : { w: Math.round(w * CM), h: Math.round(h * CM) };
-  }, [page.size, page.landscape]);
+  }, [page.size, page.customCm, page.landscape]);
+
+  useEffect(() => {
+    let styleEl = document.getElementById("aw-print-page") as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = "aw-print-page";
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = buildPrintPageCss(page);
+  }, [page]);
 
   /* ---- floating objects (shapes, text boxes, groups) + equation editor ---- */
   const sh = useShapes(ed, zoom, () => ({ w: pageDims.w - (page.margins.l + page.margins.r) * CM, h: pageDims.h - (page.margins.t + page.margins.b) * CM }), (n) => setTabRaw((t) => (n ? "Формат фигуры" : t === "Формат фигуры" ? "Главная" : t)));
@@ -292,7 +302,7 @@ export default function App() {
       } catch { /* a broken legacy slot must not block start-up */ }
       try {
         const l = await recoveryList();
-        if (l.corrupt.length) toast(`Повреждённых копий восстановления удалено: ${l.corrupt.length}`);
+        if (l.corrupt.length) toast(`Обнаружено повреждённых копий восстановления: ${l.corrupt.length} (не удалены автоматически — сохранены для осмотра)`);
         const mine = l.entries.filter((e) => e.id !== docId.current);
         if (mine.length) setRecoverList(mine);
       } catch (e) { toast("Не удалось проверить копии автовосстановления: " + String(e)); }
@@ -302,8 +312,8 @@ export default function App() {
   }, []);
 
   const normHtml = (h: string) => h.replace(/ class="([^"]*)"/g, (_m, c: string) => { const k = c.split(/\s+/).filter((x) => x && !["sel", "ed", "hover", "focus"].includes(x)).join(" "); return k ? ` class="${k}"` : ""; });
-  const sigNow = () => signature([normHtml(ed.getHTML()), title, comments, hf, page, props]);
-  const currentSnap = (): DocSnapshot => ({ v: 1, html: ed.getHTML(), title, comments, hf, page, props, path: docPath });
+  const sigNow = (ov?: { title?: string }) => signature([normHtml(ed.getHTML()), ov?.title ?? title, comments, hf, page, props]);
+  const currentSnap = (ov?: { title?: string; path?: string | null }): DocSnapshot => ({ v: 1, html: ed.getHTML(), title: ov?.title ?? title, comments, hf, page, props, path: ov?.path !== undefined ? ov.path : docPath });
 
   /** dirty-state + AutoRecover. "Dirty" = the document differs from what is on disk (signature), not "somebody touched it" */
   const firstVersion = useRef(true);
@@ -331,16 +341,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ed.version, title, comments, hf, page, props]);
 
-  const snapshot = useCallback(() => {
-    try {
-      const list = JSON.parse(localStorage.getItem(LS_VER) || "[]");
-      list.unshift({ t: new Date().toISOString(), html: ed.getHTML(), words: ed.stats.words });
-      localStorage.setItem(LS_VER, JSON.stringify(list.slice(0, 12)));
-    } catch {
-      /* version history is a convenience; quota errors must not block saving */
-    }
+  const snapshot = useCallback((ov?: { title?: string; path?: string | null }) => {
+    const key = historyKeyFor(docId.current, ov?.path !== undefined ? ov.path : docPath);
+    versionStore.push(key, currentSnap(ov), ed.stats.words);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [title, comments, hf, page, props, docPath, ed.stats.words]);
 
   /* leaving the page / closing the window */
   const dirtyRef = useRef<() => boolean>(() => false);
@@ -355,17 +360,28 @@ export default function App() {
     return () => { window.removeEventListener("beforeunload", h); window.removeEventListener("pagehide", hide); off?.(); };
   }, []);
 
-  /* ---- pages measurement ---- */
+  /* ---- deterministic pagination measurement ---- */
   const innerRef = useRef<HTMLDivElement>(null);
+  const [sectionPages, setSectionPages] = useState<number[]>([1]);
   useEffect(() => {
     const el = innerRef.current;
-    if (!el) return;
-    const calc = () => setPages(Math.max(1, Math.ceil((el.offsetHeight - 2) / pageDims.h)));
+    const edEl = ed.ref.current;
+    if (!el || !edEl) return;
+    const calc = () => {
+      try {
+        const res = paginateEditorDOM(edEl, page);
+        const byHeight = Math.max(1, Math.ceil((el.offsetHeight - 2) / pageDims.h));
+        setPages(Math.max(1, res.pageCount, byHeight));
+        setSectionPages(res.sectionPageCounts);
+      } catch {
+        setPages(Math.max(1, Math.ceil((el.offsetHeight - 2) / pageDims.h)));
+      }
+    };
     calc();
     const ro = new ResizeObserver(calc);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [pageDims.h]);
+  }, [page, pageDims.h, ed.version]);
 
   /* ---- selection context (table / image) ---- */
   useEffect(() => {
@@ -529,7 +545,9 @@ export default function App() {
   };
   const wrapDoc = (body: string) => {
     const m = page.margins;
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:${page.size} ${page.landscape ? "landscape" : "portrait"};margin:${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm}body{font-family:Aptos,Calibri,Arial,sans-serif;font-size:12pt}table{border-collapse:collapse}td,th{border:1px solid #000;padding:4px 8px}</style></head><body>${body}</body></html>`;
+    const [wCm, hCm] = pageCmOf(page);
+    const sizeCss = page.customCm ? `${page.landscape ? hCm : wCm}cm ${page.landscape ? wCm : hCm}cm` : `${page.size} ${page.landscape ? "landscape" : "portrait"}`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:${sizeCss};margin:${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm}body{font-family:Aptos,Calibri,Arial,sans-serif;font-size:12pt}table{border-collapse:collapse}td,th{border:1px solid #000;padding:4px 8px}</style></head><body>${body}</body></html>`;
   };
   const download = (blob: Blob, name: string) => {
     const a = document.createElement("a");
@@ -540,7 +558,7 @@ export default function App() {
   };
   const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
   const fieldVals = (k: number): FieldValues => ({
-    page: k + 1, numpages: pages, section: 1, sectionpages: pages, filename: docPath ? baseName(docPath) : handleRef.current?.name ?? title + ".docx",
+    page: k + 1, numpages: pages, section: 1, sectionpages: sectionPages[0] ?? pages, filename: docPath ? baseName(docPath) : handleRef.current?.name ?? title + ".docx",
     title: props.title || title, author: props.author, subject: props.subject, keywords: props.keywords, comments: props.comments,
     created: props.created ? new Date(props.created) : undefined, modified: new Date(),
   });
@@ -551,11 +569,16 @@ export default function App() {
     clone.querySelectorAll("[contenteditable]:not(.smartart)").forEach((n) => n.removeAttribute("contenteditable"));
     clone.querySelectorAll("img.sel").forEach((n) => n.classList.remove("sel"));
     const emb = await embedExternalImages(clone); // the package must be self-contained: no links to temporary / remote images
-    const [pw, ph] = PAGE_CM[page.size];
+    const [pw, ph] = pageCmOf(page);
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
     const r = await buildDocx(clone, {
       columns: page.columns, bgColor: page.color, borders: page.borders, lineNumbers: page.lineNumbers,
-      comments, kept: keptRef.current, wrapDoc, title, header: hf.header, footer: hf.footer, fieldValues: fieldVals(0),
+      titlePg: page.titlePg, evenAndOddHeaders: page.evenOddHeaders,
+      comments, kept: keptRef.current, wrapDoc, title,
+      header: hf.header, footer: hf.footer,
+      headerFirst: hf.firstHeader, footerFirst: hf.firstFooter,
+      headerEven: hf.evenHeader, footerEven: hf.evenFooter,
+      fieldValues: fieldVals(0),
       props: { ...props, title: props.title || title, modified: nowIso },
       appStats: { pages, words: ed.stats.words, characters: ed.stats.charsNoSpace, charactersWithSpaces: ed.stats.chars, paragraphs: ed.stats.paras },
       pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait",
@@ -563,12 +586,12 @@ export default function App() {
     });
     return { ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()), imagesFailed: emb.failed };
   };
-  const markSaved = () => {
-    cleanSig.current = sigNow();
+  const markSaved = (ov?: { title?: string; path?: string | null }) => {
+    cleanSig.current = sigNow(ov);
     setFileDirty(false);
     setSaveState("saved");
     recoveryRemove(docId.current).catch(() => {});
-    snapshot();
+    snapshot(ov);
   };
   /** Save (current file) / Save As… / Save a Copy… — dirty state is cleared ONLY after the write succeeded */
   const saveCore = async (mode: "save" | "saveAs" | "copy"): Promise<boolean> => {
@@ -576,6 +599,7 @@ export default function App() {
       const fname = (title.replace(/[\\/:*?"<>|]+/g, "_").replace(/\.docx$/i, "") || "Document") + ".docx";
       const built = await buildBytes();
       let where = "";
+      let savedOv: { title?: string; path?: string | null } | undefined;
       if (isDesktop()) {
         let path = docPath;
         if (mode !== "save" || !path) {
@@ -585,7 +609,11 @@ export default function App() {
         }
         await desktopWrite(path, built.bytes);
         where = path;
-        if (mode !== "copy") { setDocPath(path); handleRef.current = null; setTitle(baseName(path).replace(/\.docx$/i, "")); recents.add(path); setRecentTick((x) => x + 1); }
+        if (mode !== "copy") {
+          const nextTitle = baseName(path).replace(/\.docx$/i, "");
+          savedOv = { title: nextTitle, path };
+          setDocPath(path); handleRef.current = null; setTitle(nextTitle); recents.add(path); setRecentTick((x) => x + 1);
+        }
       } else if (hasFsAccess()) {
         let h = handleRef.current;
         if (mode !== "save" || !h) {
@@ -595,12 +623,16 @@ export default function App() {
         await w.write(built.bytes);
         await w.close();
         where = h.name;
-        if (mode !== "copy") { handleRef.current = h; setTitle(h.name.replace(/\.docx$/i, "")); }
+        if (mode !== "copy") {
+          const nextTitle = h.name.replace(/\.docx$/i, "");
+          savedOv = { title: nextTitle, path: null };
+          handleRef.current = h; setTitle(nextTitle);
+        }
       } else {
         download(built.blob, fname);
         where = fname + " (папка загрузок браузера)";
       }
-      if (mode !== "copy") markSaved();
+      if (mode !== "copy") markSaved(savedOv);
       const { stats, smartarts } = built;
       const loss = [stats?.unsupported ? `элементов без точного аналога в Word (упрощены): ${stats.unsupported}` : "", built.imagesFailed.length ? `не удалось встроить изображений: ${built.imagesFailed.length} (${built.imagesFailed[0]})` : "", built.ledger?.some((e) => e.status === "LOST" && e.note !== USER_DELETED) ? `не записаны части исходного пакета: ${describeLost(built.ledger.filter((e) => e.status === "LOST" && e.note !== USER_DELETED).map((e) => e.path))}` : ""].filter(Boolean).join("; ");
       const extra = [stats?.shapes ? `фигур: ${stats.shapes}` : "", stats?.equations ? `формул OMML: ${stats.equations}` : "", smartarts ? `SmartArt: ${smartarts}` : "", stats?.fields ? `полей: ${stats.fields}` : ""].filter(Boolean).join(", ");
@@ -643,14 +675,21 @@ export default function App() {
   guardRef.current = guard;
 
   /** put a document into the editor and reset EVERYTHING that belongs to the previous one (page setup, header/footer, comments, undo history, properties, file identity) */
-  const resetTo = (o: { kept?: KeptPackage | null; html: string; title: string; page?: Partial<PageSettings>; hf?: { header: string; footer: string }; props?: Partial<DocProps>; comments?: Comment[]; path?: string | null; handle?: FsHandle | null; id?: string; recovered?: boolean }) => {
+  const resetTo = (o: { kept?: KeptPackage | null; html: string; title: string; page?: Partial<PageSettings>; hf?: HFState; props?: Partial<DocProps>; comments?: Comment[]; path?: string | null; handle?: FsHandle | null; id?: string; recovered?: boolean }) => {
     recoveryRemove(docId.current).catch(() => {});
     loadingRef.current = true;
     recoveredRef.current = !!o.recovered;
     ed.setHTML(o.html, true);
     setComments(o.comments ?? []);
     setPageState({ ...DEFAULT_PAGE, ...(o.page ?? {}) });
-    setHFState({ header: sanitizeInternal(o.hf?.header ?? ""), footer: sanitizeInternal(o.hf?.footer ?? "") });
+    setHFState({
+      header: sanitizeInternal(o.hf?.header ?? ""),
+      footer: sanitizeInternal(o.hf?.footer ?? ""),
+      ...(o.hf?.firstHeader ? { firstHeader: sanitizeInternal(o.hf.firstHeader) } : {}),
+      ...(o.hf?.firstFooter ? { firstFooter: sanitizeInternal(o.hf.firstFooter) } : {}),
+      ...(o.hf?.evenHeader ? { evenHeader: sanitizeInternal(o.hf.evenHeader) } : {}),
+      ...(o.hf?.evenFooter ? { evenFooter: sanitizeInternal(o.hf.evenFooter) } : {}),
+    });
     setProps({ ...emptyProps(), ...(o.props ?? {}) });
     setTitle(o.title);
     setDocPath(o.path ?? null);
@@ -664,13 +703,34 @@ export default function App() {
     try {
       let html = "";
       let kept: KeptPackage | null = null, cms: Comment[] | undefined;
-      let pg: Partial<PageSettings> | undefined, hfo: { header: string; footer: string } | undefined, pr: Partial<DocProps> | undefined;
+      let pg: Partial<PageSettings> | undefined, hfo: HFState | undefined, pr: Partial<DocProps> | undefined;
       const isDocx = /\.docx$/i.test(f.name);
       if (isDocx) {
         const r = await readDocx(await f.arrayBuffer());
         html = r.html;
-        if (r.page) pg = { landscape: r.page.landscape, ...(r.page.columns ? { columns: r.page.columns as 1 | 2 | 3 } : {}), ...(r.page.color ? { color: r.page.color } : {}), ...(r.page.borders ? { borders: true } : {}), ...(r.page.lineNumbers ? { lineNumbers: true } : {}), ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}) };
-        hfo = { header: r.header ?? "", footer: r.footer ?? "" };
+        if (r.page) {
+          const matched = r.page.w && r.page.h ? matchPageSize(r.page.w, r.page.h, r.page.landscape) : { size: "A4" as const, landscape: r.page.landscape };
+          pg = {
+            size: matched.size,
+            landscape: matched.landscape,
+            ...(matched.customCm ? { customCm: matched.customCm } : {}),
+            ...(r.page.columns ? { columns: r.page.columns as 1 | 2 | 3 } : {}),
+            ...(r.page.color ? { color: r.page.color } : {}),
+            ...(r.page.borders ? { borders: true } : {}),
+            ...(r.page.lineNumbers ? { lineNumbers: true } : {}),
+            ...(r.page.titlePg ? { titlePg: true } : {}),
+            ...(r.page.evenOddHeaders ? { evenOddHeaders: true } : {}),
+            ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}),
+          };
+        }
+        hfo = {
+          header: r.header ?? "",
+          footer: r.footer ?? "",
+          ...(r.headerFirst ? { firstHeader: r.headerFirst } : {}),
+          ...(r.footerFirst ? { firstFooter: r.footerFirst } : {}),
+          ...(r.headerEven ? { evenHeader: r.headerEven } : {}),
+          ...(r.footerEven ? { evenFooter: r.footerEven } : {}),
+        };
         pr = r.props;
         kept = r.kept ?? null;
         cms = r.comments;
@@ -683,7 +743,12 @@ export default function App() {
       const name = f.name.replace(/\.[^.]+$/, "");
       resetTo({ html, title: name, page: pg, hf: hfo, props: { ...(pr ?? {}), title: pr?.title ?? "" }, path: isDocx ? path : null, handle: isDocx ? handle : null, kept, comments: cms });
       if (kept?.lost.length) info("Часть содержимого файла не поддерживается", <div><p>AuraWord не может сохранить: {describeLost(kept.lost)}.</p><p className="mt-2 text-[#616161]">При сохранении этот файл будет записан без перечисленных частей. Сохраните документ под новым именем (Файл ▸ Сохранить как), чтобы не потерять оригинал.</p></div>);
-      if (!isDocx) void embedExternalImages(ed.ref.current!).then((r) => { if (r.embedded) ed.bump(); if (r.failed.length) toast(`Не удалось загрузить изображений: ${r.failed.length}`); });
+      if (!isDocx) {
+        const extImgs = ed.ref.current?.querySelectorAll("img[src^='http'], img[src^='https']")?.length ?? 0;
+        if (extImgs > 0) {
+          toast(`В импортированном файле найдены внешние изображения (${extImgs}). Автозагрузка отключена для приватности.`);
+        }
+      }
       if (path && isDocx) { recents.add(path); setRecentTick((x) => x + 1); }
       if (!isDocx) toast(`Импортировано из ${f.name}. «Сохранить» запишет документ в новый .docx.`);
       else toast("Открыт файл " + f.name);
@@ -730,7 +795,7 @@ export default function App() {
       resetTo({ html: snap.html, title: snap.title, page: snap.page as Partial<PageSettings>, hf: snap.hf, props: snap.props, comments: snap.comments as Comment[], path: snap.path, id: m.id, recovered: true });
       setRecoverList((l) => (l ?? []).filter((x) => x.id !== m.id));
       toast("Документ восстановлен. Сохраните его, чтобы не потерять изменения.");
-    } catch (e) { info("Не удалось восстановить документ", <p>{String(e instanceof Error ? e.message : e)}</p>); await recoveryRemove(m.id).catch(() => {}); setRecoverList((l) => (l ?? []).filter((x) => x.id !== m.id)); }
+    } catch (e) { info("Не удалось восстановить документ", <div><p>{String(e instanceof Error ? e.message : e)}</p><p className="mt-2 text-[#616161]">Копия восстановления НЕ удалена, чтобы вы могли проверить её вручную.</p></div>); }
   };
   const dropRecovery = async (id: string) => { await recoveryRemove(id).catch(() => {}); setRecoverList((l) => (l ?? []).filter((x) => x.id !== id)); };
   const openRecovery = async () => { try { const l = await recoveryList(); setRecoverList(l.entries.filter((e) => e.id !== docId.current)); if (!l.entries.some((e) => e.id !== docId.current)) toast("Восстанавливаемых документов нет"); } catch (e) { toast(String(e)); } };
@@ -867,11 +932,11 @@ export default function App() {
       {/* ===== title bar ===== */}
       <header className={"topbar no-print" + (isDesktop() ? " desktop" : "")} data-tauri-drag-region>
         <Pop trigger={({ toggle }) => (
-          <button className="waffle" onClick={toggle} title="Приложения Microsoft 365"><Icon name="waffle" size={20} color="#424242" /></button>
+          <button className="waffle" onClick={toggle} title="Меню AuraWord"><Icon name="waffle" size={20} color="#424242" /></button>
         )}>
           {(close) => (
             <div className="waffle-pop">
-              <div className="waffle-search"><Icon name="search" size={14} color="#616161" /><span>Поиск приложений Microsoft 365</span></div>
+              <div className="waffle-search"><Icon name="search" size={14} color="#616161" /><span>Локальные возможности AuraWord</span></div>
               <div className="waffle-grid">
                 {APPS.map(([n, c, g]) => (
                   <button key={n} className="waffle-app" onClick={() => { n === "Word" ? newDoc() : toast(n + " недоступно в офлайн-версии"); close(); }}>
@@ -907,7 +972,6 @@ export default function App() {
           )}
         </div>
         <div className="flex-1 self-stretch" data-tauri-drag-region />
-        <button className="top-link" onClick={() => toast("Подписка Microsoft 365 не требуется для AuraWord")}><Icon name="diamond" size={16} />Покупка Microsoft 365</button>
         <Pop align="right" trigger={({ toggle }) => <button className="top-icon" onClick={toggle} title="Параметры"><Icon name="settings" size={20} color="#424242" /></button>}>
           {(close) => (
             <div style={{ width: 280 }}>
@@ -915,8 +979,10 @@ export default function App() {
               <MenuItem label="Проверка орфографии при вводе" checked={spell} onClick={() => setSpell(!spell)} />
               <MenuItem label="Знаки форматирования" checked={view.marks} onClick={() => toggleView("marks")} />
               <MenuItem label="Линейка" checked={view.ruler} onClick={() => toggleView("ruler")} />
+              <MenuItem label="Особый колонтитул на 1-й стр." checked={!!page.titlePg} onClick={() => setPage({ titlePg: !page.titlePg })} />
+              <MenuItem label="Разные для чётных и нечётных" checked={!!page.evenOddHeaders} onClick={() => setPage({ evenOddHeaders: !page.evenOddHeaders })} />
               <MenuSep />
-              <MenuItem icon="trash" label="Очистить локальные данные (автосохранение и версии)" onClick={() => { localStorage.removeItem(LS_DOC); localStorage.removeItem(LS_VER); toast("Локальные данные удалены"); close(); }} />
+              <MenuItem icon="trash" label="Очистить локальные данные (автосохранение и версии)" onClick={() => { localStorage.removeItem(LS_DOC); versionStore.clearAll(); toast("Локальные данные удалены"); close(); }} />
             </div>
           )}
         </Pop>
@@ -950,7 +1016,6 @@ export default function App() {
         </div>
         <div className="tabs-r">
           <button className={"pill" + (view.comments ? " on" : "")} onClick={() => toggleView("comments")}><Icon name="comment" size={14} color="#242424" />Примечания</button>
-          <button className="pill" onClick={() => toast("Совместная встреча недоступна в офлайн-версии")}><Icon name="present" size={14} color="#242424" />Встреча</button>
           <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: "Редактирование", review: "Рецензирование", view: "Просмотр" }[mode]}<Icon name="chevD" size={10} /></button>}>
             {(close) => (
               <div style={{ width: 290 }}>
@@ -1022,29 +1087,37 @@ export default function App() {
                     lang="ru"
                   />
                 </div>
-                {Array.from({ length: pages }, (_, k) => (
-                  <div key={k}>
-                    {k > 0 && <div className="page-sep no-print" style={{ top: k * pageDims.h }}><span>Страница {k + 1}</span></div>}
-                    {(hf.header || view.headers) && (
-                      <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: m.l * CM, right: m.r * CM }}>
-                        {k === 0 && view.headers ? (
-                          <div className="hf-edit" data-hf="header" data-ph="Верхний колонтитул" contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ header: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: hf.header }} />
-                        ) : (
-                          <div dangerouslySetInnerHTML={{ __html: fillPage(hf.header, k) }} />
-                        )}
-                      </div>
-                    )}
-                    {(hf.footer || view.headers) && (
-                      <div className={"hf hf-f" + (view.headers ? " show" : "")} style={{ top: (k + 1) * pageDims.h - 40 - 28, left: m.l * CM, right: m.r * CM }}>
-                        {k === 0 && view.headers ? (
-                          <div className="hf-edit" data-hf="footer" data-ph="Нижний колонтитул" contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ footer: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: hf.footer }} />
-                        ) : (
-                          <div dangerouslySetInnerHTML={{ __html: fillPage(hf.footer, k) }} />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                {Array.from({ length: pages }, (_, k) => {
+                  const slot = hfForPage(hf, page, k + 1, k + 1);
+                  const editKeyH = slot.slot === "first" ? "firstHeader" : slot.slot === "even" ? "evenHeader" : "header";
+                  const editKeyF = slot.slot === "first" ? "firstFooter" : slot.slot === "even" ? "evenFooter" : "footer";
+                  const lblH = slot.slot === "first" ? "Верхний колонтитул (1-я стр.)" : slot.slot === "even" ? "Верхний колонтитул (чётная стр.)" : "Верхний колонтитул";
+                  const lblF = slot.slot === "first" ? "Нижний колонтитул (1-я стр.)" : slot.slot === "even" ? "Нижний колонтитул (чётная стр.)" : "Нижний колонтитул";
+                  const editableSlot = (slot.slot === "first" && k === 0) || (slot.slot === "even" && k === 1) || (slot.slot === "default" && (k === 0 || (page.titlePg && k === 1)));
+                  return (
+                    <div key={k}>
+                      {k > 0 && <div className="page-sep no-print" style={{ top: k * pageDims.h }}><span>Страница {k + 1}</span></div>}
+                      {(slot.header || view.headers) && (
+                        <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: m.l * CM, right: m.r * CM }}>
+                          {editableSlot && view.headers ? (
+                            <div className="hf-edit" data-hf={editKeyH} data-ph={lblH} contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ [editKeyH]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.header }} />
+                          ) : (
+                            <div dangerouslySetInnerHTML={{ __html: fillPage(slot.header, k) }} />
+                          )}
+                        </div>
+                      )}
+                      {(slot.footer || view.headers) && (
+                        <div className={"hf hf-f" + (view.headers ? " show" : "")} style={{ top: (k + 1) * pageDims.h - 40 - 28, left: m.l * CM, right: m.r * CM }}>
+                          {editableSlot && view.headers ? (
+                            <div className="hf-edit" data-hf={editKeyF} data-ph={lblF} contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ [editKeyF]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.footer }} />
+                          ) : (
+                            <div dangerouslySetInnerHTML={{ __html: fillPage(slot.footer, k) }} />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -1079,17 +1152,17 @@ export default function App() {
           <span>Страница {pageNum} из {pages}</span>
           <span>Число слов: {ed.stats.words}</span>
           <span>{langLabel}</span>
-          <span>Предложения Редактора: отображено</span>
+          <span>{spell ? "Орфография: браузер" : "Орфография: выкл."}</span>
         </div>
         <div className="flex-1" />
         <div className="sb-right">
-          <span className="sb-view" role="img" aria-label="Режим просмотра: разметка страницы" title="Режим просмотра: разметка страницы (другие режимы недоступны)"><Icon name="page" size={16} color="#242424" /></span>
+          <span className="sb-view" role="img" aria-label="Режим просмотра: разметка страницы" title="Режим просмотра: разметка страницы"><Icon name="page" size={16} color="#242424" /></span>
           <button className="sb-btn" onClick={() => setZoom(Math.max(10, zoom - 10))} title="Уменьшить"><Icon name="minus" size={18} color="#424242" /></button>
           <input type="range" className="sb-slider" min={10} max={400} value={zoom} onChange={(e) => setZoom(+e.target.value)} style={{ ["--p" as string]: `${((zoom - 10) / 390) * 100}%` }} />
           <button className="sb-btn" onClick={() => setZoom(Math.min(400, zoom + 10))} title="Увеличить"><Icon name="plus" size={18} color="#424242" /></button>
           <button className="sb-zoom" onClick={() => setZoom(100)} title="Масштаб 100%">{zoom}%</button>
           <button className="sb-fit" onClick={fitWidth}><Icon name="fitWidth" size={16} color="#424242" />По ширине</button>
-          <button className="sb-feedback" onClick={() => ask("Отзыв", [{ key: "t", label: "Ваш отзыв (будет сохранён только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && toast(saveFeedbackLocally(r.t)))}>Отправить отзыв в корпорацию Майкрософт</button>
+          <button className="sb-feedback" onClick={() => ask("Локальный отзыв", [{ key: "t", label: "Текст заметки (сохраняется только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && toast(saveFeedbackLocally(r.t)))}>Локальный отзыв</button>
         </div>
       </footer>
 
@@ -1098,7 +1171,7 @@ export default function App() {
         <div className={"dict-pill no-print " + dict.state}>
           <span className={"mic-dot" + (dict.state === "listening" ? " pulse" : "")}><Icon name="mic" size={16} color="#fff" /></span>
           <div className="dict-txt">
-            <b>{dictLabel[dict.state]}</b> · {langLabel}
+            <b>{dictLabel[dict.state]}</b> · {langLabel} · <span className="text-[11px] text-[#616161]">служба речи браузера может передавать аудио в сеть</span>
             <div className="dict-int">{dict.state === "error" ? dict.error : dict.interim || (dict.state === "listening" ? "Говорите…" : "")}</div>
           </div>
           {dict.state !== "error" && <button onClick={dict.pause}>{dict.state === "paused" ? "Продолжить" : "Пауза"}</button>}
@@ -1206,18 +1279,40 @@ export default function App() {
       )}
       {versionsOpen && (
         <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="modal" style={{ width: 460 }}>
-            <div className="modal-h">Журнал версий</div>
+          <div className="modal" style={{ width: 520 }}>
+            <div className="modal-h">Журнал версий — {title}</div>
             <div className="modal-b" style={{ maxHeight: 320, overflowY: "auto" }}>
               {(() => {
-                const list: { t: string; html: string; words: number }[] = JSON.parse(localStorage.getItem(LS_VER) || "[]");
-                if (!list.length) return <p className="text-[13px] text-[#616161]">Версий пока нет. Версия создаётся при каждом сохранении в DOCX и при создании нового документа.</p>;
+                const key = historyKeyFor(docId.current, docPath);
+                const list = versionStore.list(key);
+                if (!list.length) return <p className="text-[13px] text-[#616161]">Для этого документа версий пока нет. Версия создаётся изолированно при каждом сохранении в DOCX.</p>;
                 return list.map((v, i) => (
-                  <div key={i} className="ver-row"><span>{new Date(v.t).toLocaleString("ru-RU")} · слов: {v.words}</span><button className="btn" onClick={() => { snapshot(); ed.setHTML(v.html); ed.bump(); setVersionsOpen(false); toast("Версия восстановлена"); }}>Восстановить</button></div>
+                  <div key={i} className="ver-row">
+                    <span>{new Date(v.t).toLocaleString("ru-RU")} · слов: {v.words} · «{v.title}»</span>
+                    <button className="btn" onClick={() => {
+                      snapshot();
+                      resetTo({
+                        html: v.snap.html,
+                        title: v.snap.title,
+                        page: v.snap.page as Partial<PageSettings>,
+                        hf: v.snap.hf,
+                        props: v.snap.props,
+                        comments: v.snap.comments as Comment[],
+                        path: v.snap.path ?? docPath,
+                        id: docId.current,
+                        recovered: true,
+                      });
+                      setVersionsOpen(false);
+                      toast("Полный снимок версии восстановлен");
+                    }}>Восстановить</button>
+                  </div>
                 ));
               })()}
             </div>
-            <div className="modal-f"><button className="btn primary" onClick={() => setVersionsOpen(false)}>Закрыть</button></div>
+            <div className="modal-f">
+              <button className="btn" onClick={() => { versionStore.clear(historyKeyFor(docId.current, docPath)); setVersionsOpen(false); toast("История этого документа очищена"); }}>Очистить историю</button>
+              <button className="btn primary" onClick={() => setVersionsOpen(false)}>Закрыть</button>
+            </div>
           </div>
         </div>
       )}

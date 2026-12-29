@@ -423,8 +423,11 @@ kbd { background: #f3f3f3; border: 1px solid #ccc; border-radius: 3px; padding: 
 .imm-text { max-width: 780px; padding: 40px 20px; user-select: text; font-family: Georgia, "Times New Roman", serif !important; line-height: 1.6 !important; }
 .imm-text p { margin-bottom: .8em; }
 
+.editor .secbrk { display: flex; align-items: center; gap: 8px; margin: 14px 0; color: #185abd; font-size: 11px; user-select: none; }
+.editor .secbrk::before, .editor .secbrk::after { content: ""; flex: 1; border-top: 1px dashed #185abd; }
+.editor .secbrk span { white-space: nowrap; }
+
 @media print {
-  @page { margin: 2cm; }
   .no-print, .nav-toggle { display: none !important; }
   html, body, #root { height: auto; overflow: visible; background: #fff; }
   .app { display: block; height: auto; min-width: 0; background: #fff; }
@@ -432,10 +435,17 @@ kbd { background: #f3f3f3; border: 1px solid #ccc; border-radius: 3px; padding: 
   .canvas { overflow: visible; padding: 0; display: block; }
   .page-outer { width: auto !important; height: auto !important; position: static; }
   .page-scale { position: static; transform: none !important; width: auto !important; }
-  .page { border: 0; min-height: 0 !important; width: auto !important; background: #fff !important; }
+  .page { border: 0; min-height: 0 !important; width: auto !important; background: transparent !important; box-shadow: none !important; }
   .page-inner { padding: 0 !important; }
-  .hf { display: none; }
-  .editor .pgbrk { break-after: page; height: 0; margin: 0; } .editor .pgbrk::before, .editor .pgbrk span { display: none; }
+  .hf { display: block !important; position: static !important; border: 0 !important; opacity: 1 !important; color: #444; font-size: 9pt; pointer-events: none; }
+  .hf.hf-h { margin-bottom: 10pt; border-bottom: 0.5pt solid #d1d5db; padding-bottom: 4pt; }
+  .hf.hf-f { margin-top: 10pt; border-top: 0.5pt solid #d1d5db; padding-top: 4pt; }
+  .hf-edit { border: 0 !important; outline: 0 !important; min-height: 0 !important; }
+  .hf-edit:empty::before { content: "" !important; }
+  .editor .pgbrk, .editor .secbrk { break-after: page; height: 0; margin: 0; }
+  .editor .secbrk[data-break="continuous"] { break-after: auto; }
+  .editor .pgbrk::before, .editor .pgbrk::after, .editor .pgbrk span,
+  .editor .secbrk::before, .editor .secbrk::after, .editor .secbrk span { display: none; }
   .editor .cm { background: none; border: 0; }
 }
 

@@ -193,10 +193,14 @@ export function mergeStylesXml(sourceXml: string | undefined, fallbackXml: strin
  *  injecting AuraWord-required elements only when needed and absent. */
 export function mergeSettingsXml(
   sourceXml: string | undefined,
-  opts: { bg: boolean; settingsNotes: string; fallbackXml: string }
+  opts: { bg: boolean; evenOdd?: boolean; settingsNotes: string; fallbackXml: string }
 ): string {
   if (!sourceXml || !/<w:settings\b/.test(sourceXml) || !/<\/w:settings>/.test(sourceXml)) return opts.fallbackXml;
   let out = sourceXml;
+  if (opts.evenOdd && !/<w:evenAndOddHeaders\b/.test(out)) {
+    const anchor = out.search(/<w:(characterSpacingControl|footnotePr|endnotePr|compat|rsids|clrSchemeMapping|themeFontLang)\b|<\/w:settings>/);
+    if (anchor >= 0) out = out.slice(0, anchor) + "<w:evenAndOddHeaders/>" + out.slice(anchor);
+  }
   const inject: string[] = [];
   if (opts.bg && !/<w:displayBackgroundShape\b/.test(out)) inject.push("<w:displayBackgroundShape/>");
   if (opts.settingsNotes) {

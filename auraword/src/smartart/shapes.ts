@@ -80,8 +80,8 @@ export function pathOf(s: Shp): string {
     case "round": { const r = Math.min(m * 0.1667, 40); return `M${f(x + r)} ${f(y)}h${f(w - 2 * r)}a${f(r)} ${f(r)} 0 0 1 ${f(r)} ${f(r)}v${f(h - 2 * r)}a${f(r)} ${f(r)} 0 0 1 ${f(-r)} ${f(r)}h${f(-(w - 2 * r))}a${f(r)} ${f(r)} 0 0 1 ${f(-r)} ${f(-r)}v${f(-(h - 2 * r))}a${f(r)} ${f(r)} 0 0 1 ${f(r)} ${f(-r)}z`; }
     case "roundTop": { const r = Math.min(m * 0.3, 14); return `M${f(x)} ${f(y + h)}V${f(y + r)}a${f(r)} ${f(r)} 0 0 1 ${f(r)} ${f(-r)}h${f(w - 2 * r)}a${f(r)} ${f(r)} 0 0 1 ${f(r)} ${f(r)}V${f(y + h)}z`; }
     case "ellipse": { const rx = w / 2, ry = h / 2; return `M${f(x)} ${f(y + ry)}a${f(rx)} ${f(ry)} 0 1 0 ${f(w)} 0a${f(rx)} ${f(ry)} 0 1 0 ${f(-w)} 0z`; }
-    case "chevron": { const a = Math.min(h * 0.5, w * 0.4); return P([[x, y], [x + w - a, y], [x + w, y + h / 2], [x + w - a, y + h], [x, y + h], [x + a, y + h / 2]]); }
-    case "homePlate": { const a = Math.min(h * 0.5, w * 0.4); return P([[x, y], [x + w - a, y], [x + w, y + h / 2], [x + w - a, y + h], [x, y + h]]); }
+    case "chevron": { const a = Math.min(h * 0.36, w * 0.22); return P([[x, y], [x + w - a, y], [x + w, y + h / 2], [x + w - a, y + h], [x, y + h], [x + a, y + h / 2]]); }
+    case "homePlate": { const a = Math.min(h * 0.38, w * 0.25); return P([[x, y], [x + w - a, y], [x + w, y + h / 2], [x + w - a, y + h], [x, y + h]]); }
     case "rightArrow": { const a = Math.min(h * 0.55, w * 0.55), t = h * 0.5, y0 = y + (h - t) / 2; return P([[x, y0], [x + w - a, y0], [x + w - a, y], [x + w, y + h / 2], [x + w - a, y + h], [x + w - a, y0 + t], [x, y0 + t]]); }
     case "leftArrow": { const a = Math.min(h * 0.55, w * 0.55), t = h * 0.5, y0 = y + (h - t) / 2; return P([[x + w, y0], [x + a, y0], [x + a, y], [x, y + h / 2], [x + a, y + h], [x + a, y0 + t], [x + w, y0 + t]]); }
     case "downArrow": { const a = Math.min(w * 0.55, h * 0.55), t = w * 0.5, x0 = x + (w - t) / 2; return P([[x0, y], [x0 + t, y], [x0 + t, y + h - a], [x + w, y + h - a], [x + w / 2, y + h], [x, y + h - a], [x0, y + h - a]]); }
@@ -107,8 +107,8 @@ export function textBox(s: Shp): [number, number, number, number] {
   const pad = Math.max(3, m * 0.07);
   switch (s.kind) {
     case "ellipse": { const ix = s.w * 0.146, iy = s.h * 0.146; return [s.x + ix + 2, s.y + iy + 2, s.w - 2 * ix - 4, s.h - 2 * iy - 4]; }
-    case "chevron": { const a = Math.min(s.h * 0.5, s.w * 0.4); return [s.x + a + 2, s.y + pad, s.w - 2 * a - 4, s.h - 2 * pad]; }
-    case "homePlate": { const a = Math.min(s.h * 0.5, s.w * 0.4); return [s.x + pad, s.y + pad, s.w - a - 2 * pad, s.h - 2 * pad]; }
+    case "chevron": { const a = Math.min(s.h * 0.36, s.w * 0.22); return [s.x + a + 2, s.y + pad, Math.max(8, s.w - 2 * a - 4), Math.max(8, s.h - 2 * pad)]; }
+    case "homePlate": { const a = Math.min(s.h * 0.38, s.w * 0.25); return [s.x + pad, s.y + pad, Math.max(8, s.w - a - 2 * pad), Math.max(8, s.h - 2 * pad)]; }
     case "triangle": return [s.x + s.w * 0.28, s.y + s.h * 0.45, s.w * 0.44, s.h * 0.5];
     case "diamond": return [s.x + s.w * 0.25, s.y + s.h * 0.25, s.w * 0.5, s.h * 0.5];
     case "hexagon": { const a = Math.min(s.w * 0.25, s.h * 0.5); return [s.x + a * 0.7, s.y + pad, s.w - 1.4 * a, s.h - 2 * pad]; }

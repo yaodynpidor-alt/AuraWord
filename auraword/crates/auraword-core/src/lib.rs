@@ -3,8 +3,10 @@
 //!  * namespace-aware XML structural analysis of `[Content_Types].xml`, `.rels`, and `word/document.xml`
 //!  * structural report: what the package contains and which parts are preserved / need attention
 //!
-//! The editor model itself is still the TypeScript/DOM model (see docs/AURAWORD_ARCHITECTURE.md, "Migration status").
+//! The editor DOM synchronizes with the canonical Rust model (`model.rs`) and pagination engine (`layout.rs`).
 pub mod fileio;
+pub mod layout;
+pub mod model;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
@@ -403,20 +405,20 @@ fn parse_document_xml(xml: &str, report: &mut Report) -> Result<(), CoreError> {
         match reader.read_resolved_event() {
             Ok((ns, Event::Start(e))) | Ok((ns, Event::Empty(e))) => {
                 let ns_uri = match ns {
-                    ResolveResult::Bound(n) => n.as_ref(),
-                    _ => "",
+                    ResolveResult::Bound(n) => n.as_ref().to_string(),
+                    _ => String::new(),
                 };
                 let local = e.local_name();
                 match local.as_ref() {
-                    "document" if is_w_ns(ns_uri) => saw_root = true,
-                    "p" if is_w_ns(ns_uri) => report.paragraphs += 1,
-                    "tbl" if is_w_ns(ns_uri) => report.tables += 1,
-                    "sectPr" if is_w_ns(ns_uri) => report.sections += 1,
-                    "ins" | "del" if is_w_ns(ns_uri) => report.tracked_changes += 1,
-                    "altChunk" if is_w_ns(ns_uri) => report.alt_chunks += 1,
+                    "document" if is_w_ns(&ns_uri) => saw_root = true,
+                    "p" if is_w_ns(&ns_uri) => report.paragraphs += 1,
+                    "tbl" if is_w_ns(&ns_uri) => report.tables += 1,
+                    "sectPr" if is_w_ns(&ns_uri) => report.sections += 1,
+                    "ins" | "del" if is_w_ns(&ns_uri) => report.tracked_changes += 1,
+                    "altChunk" if is_w_ns(&ns_uri) => report.alt_chunks += 1,
                     "wsp" if ns_uri == NS_WPS => report.shapes += 1,
                     "wgp" if ns_uri == NS_WPG => report.groups += 1,
-                    "oMath" if is_m_ns(ns_uri) => report.equations += 1,
+                    "oMath" if is_m_ns(&ns_uri) => report.equations += 1,
                     _ => {}
                 }
             }

@@ -15,46 +15,22 @@
   "small-text"
  ],
  "chevron2": [
-  "small-text",
-  "text-overflow"
+  "small-text"
  ],
  "vCurved": [
   "small-text"
  ],
- "process1": [
-  "small-text",
-  "text-overflow"
- ],
  "process2": [
-  "small-text",
-  "text-overflow"
+  "small-text"
  ],
  "chevron1": [
-  "shape-overlap",
-  "small-text",
-  "text-overflow"
+  "small-text"
  ],
  "closedChevron": [
-  "shape-overlap",
-  "small-text",
-  "text-overflow"
+  "small-text"
  ],
  "hProcess9": [
   "small-text"
- ],
- "incArrows": [
-  "shape-overlap"
- ],
- "procArrows": [
-  "shape-overlap",
-  "small-text",
-  "text-overflow"
- ],
- "stepUp": [
-  "text-overflow"
- ],
- "stepDown": [
-  "text-overflow"
  ],
  "equation1": [
   "small-text",
@@ -77,15 +53,12 @@
   "small-text"
  ],
  "orgNameTitle": [
-  "small-text",
-  "text-overflow"
+  "small-text"
  ],
  "orgHalf": [
-  "shape-overlap",
   "small-text"
  ],
  "hierPic": [
-  "shape-overlap",
   "small-text",
   "text-overflow"
  ],
@@ -110,22 +83,10 @@
  "arrDiv": [
   "small-text"
  ],
- "vennStacked": [
-  "small-text",
-  "text-overlap"
- ],
  "pyramid1": [
-  "small-text",
   "text-overflow"
  ],
  "pyramidInv": [
-  "small-text",
-  "text-overflow"
- ],
- "picCaption": [
-  "text-overflow"
- ],
- "picCaptionCircle": [
   "text-overflow"
  ]
 }

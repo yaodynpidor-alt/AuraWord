@@ -671,10 +671,13 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="size" label="Размер" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 240 }}>
+            <div style={{ width: 250 }}>
               {(Object.keys(PAGE_CM) as PageSize[]).map((k) => (
-                <MenuItem key={k} label={<span><b>{k}</b> <span className="text-[11px] text-[#616161]">{PAGE_CM[k][0]} × {PAGE_CM[k][1]} см</span></span>} checked={page.size === k} onClick={() => { c.setPage({ size: k }); close(); }} />
+                <MenuItem key={k} label={<span><b>{k}</b> <span className="text-[11px] text-[#616161]">{PAGE_CM[k][0]} × {PAGE_CM[k][1]} см</span></span>} checked={!page.customCm && page.size === k} onClick={() => { c.setPage({ size: k, customCm: undefined }); close(); }} />
               ))}
+              {page.customCm && (
+                <MenuItem label={<span><b>Пользовательский</b> <span className="text-[11px] text-[#616161]">{page.customCm[0]} × {page.customCm[1]} см</span></span>} checked onClick={close} />
+              )}
             </div>
           )}
         </Pop>
@@ -687,10 +690,14 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="breaks" label="Разрывы" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 240 }}>
+            <div style={{ width: 260 }}>
               <MenuItem icon="pageBreak" label="Страница" onClick={() => { ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); close(); }} />
               <MenuItem icon="columns" label="Столбец" onClick={() => { ed.insertHTML('<div class="colbrk" contenteditable="false" style="break-after:column"><span>Разрыв столбца</span></div><p><br></p>'); close(); }} />
-              <MenuItem icon="breaks" label="Разрыв раздела (со следующей страницы)" onClick={() => { ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв раздела (со следующей страницы)</span></div><p><br></p>'); close(); }} />
+              <MenuSep />
+              <MenuItem icon="breaks" label="Раздел: со следующей страницы" onClick={() => { ed.insertHTML('<div class="secbrk" data-break="nextPage" contenteditable="false"><span>Разрыв раздела (со следующей страницы)</span></div><p><br></p>'); close(); }} />
+              <MenuItem icon="breaks" label="Раздел: непрерывный" onClick={() => { ed.insertHTML('<div class="secbrk" data-break="continuous" contenteditable="false"><span>Разрыв раздела (непрерывный)</span></div><p><br></p>'); close(); }} />
+              <MenuItem icon="breaks" label="Раздел: чётная страница" onClick={() => { ed.insertHTML('<div class="secbrk" data-break="evenPage" contenteditable="false"><span>Разрыв раздела (чётная страница)</span></div><p><br></p>'); close(); }} />
+              <MenuItem icon="breaks" label="Раздел: нечётная страница" onClick={() => { ed.insertHTML('<div class="secbrk" data-break="oddPage" contenteditable="false"><span>Разрыв раздела (нечётная страница)</span></div><p><br></p>'); close(); }} />
             </div>
           )}
         </Pop>
@@ -947,10 +954,10 @@ function Help({ c }: { c: AppCtx }) {
           {[["Ctrl+B / I / U", "Полужирный / курсив / подчёркнутый"], ["Ctrl+Z / Y", "Отменить / повторить"], ["Ctrl+F / H", "Найти / заменить"], ["Ctrl+S", "Сохранить в .docx"], ["Ctrl+O", "Открыть файл"], ["Ctrl+P", "Печать / PDF"], ["Ctrl+Enter", "Разрыв страницы"], ["Ctrl+K", "Гиперссылка"], ["Ctrl+A", "Выделить все"], ["Ctrl+колесо", "Масштаб"]].map(([k, v]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{v}</td></tr>)}
         </tbody></table>
       ))} />
-      <Big icon="support" label={"Обратиться в службу\nподдержки"} onClick={() => c.toast("Служба поддержки недоступна в офлайн-версии")} />
-      <Big icon="feedback" label={"Отзывы и\nпредложения"} onClick={() => c.ask("Отзыв", [{ key: "t", label: "Ваш отзыв (будет сохранён только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && c.toast(saveFeedbackLocally(r.t)))} />
+      <Big icon="support" label={"Справка и\nдиагностика"} onClick={() => c.info("Сведения о приложении", <p>AuraWord работает локально и не отправляет документы на удалённые серверы. Для диагностики используйте локальный журнал и экспорт DOCX.</p>)} />
+      <Big icon="feedback" label={"Локальная\nзаметка-отзыв"} onClick={() => c.ask("Локальный отзыв", [{ key: "t", label: "Текст заметки (сохраняется только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && c.toast(saveFeedbackLocally(r.t)))} />
       <Big icon="access" label={"Специальные\nвозможности"} onClick={() => c.info("Специальные возможности", <p>Полная навигация с клавиатуры, горячие клавиши Word, иммерсивное средство чтения с озвучиванием, масштабирование и проверка читаемости (Рецензирование → Проверка читаемости).</p>)} />
-      <Big icon="whatsNew" label={"Новые\nвозможности"} onClick={() => c.info("Новые возможности", <ul className="list-disc pl-5"><li>Диктовка на русском, немецком и английском</li><li>Открытие и сохранение .docx</li><li>Отслеживание изменений и примечания</li><li>Таблицы, сноски, оглавление, колонтитулы</li></ul>)} />
+      <Big icon="whatsNew" label={"Новые\nвозможности"} onClick={() => c.info("Новые возможности", <ul className="list-disc pl-5"><li>Реальная модель пагинации и разрывов разделов</li><li>Колонтитулы первой, чётной и нечётной страниц</li><li>Изолированный журнал версий для каждого документа</li><li>Точное сохранение размеров страниц DOCX (w:pgSz)</li><li>Диктовка (браузерная служба речи)</li></ul>)} />
     </Group>
   );
 }

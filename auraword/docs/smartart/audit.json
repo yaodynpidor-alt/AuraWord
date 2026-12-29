@@ -135,15 +135,13 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "max long: text overflows its box (needs 11.8px of 10.0px, font 5.0)",
     "short text shrinks to 8.0px (<9px legibility floor)"
    ],
    "kinds": [
-    "text-overflow",
     "small-text"
    ],
    "minFont": 8,
-   "minFontLong": 5,
+   "minFontLong": 6,
    "shapes": 24
   },
   {
@@ -192,15 +190,9 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 53.1px of 15.1px, font 5.0)",
-    "short text shrinks to 7.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "text-overflow",
-    "small-text"
-   ],
-   "minFont": 7,
+   "issues": [],
+   "kinds": [],
+   "minFont": 9.5,
    "minFontLong": 5,
    "shapes": 23
   },
@@ -211,15 +203,13 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "max long: text overflows its box (needs 17.7px of 15.2px, font 5.0)",
-    "short text shrinks to 7.9px (<9px legibility floor)"
+    "short text shrinks to 8.0px (<9px legibility floor)"
    ],
    "kinds": [
-    "text-overflow",
     "small-text"
    ],
-   "minFont": 7.887272727272727,
-   "minFontLong": 5,
+   "minFont": 8.042705570291778,
+   "minFontLong": 5.042705570291778,
    "shapes": 23
   },
   {
@@ -241,21 +231,12 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "mid(7): shapes overlap (chevron/chevron)",
-    "max(12): shapes overlap (chevron/chevron)",
-    "max long: text overflows its box (needs 53.1px of 22.1px, font 5.0)",
-    "max long: shapes overlap (chevron/chevron)",
-    "mid empty: shapes overlap (chevron/chevron)",
-    "mid+2 kids: shapes overlap (chevron/chevron)",
-    "max+3 kids: shapes overlap (chevron/chevron)",
-    "short text shrinks to 9.0px (<9px legibility floor)"
+    "short text shrinks to 7.9px (<9px legibility floor)"
    ],
    "kinds": [
-    "shape-overlap",
-    "text-overflow",
     "small-text"
    ],
-   "minFont": 8.951681706316652,
+   "minFont": 7.907,
    "minFontLong": 5,
    "shapes": 14
   },
@@ -266,21 +247,12 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "mid(7): shapes overlap (homePlate/chevron)",
-    "max(12): shapes overlap (homePlate/chevron)",
-    "max long: text overflows its box (needs 35.4px of 22.1px, font 5.0)",
-    "max long: shapes overlap (homePlate/chevron)",
-    "mid empty: shapes overlap (homePlate/chevron)",
-    "mid+2 kids: shapes overlap (homePlate/chevron)",
-    "max+3 kids: shapes overlap (homePlate/chevron)",
-    "short text shrinks to 9.0px (<9px legibility floor)"
+    "short text shrinks to 7.9px (<9px legibility floor)"
    ],
    "kinds": [
-    "shape-overlap",
-    "text-overflow",
     "small-text"
    ],
-   "minFont": 8.951681706316652,
+   "minFont": 7.907,
    "minFontLong": 5,
    "shapes": 14
   },
@@ -306,15 +278,8 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "mid(7): shapes overlap (homePlate/homePlate)",
-    "max(12): shapes overlap (homePlate/homePlate)",
-    "max long: shapes overlap (homePlate/homePlate)",
-    "mid empty: shapes overlap (homePlate/homePlate)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
+   "issues": [],
+   "kinds": [],
    "minFont": 10.5,
    "minFontLong": 6.5,
    "shapes": 12
@@ -337,23 +302,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "mid(7): shapes overlap (homePlate/homePlate)",
-    "max(12): shapes overlap (homePlate/homePlate)",
-    "max long: text overflows its box (needs 53.1px of 38.8px, font 5.0)",
-    "max long: shapes overlap (homePlate/homePlate)",
-    "mid empty: shapes overlap (homePlate/homePlate)",
-    "mid+2 kids: shapes overlap (homePlate/homePlate)",
-    "max+3 kids: shapes overlap (homePlate/homePlate)",
-    "short text shrinks to 8.5px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "shape-overlap",
-    "text-overflow",
-    "small-text"
-   ],
-   "minFont": 8.5,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 10,
+   "minFontLong": 6.407000000000004,
    "shapes": 12
   },
   {
@@ -386,14 +338,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 29.5px of 26.3px, font 5.0)"
-   ],
-   "kinds": [
-    "text-overflow"
-   ],
-   "minFont": 10.8546875,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.4,
+   "minFontLong": 5.4,
    "shapes": 23
   },
   {
@@ -402,14 +350,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 29.5px of 26.3px, font 5.0)"
-   ],
-   "kinds": [
-    "text-overflow"
-   ],
-   "minFont": 10.8546875,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.4,
+   "minFontLong": 5.4,
    "shapes": 23
   },
   {
@@ -443,14 +387,14 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "max long: text overflows its box (needs 59.0px of 17.5px, font 5.0)",
-    "short text shrinks to 6.5px (<9px legibility floor)"
+    "max long: text overflows its box (needs 53.1px of 21.5px, font 5.0)",
+    "short text shrinks to 8.2px (<9px legibility floor)"
    ],
    "kinds": [
     "text-overflow",
     "small-text"
    ],
-   "minFont": 6.5,
+   "minFont": 8.176772983114448,
    "minFontLong": 5,
    "shapes": 23
   },
@@ -461,8 +405,7 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "max(12): text overflows its box (needs 17.7px of 9.4px, font 5.0)",
-    "max long: text overflows its box (needs 70.8px of 9.4px, font 5.0)",
+    "max long: text overflows its box (needs 64.9px of 11.9px, font 5.0)",
     "short text shrinks to 5.0px (<9px legibility floor)"
    ],
    "kinds": [
@@ -658,14 +601,12 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "max long: text overflows its box (needs 35.4px of 33.7px, font 5.0)",
-    "short text shrinks to 6.7px (<9px legibility floor)"
+    "short text shrinks to 6.9px (<9px legibility floor)"
    ],
    "kinds": [
-    "text-overflow",
     "small-text"
    ],
-   "minFont": 6.656000000000001,
+   "minFont": 6.884,
    "minFontLong": 5,
    "shapes": 49
   },
@@ -676,17 +617,9 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "min(1): shapes overlap (rect/path)",
-    "mid(7): shapes overlap (rect/path)",
-    "max(12): shapes overlap (rect/path)",
-    "max long: shapes overlap (rect/path)",
-    "mid empty: shapes overlap (rect/path)",
-    "mid+2 kids: shapes overlap (rect/path)",
-    "max+3 kids: shapes overlap (rect/path)",
     "short text shrinks to 6.5px (<9px legibility floor)"
    ],
    "kinds": [
-    "shape-overlap",
     "small-text"
    ],
    "minFont": 6.463999999999999,
@@ -700,19 +633,10 @@
    "min": 1,
    "max": 99,
    "issues": [
-    "min(1): shapes overlap (ellipse/round)",
-    "mid(7): shapes overlap (ellipse/round)",
-    "max(12): shapes overlap (ellipse/round)",
-    "max long: text overflows its box (needs 59.0px of 21.9px, font 5.0)",
-    "max long: shapes overlap (ellipse/round)",
-    "mid empty: shapes overlap (ellipse/round)",
-    "mid+2 kids: shapes overlap (ellipse/round)",
-    "max+3 kids: text overflows its box (needs 17.7px of 14.6px, font 5.0)",
-    "max+3 kids: shapes overlap (ellipse/round)",
+    "max long: text overflows its box (needs 53.1px of 24.2px, font 5.0)",
     "short text shrinks to 5.0px (<9px legibility floor)"
    ],
    "kinds": [
-    "shape-overlap",
     "text-overflow",
     "small-text"
    ],
@@ -922,17 +846,10 @@
    "cat": "relationship",
    "min": 1,
    "max": 6,
-   "issues": [
-    "max(6): text boxes of different shapes overlap",
-    "max long: text boxes of different shapes overlap",
-    "short text shrinks to 8.6px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "text-overlap",
-    "small-text"
-   ],
-   "minFont": 8.640000000000002,
-   "minFontLong": 5.140000000000002,
+   "issues": [],
+   "kinds": [],
+   "minFont": 19.8,
+   "minFontLong": 7.800000000000001,
    "shapes": 6
   },
   {
@@ -1026,14 +943,12 @@
    "min": 1,
    "max": 8,
    "issues": [
-    "max long: text overflows its box (needs 94.4px of 36.0px, font 5.0)",
-    "short text shrinks to 5.0px (<9px legibility floor)"
+    "max long: text overflows its box (needs 53.1px of 34.7px, font 5.0)"
    ],
    "kinds": [
-    "text-overflow",
-    "small-text"
+    "text-overflow"
    ],
-   "minFont": 5,
+   "minFont": 9.136374999999997,
    "minFontLong": 5,
    "shapes": 8
   },
@@ -1044,14 +959,12 @@
    "min": 1,
    "max": 8,
    "issues": [
-    "max long: text overflows its box (needs 94.4px of 36.0px, font 5.0)",
-    "short text shrinks to 5.0px (<9px legibility floor)"
+    "max long: text overflows its box (needs 53.1px of 34.7px, font 5.0)"
    ],
    "kinds": [
-    "text-overflow",
-    "small-text"
+    "text-overflow"
    ],
-   "minFont": 5,
+   "minFont": 9.136374999999997,
    "minFontLong": 5,
    "shapes": 8
   },
@@ -1097,14 +1010,10 @@
    "cat": "picture",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 47.2px of 42.0px, font 5.0)"
-   ],
-   "kinds": [
-    "text-overflow"
-   ],
-   "minFont": 12.400000000000002,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 12.7,
+   "minFontLong": 6.199999999999999,
    "shapes": 24
   },
   {
@@ -1113,14 +1022,10 @@
    "cat": "picture",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 47.2px of 42.0px, font 5.0)"
-   ],
-   "kinds": [
-    "text-overflow"
-   ],
-   "minFont": 12.400000000000002,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 12.7,
+   "minFontLong": 6.199999999999999,
    "shapes": 24
   },
   {

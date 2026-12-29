@@ -80,7 +80,6 @@ export async function recoveryList(): Promise<{ entries: RecoveryMeta[]; corrupt
     if (!k?.startsWith("auraword.rec.")) continue;
     try { const o = JSON.parse(localStorage.getItem(k) || ""); if (o?.meta?.id && typeof o.payload === "string") entries.push(o.meta); else corrupt.push(k); } catch { corrupt.push(k); }
   }
-  corrupt.forEach((k) => localStorage.removeItem(k));
   return { entries: entries.sort((a, b) => b.saved_at - a.saved_at), corrupt };
 }
 export async function recoveryRead(id: string): Promise<string> {
@@ -92,6 +91,10 @@ export async function recoveryRead(id: string): Promise<string> {
 export async function recoveryRemove(id: string): Promise<void> {
   if (isDesktop()) { await (await core())("recovery_remove", { id }); return; }
   localStorage.removeItem("auraword.rec." + id);
+}
+export async function recoveryRemoveCorrupt(name: string): Promise<void> {
+  if (isDesktop()) { await (await core())("recovery_remove_corrupt", { name }); return; }
+  localStorage.removeItem(name.startsWith("auraword.rec.") ? name : "auraword.rec." + name);
 }
 /** synchronous removal for the browser's pagehide event (cannot await there) */
 export const recoveryRemoveSync = (id: string) => { if (!isDesktop()) localStorage.removeItem("auraword.rec." + id); };

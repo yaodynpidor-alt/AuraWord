@@ -11,8 +11,24 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
+    "publisher": "AuraWord Project",
+    "shortDescription": "Настольный текстовый процессор с поддержкой DOCX/OOXML",
+    "longDescription": "AuraWord — настольный текстовый процессор с поддержкой DOCX/OOXML, пагинации, стилей, таблиц, формул, SmartArt, рецензирования и локального автовосстановления.",
+    "copyright": "Copyright (c) AuraWord Project",
+    "license": "Apache-2.0",
     "icon": ["icons/icon.ico", "icons/icon.png"],
-    "windows": { "webviewInstallMode": { "type": "downloadBootstrapper" }, "nsis": { "installMode": "currentUser", "languages": ["Russian", "English"] } },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Russian", "English"],
+        "displayLanguageSelector": true,
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerHooks": "installer/hooks.nsh",
+        "installerIcon": "icons/icon.ico"
+      }
+    },
     "fileAssociations": [{ "ext": ["docx"], "name": "Документ Word", "role": "Editor", "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }]
   }
 }

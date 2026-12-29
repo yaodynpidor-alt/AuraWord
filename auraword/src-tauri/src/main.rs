@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use auraword_core::fileio::{self, RecoveryList, RecoveryStore};
+use auraword_core::layout::{self, LayoutResult};
+use auraword_core::model::{self, Document, ValidationReport};
 use std::path::PathBuf;
 use tauri::{ipc::Response, Manager};
 
@@ -81,6 +83,16 @@ fn recovery_remove_corrupt(app: tauri::AppHandle, name: String) -> Result<(), St
     store(&app)?.remove_corrupt(&name).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn validate_document_model(doc: Document) -> ValidationReport {
+    model::validate_document(&doc)
+}
+
+#[tauri::command]
+fn paginate_document(doc: Document) -> LayoutResult {
+    layout::paginate_document(&doc)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -94,7 +106,9 @@ fn main() {
             recovery_list,
             recovery_read,
             recovery_remove,
-            recovery_remove_corrupt
+            recovery_remove_corrupt,
+            validate_document_model,
+            paginate_document
         ])
         .run(tauri::generate_context!())
         .expect("ошибка запуска AuraWord");
