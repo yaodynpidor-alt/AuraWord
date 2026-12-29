@@ -24,6 +24,21 @@ export function currentCell(): HTMLTableCellElement | null {
   return (el?.closest("td,th") as HTMLTableCellElement) ?? null;
 }
 
+export function cellsOfSelection(): HTMLTableCellElement[] {
+  const s = window.getSelection();
+  const cur = currentCell();
+  if (!s || !s.rangeCount || !cur) return cur ? [cur] : [];
+  const r = s.getRangeAt(0);
+  const t = cur.closest("table")!;
+  const cs = Array.from(t.querySelectorAll<HTMLTableCellElement>("td,th")).filter((x) => r.intersectsNode(x));
+  return cs.length ? cs : [cur];
+}
+
+export function toggleTableOpt(table: HTMLTableElement, cls: string) {
+  table.classList.toggle(cls);
+  if (!table.classList.contains("wt")) table.classList.add("wt");
+}
+
 export function tableOp(c: AppCtx, op: string) {
   c.ed.restore();
   const cell = currentCell();
@@ -31,14 +46,20 @@ export function tableOp(c: AppCtx, op: string) {
   const row = cell.parentElement as HTMLTableRowElement;
   const table = cell.closest("table") as HTMLTableElement;
   const idx = cell.cellIndex;
-  const mkRow = () => {
+  const colCount = (r: HTMLTableRowElement) => Array.from(r.cells).reduce((s, x) => s + (x.colSpan || 1), 0);
+  const mkRow = (asHeader = false) => {
     const r = document.createElement("tr");
-    Array.from(row.cells).forEach(() => {
-      const td = document.createElement("td");
-      td.innerHTML = "<br>";
-      r.appendChild(td);
-    });
+    const n = colCount(row);
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement(asHeader ? "th" : "td");
+      el.innerHTML = "<br>";
+      r.appendChild(el);
+    }
     return r;
+  };
+  const setStylePreset = (preset: "" | "none" | "banded" | "modern") => {
+    const opts = Array.from(table.classList).filter((k) => k.startsWith("opt-"));
+    table.className = ["wt", preset, ...opts].filter(Boolean).join(" ");
   };
   switch (op) {
     case "rowAbove":
@@ -50,11 +71,12 @@ export function tableOp(c: AppCtx, op: string) {
     case "colLeft":
     case "colRight":
       Array.from(table.rows).forEach((r) => {
-        const td = document.createElement("td");
-        td.innerHTML = "<br>";
         const ref = r.cells[idx];
-        if (ref) op === "colLeft" ? ref.before(td) : ref.after(td);
-        else r.appendChild(td);
+        const tag = ref?.tagName === "TH" ? "th" : "td";
+        const el = document.createElement(tag);
+        el.innerHTML = "<br>";
+        if (ref) op === "colLeft" ? ref.before(el) : ref.after(el);
+        else r.appendChild(el);
       });
       break;
     case "delRow":
@@ -69,40 +91,150 @@ export function tableOp(c: AppCtx, op: string) {
       table.remove();
       break;
     case "merge": {
+      const sel = cellsOfSelection();
+      if (sel.length > 1) {
+        const rows = new Set(sel.map((x) => (x.parentElement as HTMLTableRowElement).rowIndex));
+        const first = sel[0];
+        const extras = sel.slice(1);
+        const contents = extras.map((x) => x.innerHTML.trim()).filter((h) => h && h !== "<br>");
+        if (rows.size === 1) {
+          first.colSpan = sel.reduce((s, x) => s + (x.colSpan || 1), 0);
+        } else {
+          const perRow = new Map<number, number>();
+          sel.forEach((x) => {
+            const ri = (x.parentElement as HTMLTableRowElement).rowIndex;
+            perRow.set(ri, (perRow.get(ri) || 0) + (x.colSpan || 1));
+          });
+          first.colSpan = Math.max(...perRow.values());
+          first.rowSpan = rows.size;
+        }
+        if (contents.length) {
+          const base = first.innerHTML.trim();
+          first.innerHTML = (base && base !== "<br>" ? base + "<br>" : "") + contents.join("<br>");
+        }
+        extras.forEach((x) => x.remove());
+        break;
+      }
       const next = cell.nextElementSibling as HTMLTableCellElement | null;
-      if (!next) return c.toast("Справа нет ячейки для объединения");
+      if (!next) return c.toast("Выделите несколько ячеек или убедитесь, что справа есть ячейка");
       cell.colSpan = (cell.colSpan || 1) + (next.colSpan || 1);
-      if (next.textContent?.trim()) cell.innerHTML += " " + next.innerHTML;
+      if (next.textContent?.trim()) {
+        const base = cell.innerHTML.trim();
+        cell.innerHTML = (base && base !== "<br>" ? base + " " : "") + next.innerHTML;
+      }
       next.remove();
       break;
     }
     case "split": {
-      if ((cell.colSpan || 1) > 1) {
-        const td = document.createElement("td");
+      const cs = cell.colSpan || 1;
+      const rs = cell.rowSpan || 1;
+      if (cs <= 1 && rs <= 1) return c.toast("Ячейка не объединена");
+      if (cs > 1) {
+        const td = document.createElement(cell.tagName.toLowerCase());
         td.innerHTML = "<br>";
-        cell.colSpan -= 1;
+        cell.colSpan = cs - 1;
         cell.after(td);
-      } else c.toast("Ячейка уже не объединена");
+      } else if (rs > 1) {
+        cell.rowSpan = rs - 1;
+        const targetRow = table.rows[row.rowIndex + rs - 1];
+        if (targetRow) {
+          const td = document.createElement(cell.tagName.toLowerCase());
+          td.innerHTML = "<br>";
+          const ref = targetRow.cells[idx];
+          if (ref) ref.before(td);
+          else targetRow.appendChild(td);
+        }
+      }
       break;
     }
-    case "header":
-      row.querySelectorAll("td").forEach((td) => {
-        const th = document.createElement("th");
-        th.innerHTML = td.innerHTML;
-        td.replaceWith(th);
+    case "header": {
+      const hasTh = row.querySelectorAll("th").length > 0 && row.querySelectorAll("td").length === 0;
+      Array.from(row.cells).forEach((el) => {
+        const next = document.createElement(hasTh ? "td" : "th");
+        Array.from(el.attributes).forEach((a) => next.setAttribute(a.name, a.value));
+        next.innerHTML = el.innerHTML;
+        el.replaceWith(next);
       });
+      table.classList.toggle("opt-hdr", !hasTh);
       break;
+    }
     case "grid":
-      table.className = "wt";
+      setStylePreset("");
       break;
     case "none":
-      table.className = "wt none";
+      setStylePreset("none");
       break;
     case "banded":
-      table.className = "wt banded";
+      setStylePreset("banded");
       break;
     case "modern":
-      table.className = "wt modern";
+      setStylePreset("modern");
+      break;
+    case "opt-hdr":
+    case "opt-total":
+    case "opt-first":
+    case "opt-last":
+    case "opt-brows":
+    case "opt-bcols":
+      toggleTableOpt(table, op);
+      break;
+    case "autofitContent":
+      table.style.width = "auto";
+      table.style.tableLayout = "auto";
+      break;
+    case "autofitWindow":
+      table.style.width = "100%";
+      table.style.tableLayout = "auto";
+      break;
+    case "autofitFixed":
+      table.style.tableLayout = "fixed";
+      break;
+    case "distCols": {
+      const n = table.rows[0]?.cells.length || 1;
+      table.style.width = "100%";
+      table.style.tableLayout = "fixed";
+      Array.from(table.rows[0]?.cells ?? []).forEach((x) => (x.style.width = (100 / n).toFixed(2) + "%"));
+      break;
+    }
+    case "distRows": {
+      const h = Math.max(24, ...Array.from(table.rows).map((r) => r.offsetHeight));
+      Array.from(table.rows).forEach((r) => {
+        r.style.height = h + "px";
+        Array.from(r.cells).forEach((x) => (x.style.height = h + "px"));
+      });
+      break;
+    }
+    case "borderAll":
+      table.classList.remove("none");
+      table.querySelectorAll<HTMLTableCellElement>("td,th").forEach((x) => (x.style.border = "1px solid #8c8c8c"));
+      break;
+    case "borderBox":
+      table.classList.remove("none");
+      {
+        const rows = Array.from(table.rows), nr = rows.length;
+        rows.forEach((r, ri) => Array.from(r.cells).forEach((x, ci) => {
+          const nc = r.cells.length;
+          x.style.borderTop = ri === 0 ? "1.5px solid #0f4761" : "none";
+          x.style.borderBottom = ri === nr - 1 ? "1.5px solid #0f4761" : "none";
+          x.style.borderLeft = ci === 0 ? "1.5px solid #0f4761" : "none";
+          x.style.borderRight = ci === nc - 1 ? "1.5px solid #0f4761" : "none";
+        }));
+      }
+      break;
+    case "borderNone":
+      table.querySelectorAll<HTMLTableCellElement>("td,th").forEach((x) => (x.style.border = "none"));
+      break;
+    case "borderBottom":
+      cellsOfSelection().forEach((x) => (x.style.borderBottom = "1.5px solid #0f4761"));
+      break;
+    case "dirH":
+      cellsOfSelection().forEach((x) => { x.style.writingMode = "horizontal-tb"; });
+      break;
+    case "dir90":
+      cellsOfSelection().forEach((x) => { x.style.writingMode = "vertical-rl"; });
+      break;
+    case "dir270":
+      cellsOfSelection().forEach((x) => { x.style.writingMode = "sideways-lr"; });
       break;
   }
   c.ed.computeStats();
@@ -1054,23 +1186,93 @@ function Help({ c }: { c: AppCtx }) {
 /* ============ CONTEXT: TABLE / IMAGE ============ */
 function TableTab({ c }: { c: AppCtx }) {
   const op = (o: string) => () => tableOp(c, o);
+  const cell = currentCell();
+  const tbl = cell?.closest("table") as HTMLTableElement | null;
+  const has = (cls: string) => !!tbl?.classList.contains(cls);
+  const alignCell = (v: string, h: string) => () => {
+    c.ed.restore();
+    cellsOfSelection().forEach((x) => { x.style.verticalAlign = v; x.style.textAlign = h; });
+    c.ed.bump();
+  };
   return (
     <>
       <Group label="Строки и столбцы">
-        <div className="rb-col"><SmallRow icon="plus" label="Вставить строку выше" onClick={op("rowAbove")} /><SmallRow icon="plus" label="Вставить строку ниже" onClick={op("rowBelow")} /><SmallRow icon="trash" label="Удалить строку" onClick={op("delRow")} /></div>
-        <div className="rb-col"><SmallRow icon="plus" label="Вставить столбец слева" onClick={op("colLeft")} /><SmallRow icon="plus" label="Вставить столбец справа" onClick={op("colRight")} /><SmallRow icon="trash" label="Удалить столбец" onClick={op("delCol")} /></div>
+        <div className="rb-col"><SmallRow icon="plus" label="Строка выше" onClick={op("rowAbove")} /><SmallRow icon="plus" label="Строка ниже" onClick={op("rowBelow")} /><SmallRow icon="trash" label="Удалить строку" onClick={op("delRow")} /></div>
+        <div className="rb-col"><SmallRow icon="plus" label="Столбец слева" onClick={op("colLeft")} /><SmallRow icon="plus" label="Столбец справа" onClick={op("colRight")} /><SmallRow icon="trash" label="Удалить столбец" onClick={op("delCol")} /></div>
         <Big icon="trash" label={"Удалить\nтаблицу"} onClick={op("delTable")} />
       </Group>
       <Group label="Объединение">
-        <div className="rb-col"><SmallRow icon="table" label="Объединить с правой ячейкой" onClick={op("merge")} /><SmallRow icon="table" label="Разделить ячейку" onClick={op("split")} /><SmallRow icon="toc" label="Строка заголовка" onClick={op("header")} /></div>
+        <div className="rb-col"><SmallRow icon="table" label="Объединить ячейки" onClick={op("merge")} /><SmallRow icon="table" label="Разделить ячейку" onClick={op("split")} /><SmallRow icon="toc" label="Строка заголовка" onClick={op("header")} /></div>
       </Group>
-      <Group label="Стили таблиц">
+      <Group label="Размер и автоподбор">
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="size" label={"Авто-\nподбор"} chev onClick={toggle} />}>
+          {(close) => (
+            <div className="pop-menu">
+              <MenuItem label="По содержимому" onClick={() => { op("autofitContent")(); close(); }} />
+              <MenuItem label="По ширине окна" onClick={() => { op("autofitWindow")(); close(); }} />
+              <MenuItem label="Фиксированная ширина" onClick={() => { op("autofitFixed")(); close(); }} />
+              <MenuSep />
+              <MenuItem label="Выровнять ширину столбцов" onClick={() => { op("distCols")(); close(); }} />
+              <MenuItem label="Выровнять высоту строк" onClick={() => { op("distRows")(); close(); }} />
+            </div>
+          )}
+        </Pop>
+      </Group>
+      <Group label="Выравнивание">
+        <div className="grid grid-cols-3 gap-0.5 p-0.5">
+          {([
+            ["top", "left", "Сверху слева", "↖"], ["top", "center", "Сверху по центру", "↑"], ["top", "right", "Сверху справа", "↗"],
+            ["middle", "left", "По центру слева", "←"], ["middle", "center", "По центру", "·"], ["middle", "right", "По центру справа", "→"],
+            ["bottom", "left", "Снизу слева", "↙"], ["bottom", "center", "Снизу по центру", "↓"], ["bottom", "right", "Снизу справа", "↘"],
+          ] as const).map(([v, h, t, sym]) => (
+            <button
+              key={v + h}
+              type="button"
+              className="w-[20px] h-[20px] grid place-items-center text-[11px] rounded-[3px] border border-[#d0d0d0] bg-white hover:bg-[#e5f1fb] hover:border-[#0f6cbd] cursor-pointer"
+              title={t}
+              onClick={alignCell(v, h)}
+            >{sym}</button>
+          ))}
+        </div>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="orientation" label={"Направле-\nние текста"} chev onClick={toggle} />}>
+          {(close) => (
+            <div className="pop-menu">
+              <MenuItem label="Горизонтально" onClick={() => { op("dirH")(); close(); }} />
+              <MenuItem label="Повернуть на 90°" onClick={() => { op("dir90")(); close(); }} />
+              <MenuItem label="Повернуть на 270°" onClick={() => { op("dir270")(); close(); }} />
+            </div>
+          )}
+        </Pop>
+      </Group>
+      <Group label="Параметры стиля">
+        <div className="rb-col text-[11.5px] gap-[1px] px-1">
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-hdr")} onChange={op("opt-hdr")} />Заголовков</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-brows") || has("banded")} onChange={op("opt-brows")} />Черед. строки</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-total")} onChange={op("opt-total")} />Итогов</label>
+        </div>
+        <div className="rb-col text-[11.5px] gap-[1px] px-1">
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-first")} onChange={op("opt-first")} />Первый столбец</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-last")} onChange={op("opt-last")} />Последний</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-bcols")} onChange={op("opt-bcols")} />Черед. столбцы</label>
+        </div>
+      </Group>
+      <Group label="Стили и границы">
         <Big icon="tableStyle" label="Сетка" onClick={op("grid")} />
         <Big icon="tableStyle" label={"Без\nграниц"} onClick={op("none")} />
         <Big icon="tableStyle" label="Полосы" onClick={op("banded")} />
         <Big icon="tableStyle" label="Современная" onClick={op("modern")} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="borders" label="Границы" chev onClick={toggle} />}>
+          {(close) => (
+            <div className="pop-menu">
+              <MenuItem label="Все границы" onClick={() => { op("borderAll")(); close(); }} />
+              <MenuItem label="Внешние границы" onClick={() => { op("borderBox")(); close(); }} />
+              <MenuItem label="Нижняя граница ячейки" onClick={() => { op("borderBottom")(); close(); }} />
+              <MenuItem label="Нет границ" onClick={() => { op("borderNone")(); close(); }} />
+            </div>
+          )}
+        </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="fill" label={"Заливка\nячейки"} chev onClick={toggle} />}>
-          {(close) => <ColorGrid noneLabel="Нет цвета" close={close} onPick={(col) => { c.ed.restore(); const cell = currentCell(); if (cell) cell.style.backgroundColor = col ?? ""; c.ed.bump(); }} />}
+          {(close) => <ColorGrid noneLabel="Нет цвета" close={close} onPick={(col) => { c.ed.restore(); cellsOfSelection().forEach((x) => (x.style.backgroundColor = col ?? "")); c.ed.bump(); }} />}
         </Pop>
       </Group>
     </>

@@ -818,28 +818,37 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
   const { c, around } = radialItems(nodes, kind === "venn" ? 6 : 8), n = around.length, out: Shp[] = [];
   const R0 = Math.min(W, H) / 2, cx = W / 2, cy = H / 2;
   if (kind === "venn") {
-    // Keep outer overlapping petals clear of the central badge text so center label is NEVER obscured.
-    const cd = Math.min(R0 * 0.62, 118);
-    const od = n ? Math.min(R0 * 0.56, R0 * 2 * Math.sin(Math.PI / Math.max(3, n)) * 0.74) : 0;
-    const R = n ? Math.max(cd * 0.5 + od * 0.38, Math.min(R0 - od / 2 - 4, cd * 0.5 + od * 0.40)) : 0;
+    // Wide overlapping Venn lobes around a crisp opaque center badge so long RU/DE labels stay >= 9px without obscuring center text.
+    const cd = Math.min(R0 * 0.68, 124);
+    const wide = W >= H * 1.25;
+    const ow = n ? Math.min(wide ? W * 0.36 : R0 * 0.72, Math.max(134, (W * 0.74) / Math.max(2, n * 0.5))) : 0;
+    const oh = n ? Math.min(R0 * 0.78, Math.max(96, (H * 0.64) / Math.max(2, n * 0.42))) : 0;
+    const Rx = n ? Math.max(cd * 0.52 + ow * 0.24, Math.min(W / 2 - ow / 2 - 4, cd * 0.46 + ow * 0.48)) : 0;
+    const Ry = n ? Math.max(cd * 0.52 + oh * 0.14, Math.min(H / 2 - oh / 2 - 4, cd * 0.42 + oh * 0.30)) : 0;
     around.forEach((nd, i) => {
       const a = (i * 360) / n, rad = ((a - 90) * Math.PI) / 180;
-      const [px, py] = polar(cx, cy, R, a);
-      const lobeDist = R + od * 0.14;
-      const tx = cx + lobeDist * Math.cos(rad);
-      const ty = cy + lobeDist * Math.sin(rad);
-      const tw = Math.max(52, od * 0.76), th = Math.max(32, od * 0.46);
-      out.push({ nid: nd.id, kind: "ellipse", x: px - od / 2, y: py - od / 2, w: od, h: od, role: "node", ci: i + 1, text: nd.text, op: 0.62, ta: "c", tb: [Math.max(4, Math.min(W - tw - 4, tx - tw / 2)), Math.max(4, Math.min(H - th - 4, ty - th / 2)), tw, th] });
+      const px = cx + Rx * Math.cos(rad);
+      const py = cy + Ry * Math.sin(rad);
+      const sx = px - ow / 2;
+      const sy = py - oh / 2;
+      const tw = Math.max(92, ow * 0.78);
+      const th = Math.max(46, oh * 0.56);
+      const pushX = Math.cos(rad) * ow * 0.13;
+      const pushY = Math.sin(rad) * oh * 0.17;
+      const tx = Math.max(sx + 6, Math.min(sx + ow - tw - 6, px + pushX - tw / 2));
+      const ty = Math.max(sy + 6, Math.min(sy + oh - th - 6, py + pushY - th / 2));
+      out.push({ nid: nd.id, kind: "ellipse", x: sx, y: sy, w: ow, h: oh, role: "node", ci: i + 1, text: nd.text, op: 0.64, ta: "c", tb: [tx, ty, tw, th] });
     });
-    // Render center circle opaque on top of petal overlaps so its label always stays sharp and unobstructed.
-    out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, op: 1 });
+    const cw = cd * 0.80, ch = cd * 0.74;
+    out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, op: 1, tb: [cx - cw / 2, cy - ch / 2, cw, ch] });
     return out;
   }
-  const cd = R0 * (kind === "conv" ? 0.54 : kind === "diverge" ? 0.58 : 0.64);
-  const sw = Math.min(W * 0.30, Math.max(88, 126)), sh = Math.min(H * 0.24, Math.max(42, 56));
+  const cd = R0 * (kind === "conv" ? 0.66 : kind === "diverge" ? 0.68 : 0.70);
+  const sw = Math.min(W * 0.34, Math.max(120, n <= 4 ? 192 : 168));
+  const sh = Math.min(H * 0.27, Math.max(46, n <= 4 ? 66 : 54));
   const useEllipse = W >= H * 1.05 && n >= 3;
-  const Rx = useEllipse ? Math.max(cd / 2 + sw / 2 + 12, W / 2 - sw / 2 - 4) : Math.max(cd / 2 + sh / 2 + 10, R0 - sw / 2 - 4);
-  const Ry = useEllipse ? Math.max(cd / 2 + sh / 2 + 12, H / 2 - sh / 2 - 4) : Math.max(cd / 2 + sh / 2 + 10, R0 - sh / 2 - 4);
+  const Rx = useEllipse ? Math.max(cd / 2 + sw / 2 + 8, W / 2 - sw / 2 - 4) : Math.max(cd / 2 + sh / 2 + 8, R0 - sw / 2 - 4);
+  const Ry = useEllipse ? Math.max(cd / 2 + sh / 2 + 8, H / 2 - sh / 2 - 4) : Math.max(cd / 2 + sh / 2 + 8, R0 - sh / 2 - 4);
   around.forEach((nd, i) => {
     const a = (i * 360) / n, rad = ((a - 90) * Math.PI) / 180;
     const px = cx + Rx * Math.cos(rad), py = cy + Ry * Math.sin(rad);
@@ -849,18 +858,19 @@ const radial = (kind: "basic" | "diverge" | "venn" | "conv"): LayoutDef["build"]
       out.push(LINE([[sx0, sy0], [tx1, ty1]], i, { lineW: 1.75 }));
       out.push({ nid: nd.id, kind: "round", x: px - sw / 2, y: py - sh / 2, w: sw, h: sh, role: "node", ci: i + 1, text: nd.text });
     } else if (kind === "conv") {
-      const s = Math.max(12, Math.min(24, Math.hypot(tx1 - sx0, ty1 - sy0) * 0.72));
+      const s = Math.max(12, Math.min(22, Math.hypot(tx1 - sx0, ty1 - sy0) * 0.68));
       const mx = (sx0 + tx1) / 2, my = (sy0 + ty1) / 2;
       out.push(C("rightArrow", mx - s / 2, my - s * 0.28, s, s * 0.56, i, { rot: a + 90 }));
       out.push({ nid: nd.id, kind: "round", x: px - sw / 2, y: py - sh / 2, w: sw, h: sh, role: "child", ci: i + 1, text: nd.text });
     } else {
-      const s = Math.max(12, Math.min(24, Math.hypot(tx1 - sx0, ty1 - sy0) * 0.72));
+      const s = Math.max(12, Math.min(22, Math.hypot(tx1 - sx0, ty1 - sy0) * 0.68));
       const mx = (sx0 + tx1) / 2, my = (sy0 + ty1) / 2;
       out.push(C("rightArrow", mx - s / 2, my - s * 0.28, s, s * 0.56, i, { rot: a + 270 }));
       out.push({ nid: nd.id, kind: "round", x: px - sw / 2, y: py - sh / 2, w: sw, h: sh, role: "node", ci: i + 1, text: nd.text });
     }
   });
-  out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text });
+  const cw = cd * 0.80, ch = cd * 0.74;
+  out.push({ nid: c.id, kind: "ellipse", x: cx - cd / 2, y: cy - cd / 2, w: cd, h: cd, role: "node", ci: 0, text: c.text, tb: [cx - cw / 2, cy - ch / 2, cw, ch] });
   return out;
 };
 
@@ -980,6 +990,7 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
         });
       }
     });
+    if (!conns.length) return out;
     const lines: Shp = { kind: "path", x: 0, y: 0, w: W, h: H, d: conns.map((c) => "M" + c.map((p) => `${Math.round(p[0] * 10) / 10} ${Math.round(p[1] * 10) / 10}`).join("L")).join(""), role: "line", ci: 0, noText: true, arrow: true };
     return [lines, ...out];
   }
@@ -1024,6 +1035,7 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
           if (sc === 0) conns.push([[gx + rw, ry + rh / 2], [gx + rw + 6, ry + rh / 2], [gx + rw + 6, ky + kh / 2], [kx, ky + kh / 2]]);
         });
       });
+      if (!conns.length) return out;
       const lines: Shp = { kind: "path", x: 0, y: 0, w: W, h: H, d: conns.map((c) => "M" + c.map((p) => `${Math.round(p[0] * 10) / 10} ${Math.round(p[1] * 10) / 10}`).join("L")).join(""), role: "line", ci: 0, noText: true, arrow: true };
       return [lines, ...out];
     }
@@ -1049,6 +1061,7 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
         if (sc === 0) conns.push([[rw + 2, ry + rh / 2], [rw + 12, ry + rh / 2], [rw + 12, ky + kh / 2], [kx, ky + kh / 2]]);
       });
     });
+    if (!conns.length) return out;
     const lines: Shp = { kind: "path", x: 0, y: 0, w: W, h: H, d: conns.map((c) => "M" + c.map((p) => `${Math.round(p[0] * 10) / 10} ${Math.round(p[1] * 10) / 10}`).join("L")).join(""), role: "line", ci: 0, noText: true, arrow: true };
     return [lines, ...out];
   }
@@ -1085,6 +1098,7 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
       if (p) t.kids.forEach((k) => { const c = posMap.get(k); if (c) conns.push([[p.x + p.w, p.y + p.h / 2], [(p.x + p.w + c.x) / 2, p.y + p.h / 2], [(p.x + p.w + c.x) / 2, c.y + c.h / 2], [c.x, c.y + c.h / 2]]); link(k); });
     };
     roots.forEach(link);
+    if (!conns.length) return out;
     const lines: Shp = { kind: "path", x: 0, y: 0, w: W, h: H, d: conns.map((c) => "M" + c.map((p) => `${Math.round(p[0] * 10) / 10} ${Math.round(p[1] * 10) / 10}`).join("L")).join(""), role: "line", ci: 0, noText: true, arrow: true };
     return [lines, ...out];
   }
@@ -1131,6 +1145,7 @@ const treeBuild = (kind: TreeKind, horizontal: boolean, rounded = false, depthMa
     t.kids.forEach((k) => walk(k, t));
   };
   roots.forEach((r) => walk(r));
+  if (!conns.length) return out;
   const lines: Shp = { kind: "path", x: 0, y: 0, w: W, h: H, d: conns.map((c) => "M" + c.map((p) => `${Math.round(p[0] * 10) / 10} ${Math.round(p[1] * 10) / 10}`).join("L")).join(""), role: "line", ci: 0, noText: true, arrow: true };
   return [lines, ...out];
 };

@@ -103,7 +103,7 @@ export const ICON_PATHS: Record<string, string> = {
   copyDoc: "M6.5 6h9v11H6.5zM4.5 14V3h8",
   exportDoc: "M4.5 10h9M10.5 7l3 3-3 3M15.5 3v14",
   print: "M5 7V3h10v4 M5 14H3V8h14v6h-2 M5 11h10v6H5z",
-  rename: "M3 5h14v10H3z M7 8v4 M5 10h4",
+  rename: "M9.5 6H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 14h5.5 M13.5 6H16a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 16 14h-2.5 M11.5 3.5v13 M9.5 3.5h4 M9.5 16.5h4",
   move: "M2.75 4.5h5l1.5 2h8v9h-14.5zM12.25 11.5h4M14.25 9.5l2 2-2 2",
   history: "M4 10.5a6 6 0 1 0 2-4.5M4 3.5v3h3M10 7V10.5l2.5 2",
   trash: "M4 5.5h12M8 5.5V3.5h4v2M5.5 5.5l0.7 11h7.6l0.7-11M8.5 8.5v5M11.5 8.5v5",

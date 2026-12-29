@@ -360,15 +360,7 @@ function tableMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
       const row = cell.parentElement as HTMLTableRowElement | null;
       if (!row) return;
       if ((cell.colSpan || 1) > 1) { cell.colSpan -= 1; }
-      else {
-        const span = cell.colSpan || 1;
-        cell.remove();
-        for (let i = 0; i < span; i++) {
-          const td = document.createElement("td");
-          td.innerHTML = "<br>";
-          row.appendChild(td);
-        }
-      }
+      else { cell.remove(); if (!row.cells.length) row.remove(); if (!table.rows.length) table.remove(); }
       bump(c);
     } },
     { label: "Удалить строку целиком", onClick: op("delRow") }, { label: "Удалить столбец целиком", onClick: op("delCol") }];
@@ -379,16 +371,15 @@ function tableMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
     { label: "Удалить строки", onClick: op("delRow"), disabled: !cell }, { label: "Удалить столбцы", onClick: op("delCol"), disabled: !cell }, { label: "Удалить таблицу", icon: "trash", danger: true, onClick: op("delTable") },
     sep,
     { label: "Выделить", sub: [{ label: "Ячейку", onClick: () => cell && selectNodeRange(cell.firstChild ?? cell) }, { label: "Строку", onClick: () => cell && selectNodeRange(cell.parentElement!) }, { label: "Таблицу", onClick: () => selectNodeRange(table) }] },
-    { label: "Объединить ячейки (с правой)", icon: "table", onClick: op("merge"), disabled: !cell }, { label: "Разделить ячейки", onClick: op("split"), disabled: !cell },
+    { label: "Объединить ячейки", icon: "table", onClick: op("merge"), disabled: !cell }, { label: "Разделить ячейку", onClick: op("split"), disabled: !cell },
     { label: "Строка заголовка", onClick: op("header"), disabled: !cell },
     sep,
     { label: "Выравнивание содержимого ячеек", sub: [align("top", "left", "Сверху слева"), align("top", "center", "Сверху по центру"), align("top", "right", "Сверху справа"), align("middle", "left", "По центру слева"), align("middle", "center", "По центру"), align("middle", "right", "По центру справа"), align("bottom", "left", "Снизу слева"), align("bottom", "center", "Снизу по центру"), align("bottom", "right", "Снизу справа")] },
-    { label: "Автоподбор", sub: [{ label: "По содержимому", onClick: () => { table.style.width = "auto"; table.style.tableLayout = "auto"; bump(c); } }, { label: "По ширине окна", onClick: () => { table.style.width = "100%"; table.style.tableLayout = "auto"; bump(c); } }, { label: "Фиксированная ширина столбцов", onClick: () => { table.style.tableLayout = "fixed"; bump(c); } }, { label: "Выровнять ширину столбцов", onClick: () => { const n = table.rows[0]?.cells.length || 1; table.style.tableLayout = "fixed"; Array.from(table.rows[0]?.cells ?? []).forEach((x) => (x.style.width = 100 / n + "%")); bump(c); } }, { label: "Выровнять высоту строк", onClick: () => { const h = Math.max(...Array.from(table.rows).map((r) => r.offsetHeight)); Array.from(table.rows).forEach((r) => Array.from(r.cells).forEach((x) => (x.style.height = h + "px"))); bump(c); } }] },
+    { label: "Автоподбор", sub: [{ label: "По содержимому", onClick: op("autofitContent") }, { label: "По ширине окна", onClick: op("autofitWindow") }, { label: "Фиксированная ширина столбцов", onClick: op("autofitFixed") }, { label: "Выровнять ширину столбцов", onClick: op("distCols") }, { label: "Выровнять высоту строк", onClick: op("distRows") }] },
     { label: "Направление текста", sub: [dir("Горизонтально", "horizontal-tb"), dir("Повернуть на 90°", "vertical-rl"), dir("Повернуть на 270°", "sideways-lr")] },
     { label: "Границы и заливка…", icon: "borders", onClick: () => bordersDialog(c, table, cell) },
     { label: "Свойства таблицы…", icon: "tableStyle", onClick: () => tablePropsDialog(c, table) },
     { label: "Табличные стили", sub: [{ label: "Сетка", onClick: op("grid") }, { label: "Без границ", onClick: op("none") }, { label: "Полосы", onClick: op("banded") }, { label: "Современная", onClick: op("modern") }] },
-    ...(cell?.closest("li") ? [] : []),
   ];
 }
 function bordersDialog(c: AppCtx, table: HTMLTableElement, cell: HTMLTableCellElement | null) {

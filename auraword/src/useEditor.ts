@@ -221,8 +221,8 @@ export function useEditor(toast: (m: string) => void) {
     try { fn(); } finally { H.current.batch--; }
     touch();
   }, [record, touch]);
-  const undo = useCallback(() => { record(); const h = H.current; if (h.idx > 0) goto(h.idx - 1); }, [record, goto]);
-  const redo = useCallback(() => { record(); const h = H.current; if (h.idx < h.stack.length - 1) goto(h.idx + 1); }, [record, goto]);
+  const undo = useCallback(() => { dismissPasteOptions(); record(); const h = H.current; if (h.idx > 0) goto(h.idx - 1); }, [record, goto, dismissPasteOptions]);
+  const redo = useCallback(() => { dismissPasteOptions(); record(); const h = H.current; if (h.idx < h.stack.length - 1) goto(h.idx + 1); }, [record, goto, dismissPasteOptions]);
 
   const computeStats = useCallback(() => {
     const root = ref.current;
@@ -334,6 +334,7 @@ export function useEditor(toast: (m: string) => void) {
       if (!root || root.getAttribute("contenteditable") === "false") return;
       if (cmd === "undo") return undo();
       if (cmd === "redo") return redo();
+      if (cmd !== "insertHTML" && cmd !== "insertText") dismissPasteOptions();
       focusKeepSel();
       document.execCommand("styleWithCSS", false, "true");
       document.execCommand(cmd, false, val);
@@ -341,7 +342,7 @@ export function useEditor(toast: (m: string) => void) {
       computeStats();
       touch();
     },
-    [restore, refresh, computeStats, undo, redo, touch, focusKeepSel]
+    [restore, refresh, computeStats, undo, redo, touch, focusKeepSel, dismissPasteOptions]
   );
 
   const insertHTML = useCallback((html: string) => exec("insertHTML", html), [exec]);
@@ -925,6 +926,7 @@ export function useEditor(toast: (m: string) => void) {
       }
     };
     const onInput = () => {
+      dismissPasteOptions();
       fixSizes();
       computeStats();
       refresh();
@@ -934,8 +936,108 @@ export function useEditor(toast: (m: string) => void) {
     const flush = (e: Event) => { if (e.type === "pointerdown" || (e as KeyboardEvent).ctrlKey || (e as KeyboardEvent).metaKey) { if (H.current.timer) record(); } };
     document.addEventListener("pointerdown", flush, true);
     document.addEventListener("keydown", flush, true);
+    const VOID_OBJ = ".pgbrk,.colbrk,.secbrk,.toc,.aw-math,.eq,.smartart,.aw-shape,.wordart,iframe,img";
+    const placeCaretIn = (el: HTMLElement, toEnd = false) => {
+      const sl = window.getSelection();
+      if (!sl) return;
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(!toEnd);
+      sl.removeAllRanges();
+      sl.addRange(r);
+      saved.current = r.cloneRange();
+    };
+    const isVoidObj = (n: Node | null): n is HTMLElement =>
+      !!(n && n.nodeType === 1 && (n as HTMLElement).matches?.(VOID_OBJ));
+    const adjacentVoid = (back: boolean): HTMLElement | null => {
+      const sl = window.getSelection();
+      if (!sl || !sl.rangeCount || !sl.isCollapsed) return null;
+      const r = sl.getRangeAt(0);
+      const sc = r.startContainer, so = r.startOffset;
+      if (sc.nodeType === 1) {
+        const el = sc as HTMLElement;
+        const cand = back ? el.childNodes[so - 1] : el.childNodes[so];
+        if (isVoidObj(cand)) return cand;
+      } else if (sc.nodeType === 3) {
+        const txt = sc as Text;
+        const atEdge = back ? so === 0 : so === txt.length;
+        if (atEdge) {
+          let sib: Node | null = back ? txt.previousSibling : txt.nextSibling;
+          while (sib && sib.nodeType === 3 && !(sib.textContent || "").replace(/\u200b/g, "")) sib = back ? sib.previousSibling : sib.nextSibling;
+          if (isVoidObj(sib)) return sib;
+        }
+      }
+      // Also check previous/next block sibling if caret is at the very start/end of a paragraph or empty block
+      const blk = (sc.nodeType === 3 ? sc.parentElement : (sc as HTMLElement))?.closest("p,div,li,h1,h2,h3,h4,h5,h6") as HTMLElement | null;
+      if (blk && blk !== root && root.contains(blk) && !blk.closest("td,th")) {
+        const checkR = document.createRange();
+        checkR.selectNodeContents(blk);
+        if (back) checkR.setEnd(sc, so);
+        else checkR.setStart(sc, so);
+        const sideText = checkR.toString().replace(/\u200b/g, "").trim();
+        const hasChildObj = !!checkR.cloneContents().querySelector?.(VOID_OBJ);
+        if (!sideText && !hasChildObj) {
+          const sib = back ? blk.previousElementSibling : blk.nextElementSibling;
+          if (isVoidObj(sib) && (sib.matches(".pgbrk,.colbrk,.secbrk,.toc,.smartart,.wordart,.aw-shape,iframe") || (sib.tagName === "P" && sib.querySelector("iframe")))) return sib;
+          if (sib && sib.tagName === "P" && sib.children.length === 1 && isVoidObj(sib.firstElementChild) && sib.firstElementChild.matches("iframe,.aw-math,.eq,img")) {
+            return sib.firstElementChild as HTMLElement;
+          }
+        }
+      }
+      return null;
+    };
     // Native undo is never used (its stack knows nothing about direct DOM edits) → hot keys are handled here, layout independent (Ctrl+Я / Ctrl+Н)
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const sl = window.getSelection();
+        const a = sl?.anchorNode;
+        const cell = (a && (a.nodeType === 3 ? a.parentElement : (a as HTMLElement))?.closest("td,th")) as HTMLTableCellElement | null;
+        if (cell && root.contains(cell)) {
+          e.preventDefault();
+          const table = cell.closest("table") as HTMLTableElement;
+          const cells = Array.from(table.querySelectorAll<HTMLTableCellElement>("td,th"));
+          const i = cells.indexOf(cell);
+          if (e.shiftKey) {
+            if (i > 0) placeCaretIn(cells[i - 1], true);
+          } else if (i < cells.length - 1) {
+            placeCaretIn(cells[i + 1], false);
+          } else {
+            const lastRow = table.rows[table.rows.length - 1];
+            const cols = Array.from(lastRow.cells).reduce((s, c) => s + (c.colSpan || 1), 0);
+            const tr = document.createElement("tr");
+            for (let k = 0; k < cols; k++) {
+              const td = document.createElement("td");
+              td.innerHTML = "<br>";
+              tr.appendChild(td);
+            }
+            (table.tBodies[0] ?? table).appendChild(tr);
+            placeCaretIn(tr.cells[0], false);
+            touch();
+          }
+          refresh();
+          return;
+        }
+      }
+      if ((e.key === "Backspace" || e.key === "Delete") && !e.ctrlKey && !e.altKey && !e.metaKey && root.getAttribute("contenteditable") !== "false") {
+        const target = adjacentVoid(e.key === "Backspace");
+        if (target) {
+          e.preventDefault();
+          dismissPasteOptions();
+          const wrapP = target.parentElement?.tagName === "P" && target.parentElement !== root && target.parentElement.children.length === 1 && !target.parentElement.textContent?.replace(/\u200b/g, "").trim() ? target.parentElement : null;
+          const fallback = (wrapP ?? target).nextElementSibling as HTMLElement | null ?? (wrapP ?? target).previousElementSibling as HTMLElement | null;
+          (wrapP ?? target).remove();
+          if (!root.innerHTML.trim()) root.innerHTML = "<p><br></p>";
+          if (fallback && root.contains(fallback) && !fallback.matches(".pgbrk,.colbrk,.secbrk,.toc,.smartart,.aw-shape")) {
+            placeCaretIn(fallback, e.key === "Backspace");
+          } else if (root.firstElementChild) {
+            placeCaretIn(root.firstElementChild as HTMLElement, false);
+          }
+          computeStats();
+          refresh();
+          touch();
+          return;
+        }
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase(), code = e.code;
       if (code === "KeyZ" || k === "z" || k === "я") { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); }
@@ -991,7 +1093,7 @@ export function useEditor(toast: (m: string) => void) {
     if (!root) return;
     const clean = html && html.trim() ? sanitizeInternal(html) : "";
     root.innerHTML = clean.trim() ? clean : "<p><br></p>";
-    if (fresh) { const h = H.current; if (h.timer) window.clearTimeout(h.timer); h.timer = 0; h.stack = []; h.idx = -1; h.size = 0; saved.current = null; }
+    if (fresh) { dismissPasteOptions(); const h = H.current; if (h.timer) window.clearTimeout(h.timer); h.timer = 0; h.stack = []; h.idx = -1; h.size = 0; saved.current = null; }
     computeStats();
     refresh();
     record(); // the loaded document is the base state of the history

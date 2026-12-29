@@ -24,6 +24,7 @@ import type { MathFormat } from "./math/math";
 import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
 import { FormatPane } from "./FormatPane";
 import { FormattingMarks } from "./FormattingMarks";
+import { TableTools } from "./TableTools";
 import { CM, matchPageSize, pageCmOf, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 
 const LS_DOC = "auraword.doc";
@@ -200,6 +201,8 @@ export default function App() {
   const [menu, setMenu] = useState<null | { x: number; y: number; items: MenuEntry[]; mini: boolean }>(null);
   const [mini, setMini] = useState<null | { x: number; y: number }>(null);
   const [selBox, setSelBox] = useState<HTMLElement | null>(null);
+  const [selObj, setSelObj] = useState<HTMLElement | null>(null);
+  const [selTable, setSelTable] = useState<HTMLTableElement | null>(null);
   const openMenu = useCallback((x: number, y: number, items: MenuEntry[], withMini = false) => { setMini(null); setMenu({ x, y, items, mini: withMini }); }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
 
@@ -471,7 +474,9 @@ export default function App() {
     setMini(null); setMenu(null);
     if (sa.el) sa.select(null);
     setSelBox(null);
-    root.querySelectorAll("img.sel").forEach((i) => i.classList.remove("sel"));
+    setSelObj(null);
+    setSelTable(null);
+    root.querySelectorAll("img.sel,.sel").forEach((i) => i.classList.remove("sel"));
     setSelImg(null);
     placeCaretFromPoint(root, e.clientX, e.clientY);
   };
@@ -479,13 +484,20 @@ export default function App() {
   const onEditorClick = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement;
     setMini(null);
+    const root = ed.ref.current;
+    root?.querySelectorAll(".pgbrk.sel,.colbrk.sel,.secbrk.sel,.toc.sel,.aw-math.sel,.eq.sel,iframe.sel,.textbox.sel,.wordart.sel,img.sel").forEach((el) => el.classList.remove("sel"));
+    setSelTable(null);
     const saEl = t.closest<HTMLElement>(".smartart");
     if (saEl) {
       sa.select(saEl, (t.closest("[data-nid]") as HTMLElement | null)?.getAttribute("data-nid") ?? null, e.ctrlKey || e.shiftKey || e.metaKey);
       if (tab !== "Конструктор SmartArt" && tab !== "Формат") setTabRaw("Конструктор SmartArt");
     } else if (sa.el) sa.select(null);
-    setSelBox(t.closest<HTMLElement>(".textbox"));
-    ed.ref.current?.querySelectorAll("img.sel").forEach((i) => i.classList.remove("sel"));
+    const box = t.closest<HTMLElement>(".textbox");
+    setSelBox(box);
+    if (box && box.classList.contains("wordart")) box.classList.add("sel");
+    const obj = !saEl && t.tagName !== "IMG" ? t.closest<HTMLElement>(".pgbrk,.colbrk,.secbrk,.toc,.aw-math,.eq,iframe") : null;
+    if (obj && root?.contains(obj)) { obj.classList.add("sel"); setSelObj(obj); }
+    else setSelObj(null);
     if (t.tagName === "IMG") {
       t.classList.add("sel");
       setSelImg(t as HTMLImageElement);
@@ -971,6 +983,38 @@ export default function App() {
         if ((e.key === "Delete" || e.key === "Backspace") && !askState) { e.preventDefault(); if (sa.selNode) sa.remove(); else sa.deleteObject(); }
         if (e.ctrlKey && !e.altKey && (k === "z" || k === "я") && !e.shiftKey) { e.preventDefault(); ed.undo(); }
         if (e.ctrlKey && !e.altKey && (k === "y" || k === "н" || ((k === "z" || k === "я") && e.shiftKey))) { e.preventDefault(); ed.redo(); }
+      } else if (!inField && !menu && !askState && (e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (selTable && selTable.isConnected) {
+          e.preventDefault();
+          selTable.remove();
+          setSelTable(null);
+          ed.computeStats();
+          ed.bump();
+        } else if (selImg && selImg.isConnected) {
+          e.preventDefault();
+          selImg.remove();
+          setSelImg(null);
+          setCtxKind(null);
+          ed.computeStats();
+          ed.bump();
+        } else if (selObj && selObj.isConnected) {
+          e.preventDefault();
+          const wrapP = selObj.parentElement?.tagName === "P" && selObj.parentElement !== ed.ref.current && selObj.parentElement.children.length === 1 && !selObj.parentElement.textContent?.replace(/\u200b/g, "").trim() ? selObj.parentElement : null;
+          (wrapP ?? selObj).remove();
+          setSelObj(null);
+          ed.computeStats();
+          ed.bump();
+        } else if (selBox && selBox.isConnected && selBox.classList.contains("wordart")) {
+          const sl = window.getSelection();
+          const editingInside = !!(sl && sl.isCollapsed && sl.anchorNode && selBox.contains(sl.anchorNode) && sl.anchorNode.nodeType === 3);
+          if (!editingInside) {
+            e.preventDefault();
+            selBox.remove();
+            setSelBox(null);
+            ed.computeStats();
+            ed.bump();
+          }
+        }
       }
       if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "=" || e.code === "Equal")) { e.preventDefault(); if (!askState) openEquation(null); }
       if (e.key === "Escape") { setMini(null); }
@@ -1346,6 +1390,7 @@ export default function App() {
       <SADialog c={ctx} />
       <TextPane c={ctx} />
       <SAOverlays c={ctx} />
+      <TableTools editorRef={ed.ref} ed={ed} zoom={zoom} disabled={mode === "view"} selectedTable={selTable} onSelectTable={setSelTable} />
       <ShapeOverlay sh={sh} />
       {eqState && (
         <EquationDialog init={{ src: eqState.src, fmt: eqState.fmt, display: eqState.display, editing: !!eqState.el }} onCancel={() => setEqState(null)}
@@ -1572,9 +1617,11 @@ function PasteOptionsPopover({
   onDismiss: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { onDismiss(); return; }
+      if (e.key === "Escape") { e.preventDefault(); onDismiss(); return; }
       if (!open) return;
       const k = e.key.toLowerCase();
       if (k === "k") { e.preventDefault(); onApply("keep"); setOpen(false); }
@@ -1582,66 +1629,86 @@ function PasteOptionsPopover({
       else if (k === "d") { e.preventDefault(); onApply("dest"); setOpen(false); }
       else if (k === "t") { e.preventDefault(); onApply("text"); setOpen(false); }
     };
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) onDismiss();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown, true);
+    };
   }, [open, onApply, onDismiss]);
 
-  const items: { mode: import("./paste").PasteMode; key: string; label: string }[] = [
-    { mode: "keep", key: "K", label: "Сохранить исходное форматирование" },
-    { mode: "merge", key: "M", label: "Объединить форматирование" },
-    { mode: "dest", key: "D", label: "Использовать конечные стили" },
-    { mode: "text", key: "T", label: "Сохранить только текст" },
+  const items: { mode: import("./paste").PasteMode; key: string; icon: string; label: string }[] = [
+    { mode: "keep", key: "K", icon: "ctxPaste", label: "Сохранить исходное форматирование" },
+    { mode: "merge", key: "M", icon: "ctxPasteMerge", label: "Объединить форматирование" },
+    { mode: "dest", key: "D", icon: "tableStyle", label: "Использовать конечные стили" },
+    { mode: "text", key: "T", icon: "ctxPasteText", label: "Сохранить только текст" },
   ];
   const curDef = opts.internal ? prefs.withinDoc : prefs.fromOtherApps;
+  const maxLeft = Math.max(8, window.innerWidth - (open ? 298 : 196));
+  const maxTop = Math.max(8, window.innerHeight - (open ? 250 : 44));
   return (
     <div
-      className="paste-opts-float"
-      style={{ position: "fixed", top: Math.min(window.innerHeight - 210, opts.top), left: Math.min(window.innerWidth - 270, opts.left), zIndex: 1200 }}
+      ref={rootRef}
+      className="paste-opts-float no-print"
+      style={{ top: Math.min(maxTop, Math.max(8, opts.top)), left: Math.min(maxLeft, Math.max(8, opts.left)) }}
       onMouseDown={(e) => e.stopPropagation()}
       role="region"
       aria-label="Параметры вставки"
     >
-      <button
-        type="button"
-        className="btn"
-        title="Параметры вставки (Ctrl)"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        style={{ fontSize: 11, padding: "2px 6px", background: "#fff", border: "1px solid #c8c6c4", boxShadow: "0 2px 6px rgba(0,0,0,.15)", borderRadius: 2 }}
-      >
-        Параметры вставки ▾
-      </button>
-      {open && (
-        <div
-          role="menu"
-          style={{ marginTop: 2, background: "#fff", border: "1px solid #c8c6c4", boxShadow: "0 4px 12px rgba(0,0,0,.18)", borderRadius: 3, padding: 4, minWidth: 252, fontSize: 12 }}
+      <div className="paste-opts-chip">
+        <button
+          type="button"
+          className="paste-opts-btn"
+          title="Параметры вставки (Ctrl)"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
         >
-          {items.map((it) => (
-            <button
-              key={it.mode}
-              type="button"
-              role="menuitemradio"
-              aria-checked={opts.mode === it.mode}
-              onClick={() => { onApply(it.mode); setOpen(false); }}
-              style={{
-                display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", textAlign: "left",
-                padding: "4px 8px", border: 0, borderRadius: 2, cursor: "pointer",
-                background: opts.mode === it.mode ? "#e5f1fb" : "transparent",
-                fontWeight: opts.mode === it.mode ? 600 : 400,
-              }}
-            >
-              <span>{it.label}</span>
-              <span style={{ opacity: 0.6, marginLeft: 8 }}>{it.key}</span>
-            </button>
-          ))}
-          <div style={{ borderTop: "1px solid #edebe9", margin: "4px 0" }} />
+          <Icon name="ctxPaste" size={14} color="#242424" />
+          <span>Параметры вставки</span>
+          <Icon name={open ? "chevU" : "chevD"} size={12} color="#616161" />
+        </button>
+        <button
+          type="button"
+          className="paste-opts-x"
+          title="Закрыть (Esc)"
+          aria-label="Закрыть параметры вставки"
+          onClick={onDismiss}
+        >
+          <Icon name="close" size={11} />
+        </button>
+      </div>
+      {open && (
+        <div role="menu" className="ctx-menu paste-opts-menu">
+          <div className="ctx-head">Параметры вставки</div>
+          {items.map((it) => {
+            const active = opts.mode === it.mode;
+            return (
+              <button
+                key={it.mode}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                className={"ctx-item" + (active ? " is-cur" : "")}
+                onClick={() => { onApply(it.mode); setOpen(false); }}
+              >
+                <span className="ci"><Icon name={active ? "check" : it.icon} size={16} color={active ? "#0f6cbd" : "#424242"} /></span>
+                <span className="cl" title={it.label}>{it.label}</span>
+                <span className="ch">{it.key}</span>
+              </button>
+            );
+          })}
+          <div className="ctx-sep" role="separator" />
           <button
             type="button"
             role="menuitem"
-            onClick={() => { onSetDefault(opts.mode); setOpen(false); }}
-            style={{ display: "block", width: "100%", textAlign: "left", padding: "4px 8px", border: 0, borderRadius: 2, background: "transparent", cursor: "pointer", fontSize: 11, color: "#0f6cbd" }}
+            className={"ctx-item ctx-def-btn" + (curDef === opts.mode ? " is-def" : "")}
+            onClick={() => { onSetDefault(opts.mode); onDismiss(); }}
           >
-            Сделать по умолчанию ({curDef === opts.mode ? "активно" : "применить"})
+            <span className="ci"><Icon name="settings" size={15} color="#0f6cbd" /></span>
+            <span className="cl">{curDef === opts.mode ? "Режим по умолчанию активен" : "Сделать режимом по умолчанию"}</span>
           </button>
         </div>
       )}

@@ -710,20 +710,16 @@
       "cat": "cycle",
       "min": 1,
       "max": 99,
-      "issues": [
-        "German compound text shrinks to 8.0px (<9px floor)"
-      ],
-      "kinds": [
-        "small-text-long"
-      ],
-      "minFont": 16.732799999999997,
-      "minFontMedium": 12,
-      "minFontLong": 9.732799999999997,
-      "minFontDe": 8,
-      "medianFont": 16.732799999999997,
+      "issues": [],
+      "kinds": [],
+      "minFont": 16.1352,
+      "minFontMedium": 16,
+      "minFontLong": 12.635200000000001,
+      "minFontDe": 10.5,
+      "medianFont": 16.1352,
       "maxFont": 19,
       "maxLines": 6,
-      "fillRatio": 0.34,
+      "fillRatio": 0.43,
       "overflowCount": 0,
       "shapes": 17
     },
@@ -733,20 +729,16 @@
       "cat": "cycle",
       "min": 1,
       "max": 99,
-      "issues": [
-        "German compound text shrinks to 7.5px (<9px floor)"
-      ],
-      "kinds": [
-        "small-text-long"
-      ],
-      "minFont": 16.732799999999997,
-      "minFontMedium": 11,
-      "minFontLong": 9.5,
-      "minFontDe": 7.5,
-      "medianFont": 16.732799999999997,
+      "issues": [],
+      "kinds": [],
+      "minFont": 16.1352,
+      "minFontMedium": 15.5,
+      "minFontLong": 12.5,
+      "minFontDe": 10,
+      "medianFont": 16.1352,
       "maxFont": 19,
-      "maxLines": 6,
-      "fillRatio": 0.32,
+      "maxLines": 5,
+      "fillRatio": 0.42,
       "overflowCount": 0,
       "shapes": 17
     },
@@ -756,21 +748,16 @@
       "cat": "cycle",
       "min": 1,
       "max": 99,
-      "issues": [
-        "max-long RU text shrinks to 7.5px (<9px floor)",
-        "German compound text shrinks to 8.0px (<9px floor)"
-      ],
-      "kinds": [
-        "small-text-long"
-      ],
-      "minFont": 16.692480000000003,
-      "minFontMedium": 12,
-      "minFontLong": 7.5,
-      "minFontDe": 8,
-      "medianFont": 16.692480000000003,
+      "issues": [],
+      "kinds": [],
+      "minFont": 19,
+      "minFontMedium": 15,
+      "minFontLong": 10,
+      "minFontDe": 10,
+      "medianFont": 19,
       "maxFont": 19,
-      "maxLines": 6,
-      "fillRatio": 0.35,
+      "maxLines": 5,
+      "fillRatio": 0.47,
       "overflowCount": 0,
       "shapes": 7
     },
@@ -1179,20 +1166,16 @@
       "cat": "relationship",
       "min": 1,
       "max": 99,
-      "issues": [
-        "German compound text shrinks to 7.5px (<9px floor)"
-      ],
-      "kinds": [
-        "small-text-long"
-      ],
+      "issues": [],
+      "kinds": [],
       "minFont": 14,
-      "minFontMedium": 10,
-      "minFontLong": 9,
-      "minFontDe": 7.5,
+      "minFontMedium": 14,
+      "minFontLong": 12,
+      "minFontDe": 10,
       "medianFont": 14,
       "maxFont": 19,
-      "maxLines": 6,
-      "fillRatio": 0.32,
+      "maxLines": 5,
+      "fillRatio": 0.42,
       "overflowCount": 0,
       "shapes": 17
     },
