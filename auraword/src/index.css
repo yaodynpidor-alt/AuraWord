@@ -310,14 +310,11 @@ input, select, textarea { font: inherit; }
 .cm-actions button { color: var(--accent); font-size: 12px; }
 .cm-actions button:hover { text-decoration: underline; }
 
-/* ---------- ruler (authentic Word horizontal bar) ---------- */
-.ruler-wrap { flex: none; margin: 0 0 6px; user-select: none; }
-.ruler { position: relative; height: 22px; background: #fff; border: 0; border-top: 1px solid #d4d4d4; border-bottom: 1px solid #d4d4d4; box-sizing: border-box; overflow: visible; }
-.ruler-margin { position: absolute; top: 0; bottom: 0; background: #dcdcdc; pointer-events: none; }
-.ru-num { position: absolute; top: 0; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; font-size: 10.5px; font-weight: 400; color: #444; line-height: 1; pointer-events: none; font-variant-numeric: tabular-nums; }
-.ru-tick { position: absolute; top: 50%; transform: translateY(-50%); width: 1px; background: #7a7a7a; pointer-events: none; }
-.ru-tick-half { height: 7px; }
-.ru-tick-sub { height: 3px; background: #969696; }
+/* ---------- ruler (Word 365 horizontal bar) ---------- */
+.ruler-wrap { flex: none; margin: 2px 0 10px; user-select: none; position: relative; z-index: 6; }
+.ruler { position: relative; height: 20px; box-sizing: border-box; overflow: visible; border-radius: 2px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.ruler-svg { display: block; overflow: hidden; border-radius: 2px; pointer-events: none; }
+.ru-svg-num { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 10px; font-weight: 400; fill: #3f3f3f; text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; user-select: none; }
 
 /* ---------- page ---------- */
 .page-outer { flex: none; position: relative; }
@@ -699,13 +696,17 @@ body.aw-drawing .canvas, body.aw-drawing .canvas * { cursor: crosshair !importan
 .eq-prev { margin-top: 8px; min-height: 64px; border: 1px solid #e1e1e1; border-radius: 4px; background: #fbfbfb; display: grid; place-items: center; font-size: 22px; padding: 6px; font-family: "Cambria Math", "STIX Two Math", serif; }
 /* interactive Word ruler markers */
 .ru-edge { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 2; }
-.ru-edge:hover { background: rgba(15,108,189,.2); }
-.ru-m { position: absolute; width: 11px; z-index: 3; cursor: ew-resize; display: grid; place-items: center; line-height: 0; }
-.ru-m:hover svg path, .ru-m:hover svg rect { stroke: #0f6cbd; fill: #eaf3fc; }
-.ru-first { top: -2px; height: 8px; }
-.ru-hang { top: 10px; height: 8px; }
-.ru-left { top: 18px; height: 6px; }
-.ru-right { top: 10px; height: 8px; }
+.ru-edge::after { content: ""; position: absolute; left: 2.5px; top: 1px; bottom: 1px; width: 1px; background: transparent; transition: background 80ms ease; }
+.ru-edge:hover::after { background: #0f6cbd; }
+.ru-m { position: absolute; width: 11px; z-index: 3; cursor: ew-resize; display: grid; place-items: center; line-height: 0; filter: drop-shadow(0 0.5px 0.5px rgba(0,0,0,.18)); transition: opacity 100ms ease; }
+.ru-m.muted { opacity: .68; cursor: default; }
+.ru-m:not(.muted):hover svg path, .ru-m:not(.muted):hover svg rect { stroke: #0f6cbd; fill: #e8f2fc; }
+.ru-first { top: -1px; height: 8px; }
+.ru-hang { top: 9px; height: 8px; }
+.ru-left { top: 16px; height: 5px; }
+.ru-right { top: 9px; height: 8px; }
+.ru-guide { position: absolute; top: 20px; height: min(72vh, 900px); width: 0; border-left: 1px dashed #6b6b6b; pointer-events: none; z-index: 4; }
+.ru-tip { position: absolute; top: -22px; transform: translateX(-50%); padding: 1px 6px; border-radius: 3px; background: #242424; color: #fff; font-size: 10px; line-height: 15px; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; box-shadow: 0 2px 6px rgba(0,0,0,.18); z-index: 5; }
 .editor span.tc-fmt { border-bottom: 1px dotted #c00000; }
 .editor .aw-opaque { display:inline-block; padding:0 6px; margin:0 2px; border:1px dashed #8a8a8a; background:#f3f3f3; color:#555; font:12px/18px "Segoe UI",sans-serif; border-radius:3px; user-select:none; cursor:default; }
 
