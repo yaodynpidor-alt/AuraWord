@@ -6,7 +6,8 @@ param(
   [Parameter(Mandatory)][ValidateSet("nsis", "msi")][string]$Kind,
   [Parameter(Mandatory)][string]$Installer,
   [Parameter(Mandatory)][string]$BuiltExe,
-  [Parameter(Mandatory)][string]$Out
+  [Parameter(Mandatory)][string]$Out,
+  [string]$PreviousInstaller = ""
 )
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -38,29 +39,25 @@ function Find-Installed {
 }
 
 function Find-Exe($entry) {
-  $dirs = @()
-  if ($null -ne $entry) {
-    $location = [string]$entry.InstallLocation
-    if (-not [string]::IsNullOrWhiteSpace($location)) { $dirs += $location.Trim('"') }
-    $displayIcon = [string]$entry.DisplayIcon
-    if (-not [string]::IsNullOrWhiteSpace($displayIcon)) {
-      $iconPath = $displayIcon -replace '"', '' -replace ',[0-9]+$', ''
-      if (-not [string]::IsNullOrWhiteSpace($iconPath)) {
-        $parent = Split-Path $iconPath -Parent
-        if (-not [string]::IsNullOrWhiteSpace($parent)) { $dirs += $parent }
-      }
+  if ($Kind -eq "nsis") {
+    $expected = Join-Path $env:LOCALAPPDATA "Programs\AuraWord\auraword.exe"
+    if (Test-Path $expected) { return $expected }
+    if ($null -ne $entry -and -not [string]::IsNullOrWhiteSpace([string]$entry.InstallLocation)) {
+      $loc = ([string]$entry.InstallLocation).Trim('"')
+      $cand = Join-Path $loc "auraword.exe"
+      if (Test-Path $cand) { return $cand }
     }
+    return $null
   }
-  $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
-  if (-not [string]::IsNullOrWhiteSpace($local)) {
-    $dirs += (Join-Path $local "AuraWord"), (Join-Path $local "Programs\AuraWord")
+  $dirs = @()
+  if ($null -ne $entry -and -not [string]::IsNullOrWhiteSpace([string]$entry.InstallLocation)) {
+    $dirs += ([string]$entry.InstallLocation).Trim('"')
   }
   if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) { $dirs += (Join-Path $env:ProgramFiles "AuraWord") }
-  if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) { $dirs += (Join-Path ${env:ProgramFiles(x86)} "AuraWord") }
   foreach ($d in ($dirs | Select-Object -Unique)) {
     if ([string]::IsNullOrWhiteSpace($d) -or -not (Test-Path $d)) { continue }
-    $e = Get-ChildItem $d -Recurse -Filter "auraword.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -ne $e) { return $e.FullName }
+    $cand = Join-Path $d "auraword.exe"
+    if (Test-Path $cand) { return $cand }
   }
   return $null
 }
@@ -166,10 +163,15 @@ if ($exe) {
   $lnk | Set-Content "$Out\shortcuts-$Kind.txt"
   Check "Start Menu / Desktop shortcut AuraWord*.lnk created" ($lnk.Count -gt 0) "none found"
   if ($Kind -eq "nsis") {
-    Check "per-user install: no administrator rights needed, installed under the user profile" (
-      $exe.StartsWith($env:LOCALAPPDATA, [StringComparison]::OrdinalIgnoreCase)
-    ) $exe
+    $expectedDir = Join-Path $env:LOCALAPPDATA "Programs\AuraWord"
+    Check "per-user NSIS install path is exact (%LOCALAPPDATA%\Programs\AuraWord)" (
+      $installDir.TrimEnd('\') -ieq $expectedDir.TrimEnd('\')
+    ) "expected='$expectedDir' actual='$installDir'"
   }
+
+  # --- package hygiene audit against src-tauri/installer/package-manifest.json
+  & node scripts/package-audit.mjs $installDir
+  Check "installed directory passes package-manifest.json hygiene audit" ($LASTEXITCODE -eq 0) "exit=$LASTEXITCODE"
 
   # --- launch the INSTALLED app: full smoke (UI, open DOCX with Unicode path, edit, save, restart)
   $env:SMOKE_DOC_DIR = Join-Path $env:RUNNER_TEMP "Документы AuraWord ß $Kind"
@@ -179,11 +181,16 @@ if ($exe) {
   Get-Process auraword, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
   if ($Kind -eq "nsis") {
-    # --- same-version reinstall over the existing installation (NOT a real upgrade from an older version)
+    if (-not [string]::IsNullOrWhiteSpace($PreviousInstaller) -and (Test-Path $PreviousInstaller)) {
+      # --- real upgrade check from previous installer if provided
+      $pPrev = Start-Process $PreviousInstaller -ArgumentList "/S" -Wait -PassThru
+      Check "previous installer baseline exit code is 0" ($pPrev.ExitCode -eq 0) "exit=$($pPrev.ExitCode)"
+    }
+    # --- reinstall / upgrade over the existing installation
     $code2 = Install-It "reinstall"
-    Check "same-version reinstall over an existing NSIS install succeeds" ($code2 -eq 0) "exit=$code2"
+    Check "reinstall/upgrade over an existing NSIS install succeeds" ($code2 -eq 0) "exit=$code2"
     $afterReinstallInfo = if (Test-Path $exe) { [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe) } else { $null }
-    Check "exe remains present with the expected product version after reinstall" (
+    Check "exe remains present with the expected product version after reinstall/upgrade" (
       $null -ne $afterReinstallInfo -and $afterReinstallInfo.ProductVersion -eq $builtInfo.ProductVersion
     ) "expected='$($builtInfo.ProductVersion)' actual='$($afterReinstallInfo.ProductVersion)'"
   }

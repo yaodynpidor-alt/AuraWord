@@ -379,3 +379,200 @@ export function buildPrintPageCss(page: PageSettings): string {
   const bg = page.color && !/^#?ffffff$/i.test(page.color) ? page.color : "#ffffff";
   return `@media print { @page { size: ${w}cm ${h}cm; margin: ${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm; } body, .page { background: ${bg} !important; } }`;
 }
+
+/* ---------------- Rust core IPC model builder ---------------- */
+export interface RustDocumentPayload {
+  schema_version: number;
+  id: string;
+  title: string;
+  even_and_odd_headers: boolean;
+  sections: {
+    id: string;
+    break_kind: SectionBreakKind;
+    page: {
+      size_name: string;
+      width_cm: number;
+      height_cm: number;
+      landscape: boolean;
+      margins: { top: number; right: number; bottom: number; left: number; header: number; footer: number };
+      columns: number;
+      color: string | null;
+      borders: boolean;
+      line_numbers: boolean;
+    };
+    headers_footers: {
+      default_header: string;
+      default_footer: string;
+      title_pg: boolean;
+      link_to_previous: boolean;
+    };
+    blocks: Record<string, unknown>[];
+  }[];
+  notes: { id: string; kind: "footnote" | "endnote"; text: string; measured_height_px: number }[];
+}
+
+/** Build a JSON payload conforming exactly to `auraword-core::model::Document` for Tauri `paginate_document`. */
+export function buildRustDocumentModel(
+  root: HTMLElement,
+  page: PageSettings,
+  meta: { id?: string; title?: string; header?: string; footer?: string } = {}
+): RustDocumentPayload {
+  const [wCm, hCm] = pageCmOf(page);
+  const makePage = () => ({
+    size_name: page.size,
+    width_cm: wCm,
+    height_cm: hCm,
+    landscape: page.landscape,
+    margins: { top: page.margins.t, right: page.margins.r, bottom: page.margins.b, left: page.margins.l, header: 1.25, footer: 1.25 },
+    columns: page.columns,
+    color: page.color || null,
+    borders: page.borders,
+    line_numbers: page.lineNumbers,
+  });
+
+  const sections: RustDocumentPayload["sections"] = [];
+  let secIdx = 1;
+  let current: RustDocumentPayload["sections"][number] = {
+    id: `sec-${secIdx}`,
+    break_kind: "nextPage",
+    page: makePage(),
+    headers_footers: {
+      default_header: meta.header ?? "",
+      default_footer: meta.footer ?? "",
+      title_pg: !!page.titlePg,
+      link_to_previous: true,
+    },
+    blocks: [],
+  };
+
+  const notes: RustDocumentPayload["notes"] = [];
+  const fnArea = root.querySelector<HTMLElement>(".fn-area");
+  if (fnArea) {
+    fnArea.querySelectorAll<HTMLElement>(".note-item").forEach((ni, i) => {
+      const id = ni.getAttribute("data-id") || String(i + 1);
+      notes.push({ id, kind: "footnote", text: ni.textContent ?? "", measured_height_px: Math.max(18, ni.getBoundingClientRect().height || ni.offsetHeight || 20) });
+    });
+  }
+
+  const csOf = (el: HTMLElement) => (typeof getComputedStyle === "function" ? getComputedStyle(el) : null);
+
+  let bi = 0;
+  for (const node of Array.from(root.children)) {
+    const el = node as HTMLElement;
+    const tag = el.tagName?.toLowerCase();
+    if (!tag || el.classList.contains("fn-area") || el.classList.contains("en-area")) continue;
+
+    if (el.classList.contains("pgbrk")) {
+      current.blocks.push({ kind: "pageBreak" });
+      continue;
+    }
+    if (el.classList.contains("secbrk")) {
+      const bk = (el.getAttribute("data-break") || "nextPage") as SectionBreakKind;
+      sections.push(current);
+      secIdx++;
+      current = {
+        id: `sec-${secIdx}`,
+        break_kind: bk,
+        page: makePage(),
+        headers_footers: {
+          default_header: meta.header ?? "",
+          default_footer: meta.footer ?? "",
+          title_pg: !!page.titlePg,
+          link_to_previous: true,
+        },
+        blocks: [],
+      };
+      continue;
+    }
+    if (tag === "table") {
+      const rows = Array.from(el.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")) as HTMLTableRowElement[];
+      current.blocks.push({
+        kind: "table",
+        id: `tbl-${++bi}`,
+        rows: rows.map((tr) => ({
+          height_px: Math.max(20, tr.getBoundingClientRect().height || tr.offsetHeight || 24),
+          cant_split: tr.style.breakInside === "avoid" || tr.style.pageBreakInside === "avoid",
+          is_header: tr.parentElement?.tagName.toLowerCase() === "thead",
+          cells: Array.from(tr.cells).map((cell) => ({
+            col_span: cell.colSpan || 1,
+            row_span: cell.rowSpan || 1,
+            text: cell.textContent ?? "",
+          })),
+        })),
+      });
+      continue;
+    }
+    if (el.classList.contains("smartart")) {
+      current.blocks.push({
+        kind: "smartArt",
+        id: `sa-${++bi}`,
+        layout_id: el.getAttribute("data-layout") || "",
+        width_px: Math.max(80, el.offsetWidth || 480),
+        height_px: Math.max(40, el.offsetHeight || 240),
+      });
+      continue;
+    }
+    if (el.classList.contains("aw-shape") || el.classList.contains("textbox")) {
+      current.blocks.push({
+        kind: "shape",
+        id: `shp-${++bi}`,
+        preset: el.getAttribute("data-kind") || "rect",
+        width_px: Math.max(24, el.offsetWidth || 120),
+        height_px: Math.max(24, el.offsetHeight || 40),
+        is_textbox: el.classList.contains("textbox"),
+        text: el.textContent ?? "",
+      });
+      continue;
+    }
+    if (tag === "img") {
+      current.blocks.push({
+        kind: "image",
+        id: `img-${++bi}`,
+        width_px: Math.max(20, el.offsetWidth || 120),
+        height_px: Math.max(20, el.offsetHeight || 80),
+        alt: el.getAttribute("alt") || "",
+        wrap: "inline",
+      });
+      continue;
+    }
+
+    const cs = csOf(el);
+    const rawH = Math.max(12, el.getBoundingClientRect().height || el.offsetHeight || 20);
+    const mtPt = (cs ? parseFloat(cs.marginTop) || 0 : 0) * 0.75;
+    const mbPt = (cs ? parseFloat(cs.marginBottom) || 0 : 0) * 0.75;
+    const lh = cs ? parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14.67) * 1.25 : 20;
+    const lineCount = Math.max(1, Math.round(rawH / Math.max(10, lh)));
+    const fnRefs = Array.from(el.querySelectorAll("sup.fnref")).map((s, idx) => s.textContent?.trim() || `${bi}-${idx}`);
+    const hMatch = /^h([1-6])$/.exec(tag);
+    current.blocks.push({
+      kind: "paragraph",
+      id: `p-${++bi}`,
+      format: {
+        align: cs?.textAlign || "left",
+        widow_control: el.getAttribute("data-widow") !== "0",
+        keep_with_next: !!hMatch || el.style.pageBreakAfter === "avoid" || el.style.breakAfter === "avoid",
+        keep_lines: el.style.pageBreakInside === "avoid" || el.style.breakInside === "avoid",
+        page_break_before: el.style.pageBreakBefore === "always" || el.style.breakBefore === "page",
+        space_before_pt: mtPt,
+        space_after_pt: mbPt,
+        line_spacing: 1.15,
+        heading_level: hMatch ? Number(hMatch[1]) : null,
+      },
+      runs: [{ text: el.textContent ?? "" }],
+      footnote_ids: fnRefs,
+      measured_height_px: rawH,
+      line_heights_px: new Array(lineCount).fill(rawH / lineCount),
+    });
+  }
+
+  sections.push(current);
+  return {
+    schema_version: 1,
+    id: meta.id ?? "active-doc",
+    title: meta.title ?? "",
+    even_and_odd_headers: !!page.evenOddHeaders,
+    sections,
+    notes,
+  };
+}
+

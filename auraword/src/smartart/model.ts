@@ -50,11 +50,47 @@ export const mkNode = (text = "", children: SANode[] = []): SANode => ({ id: nid
 
 /* ---------------- outline (flat) view ---------------- */
 export interface FlatItem { node: SANode; level: number; parentId: string | null; idx: number }
+/** Raw tree-order flattening (used by layout/structure mutations). */
 export function flatten(nodes: SANode[]): FlatItem[] {
   const out: FlatItem[] = [];
   const walk = (list: SANode[], level: number, parent: string | null) => list.forEach((n, i) => { out.push({ node: n, level, parentId: parent, idx: i }); walk(n.children, level + 1, n.id); });
   walk(nodes, 1, null);
   return out;
+}
+/**
+ * Word Text Pane outline order: regular children appear first, assistant shapes (asst: true)
+ * appear AFTER regular siblings in the Text Pane even though visually rendered above them.
+ */
+export function outlineRows(nodes: SANode[]): FlatItem[] {
+  const out: FlatItem[] = [];
+  const walk = (list: SANode[], level: number, parent: string | null) => {
+    const regular = list.filter((n) => !n.asst);
+    const assts = list.filter((n) => !!n.asst);
+    [...regular, ...assts].forEach((n, i) => {
+      out.push({ node: n, level, parentId: parent, idx: i });
+      walk(n.children, level + 1, n.id);
+    });
+  };
+  walk(nodes, 1, null);
+  return out;
+}
+export function maxDepthOf(nodes: SANode[]): number {
+  let d = 0;
+  const walk = (list: SANode[], lvl: number) => list.forEach((n) => { if (lvl > d) d = lvl; walk(n.children, lvl + 1); });
+  walk(nodes, 1);
+  return d;
+}
+export function countAssistants(nodes: SANode[]): number {
+  let c = 0;
+  const walk = (list: SANode[]) => list.forEach((n) => { if (n.asst) c++; walk(n.children); });
+  walk(nodes);
+  return c;
+}
+export function countNodes(nodes: SANode[]): number {
+  let c = 0;
+  const walk = (list: SANode[]) => list.forEach((n) => { c++; walk(n.children); });
+  walk(nodes);
+  return c;
 }
 type Row = { node: SANode; level: number };
 const toRows = (nodes: SANode[]): Row[] => flatten(nodes).map((f) => ({ node: f.node, level: f.level }));
@@ -77,6 +113,52 @@ function fromRows(rows: Row[]): SANode[] {
 const subtreeEnd = (rows: Row[], i: number) => { let j = i + 1; while (j < rows.length && rows[j].level > rows[i].level) j++; return j; };
 export const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 
+/** Insert `newNode` directly above `targetId`, making `targetId` (and its entire subtree) a child of `newNode`. */
+function wrapAbove(list: SANode[], targetId: string, newNode: SANode): { list: SANode[]; found: boolean; blocked?: boolean } {
+  let found = false;
+  let blocked = false;
+  const next = list.map((n) => {
+    if (n.id === targetId) {
+      found = true;
+      if (n.asst) { blocked = true; return n; }
+      return { ...newNode, children: [clone(n)] };
+    }
+    if (n.children.length) {
+      const sub = wrapAbove(n.children, targetId, newNode);
+      if (sub.found) {
+        found = true;
+        if (sub.blocked) blocked = true;
+        return sub.blocked ? n : { ...n, children: sub.list };
+      }
+    }
+    return n;
+  });
+  return { list: found && !blocked ? next : list, found, blocked };
+}
+
+/** Append an assistant child after existing regular children and assistants (Text Pane order). */
+function appendAssistant(list: SANode[], parentId: string, asstNode: SANode): { list: SANode[]; found: boolean; blocked?: boolean } {
+  let found = false;
+  let blocked = false;
+  const next = list.map((n) => {
+    if (n.id === parentId) {
+      found = true;
+      if (n.asst) { blocked = true; return n; }
+      return { ...n, children: [...n.children, asstNode] };
+    }
+    if (n.children.length) {
+      const sub = appendAssistant(n.children, parentId, asstNode);
+      if (sub.found) {
+        found = true;
+        if (sub.blocked) blocked = true;
+        return sub.blocked ? n : { ...n, children: sub.list };
+      }
+    }
+    return n;
+  });
+  return { list: found && !blocked ? next : list, found, blocked };
+}
+
 export type Mutation = { nodes: SANode[]; sel: string | null };
 export const ops = {
   addShape(nodes: SANode[], sel: string | null, where: "after" | "before" | "above" | "below" = "after"): Mutation {
@@ -86,24 +168,31 @@ export const ops = {
     let i = sel ? rows.findIndex((r) => r.node.id === sel) : rows.length - 1;
     if (i < 0) i = rows.length - 1;
     const lvl = rows[i].level;
-    if (where === "after") rows.splice(subtreeEnd(rows, i), 0, { node: nn, level: lvl });
-    else if (where === "before") rows.splice(i, 0, { node: nn, level: lvl });
-    else if (where === "below") rows.splice(subtreeEnd(rows, i), 0, { node: nn, level: lvl + 1 });
-    else { rows.splice(i, 0, { node: nn, level: Math.max(1, lvl - 1) }); }
-    return { nodes: fromRows(rows), sel: nn.id };
+    if (where === "after") {
+      rows.splice(subtreeEnd(rows, i), 0, { node: nn, level: lvl });
+      return { nodes: fromRows(rows), sel: nn.id };
+    }
+    if (where === "before") {
+      rows.splice(i, 0, { node: nn, level: lvl });
+      return { nodes: fromRows(rows), sel: nn.id };
+    }
+    if (where === "below") {
+      rows.splice(subtreeEnd(rows, i), 0, { node: nn, level: lvl + 1 });
+      return { nodes: fromRows(rows), sel: nn.id };
+    }
+    // Word "Add Shape Above": new shape takes the selected shape's place; selected shape and its entire subtree become children.
+    const wrapped = wrapAbove(nodes, rows[i].node.id, nn);
+    if (!wrapped.found || wrapped.blocked) return { nodes, sel };
+    return { nodes: wrapped.list, sel: nn.id };
   },
-  /** Word "Add Assistant": new first child of the selected shape, flagged as assistant (org-chart layouts only) */
+  /** Word "Add Assistant": appended after regular siblings in structural/Text Pane order, rendered visually ABOVE them on the org-chart stem. */
   addAssistant(nodes: SANode[], sel: string | null): Mutation {
-    const rows = toRows(nodes);
     const nn: SANode = { ...mkNode(""), asst: true };
-    if (!rows.length) return { nodes: [nn], sel: nn.id };
-    let i = sel ? rows.findIndex((r) => r.node.id === sel) : 0;
-    if (i < 0) i = 0;
-    // after the parent's existing assistants, before its regular children
-    let at = i + 1;
-    while (at < rows.length && rows[at].level === rows[i].level + 1 && rows[at].node.asst) at = subtreeEnd(rows, at);
-    rows.splice(at, 0, { node: nn, level: rows[i].level + 1 });
-    return { nodes: fromRows(rows), sel: nn.id };
+    if (!nodes.length) return { nodes: [nn], sel: nn.id };
+    const targetId = sel && findNode(nodes, sel) ? sel : nodes[0].id;
+    const res = appendAssistant(nodes, targetId, nn);
+    if (!res.found || res.blocked) return { nodes, sel };
+    return { nodes: res.list, sel: nn.id };
   },
   addBullet(nodes: SANode[], sel: string | null): Mutation {
     const rows = toRows(nodes);
@@ -111,6 +200,7 @@ export const ops = {
     if (!rows.length) return { nodes: [nn], sel: nn.id };
     let i = sel ? rows.findIndex((r) => r.node.id === sel) : 0;
     if (i < 0) i = 0;
+    if (rows[i].node.asst) return { nodes, sel };
     rows.splice(subtreeEnd(rows, i), 0, { node: nn, level: rows[i].level + 1 });
     return { nodes: fromRows(rows), sel: nn.id };
   },
@@ -130,7 +220,10 @@ export const ops = {
     const i = rows.findIndex((r) => r.node.id === sel);
     if (i < 0 || rows[i].level <= 1) return { nodes, sel };
     const j = subtreeEnd(rows, i);
-    for (let k = i; k < j; k++) rows[k] = { ...rows[k], level: rows[k].level - 1 };
+    for (let k = i; k < j; k++) {
+      const nextNode = k === i && rows[k].level === 2 && rows[k].node.asst ? { ...rows[k].node, asst: false } : rows[k].node;
+      rows[k] = { node: nextNode, level: rows[k].level - 1 };
+    }
     return { nodes: fromRows(rows), sel };
   },
   demote(nodes: SANode[], sel: string | null): Mutation {

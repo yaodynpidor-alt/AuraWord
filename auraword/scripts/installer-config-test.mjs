@@ -59,6 +59,7 @@ check("nsis Russian + English languages", () => {
   assert.ok(nsis.languages.includes("English"));
 });
 check("nsis displayLanguageSelector true", () => assert.equal(nsis?.displayLanguageSelector, true));
+check("nsis startMenuFolder is AuraWord", () => assert.equal(nsis?.startMenuFolder, "AuraWord"));
 check("nsis header/sidebar/hooks configured", () => {
   assert.equal(nsis?.headerImage, "installer/header.bmp");
   assert.equal(nsis?.sidebarImage, "installer/sidebar.bmp");
@@ -70,9 +71,15 @@ checkBmp("installer/sidebar.bmp", 164, 314);
 
 const hooksPath = path.join(tauriDir, "installer/hooks.nsh");
 const hooks = fs.readFileSync(hooksPath, "utf8");
+check("hooks defines PREINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_PREINSTALL/));
 check("hooks defines POSTINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_POSTINSTALL/));
 check("hooks defines PREUNINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_PREUNINSTALL/));
 check("hooks defines POSTUNINSTALL", () => assert.match(hooks, /!macro\s+NSIS_HOOK_POSTUNINSTALL/));
+check("hooks loops running-process check with Retry/Cancel", () => {
+  assert.match(hooks, /IDRETRY\s+aw_preinst_check/);
+  assert.match(hooks, /IDRETRY\s+aw_preuninst_check/);
+  assert.match(hooks, /IDCANCEL\s+aw_preuninst_abort/);
+});
 check("hooks creates Start Menu and Desktop shortcuts", () => {
   assert.match(hooks, /CreateShortCut\s+"\$SMPROGRAMS\\AuraWord\\AuraWord\.lnk"/);
   assert.match(hooks, /CreateShortCut\s+"\$DESKTOP\\AuraWord\.lnk"/);
@@ -90,4 +97,14 @@ check("hooks never deletes $DOCUMENTS or broad $APPDATA", () => {
   assert.doesNotMatch(hooks, /RMDir\s+\/r\s+"\$APPDATA"\s*$/im);
 });
 
+const manifestPath = path.join(tauriDir, "installer/package-manifest.json");
+check("package-manifest.json exists and specifies exact per-user install path", () => {
+  assert.ok(fs.existsSync(manifestPath));
+  const m = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  assert.equal(m.defaultInstallDir?.nsisPerUser, "%LOCALAPPDATA%\\Programs\\AuraWord");
+  assert.ok(m.requiredFiles.includes("auraword.exe"));
+  assert.ok(m.forbiddenPatterns.includes("node_modules/**"));
+});
+
 console.log(`Installer config test: ${pass} checks, 0 failures`);
+

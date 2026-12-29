@@ -98,3 +98,18 @@ export async function recoveryRemoveCorrupt(name: string): Promise<void> {
 }
 /** synchronous removal for the browser's pagehide event (cannot await there) */
 export const recoveryRemoveSync = (id: string) => { if (!isDesktop()) localStorage.removeItem("auraword.rec." + id); };
+
+/* ---- Rust core pagination IPC (desktop uses auraword-core::layout; plain browser falls back to TS paginateEditorDOM) ---- */
+export async function desktopPaginateDocument(doc: import("./pagination").RustDocumentPayload): Promise<{ pageCount: number; sectionPageCounts: number[] } | null> {
+  if (!isDesktop()) return null;
+  try {
+    const res = await (await core())<{ page_count: number; section_page_counts: number[] }>("paginate_document", { doc });
+    if (res && typeof res.page_count === "number" && Array.isArray(res.section_page_counts)) {
+      return { pageCount: Math.max(1, res.page_count), sectionPageCounts: res.section_page_counts };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+

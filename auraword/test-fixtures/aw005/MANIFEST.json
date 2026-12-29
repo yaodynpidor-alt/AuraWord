@@ -1,0 +1,37 @@
+[
+  {
+    "name": "aw005-smartart-categories.docx",
+    "bytes": 32906,
+    "sha256": "553dfc3c02ad18eb2d58031bbc1b774cf414728a67d9d4aaf07ab69e14a09ec0",
+    "smartarts": 5,
+    "rels": 31
+  },
+  {
+    "name": "aw005-orgchart-assistant.docx",
+    "bytes": 10980,
+    "sha256": "344723b08d771d14c59a1798ffc2f340d6b298c19205eb370654b5c79695e07a",
+    "smartarts": 1,
+    "rels": 11
+  },
+  {
+    "name": "aw005-picture-smartart.docx",
+    "bytes": 11332,
+    "sha256": "417d58a2586c96d17f775c867d89d0a0528671fdecbede6f4ae8a1445b8afd65",
+    "smartarts": 1,
+    "rels": 13
+  },
+  {
+    "name": "aw005-matrix-hidden-node.docx",
+    "bytes": 10756,
+    "sha256": "59edc444a44d1d0baef720095d355b27796027a6e3f2240634df85df478bad44",
+    "smartarts": 1,
+    "rels": 11
+  },
+  {
+    "name": "aw005-custom-b5-hf.docx",
+    "bytes": 5582,
+    "sha256": "d5aa8353d1fd5eeb56a3053683e0abf489966f5cd987dd506aeac614530b612a",
+    "smartarts": 0,
+    "rels": 8
+  }
+]

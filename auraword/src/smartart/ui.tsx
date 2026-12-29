@@ -3,8 +3,8 @@ import { Icon } from "../icons";
 import { Big, ColorGrid, Group, MenuItem, MenuSep, Pop, SmallRow, Spin, Sq, TextIcon, ChevIcon } from "../ui";
 import { FONTS, SIZES } from "../useEditor";
 import type { AppCtx } from "../types";
-import { CATS, LAYOUTS, layoutById, type Cat, type LayoutDef } from "./layouts";
-import { COLOR_GROUPS, COLOR_SCHEMES, SA_STYLES, WORDART, findNode, flatten, schemeById, styleById, type SAModel } from "./model";
+import { CATS, LAYOUTS, layoutById, layoutCapabilities, type Cat, type LayoutDef } from "./layouts";
+import { COLOR_GROUPS, COLOR_SCHEMES, SA_STYLES, WORDART, countAssistants, findNode, flatten, maxDepthOf, outlineRows, schemeById, styleById, type SAModel } from "./model";
 import { DASHES, previewSVG, swatchSVG, thumbSVG } from "./render";
 import { readSA } from "./dom";
 import type { SA } from "./useSmartArt";
@@ -57,7 +57,14 @@ export function SADialog({ c }: { c: AppCtx }) {
             <div className="sa-prev"><Svg html={previewSVG(cur, mode === "change" && sa.model ? sa.model.colors : "accent1_2", mode === "change" && sa.model ? sa.model.style : "simple", 230, 150)} /></div>
             <h3>{cur.name}</h3>
             <p>{cur.desc}</p>
-            <p className="sa-lim">{cur.min === cur.max ? `Фигур: ${cur.min}.` : cur.max < 99 ? `Фигур первого уровня: до ${cur.max}.` : "Количество фигур не ограничено."}{cur.depth > 1 ? " Поддерживаются подпункты." : ""}</p>
+            <p className="sa-lim">{cur.min === cur.max ? `Фигур: ${cur.min}.` : cur.max < 99 ? `Фигур первого уровня: до ${cur.max}.` : "Количество фигур не ограничено."}{cur.depth > 1 ? ` Уровней: до ${cur.depth}.` : ""}{(() => { const caps = layoutCapabilities(cur); return caps.origin === "word-mapped" ? " · Сопоставлен с ID Word." : " · Макет AuraWord."; })()}</p>
+            {mode === "change" && sa.model && (() => {
+              const warns: string[] = [];
+              if (sa.model.nodes.length > cur.max) warns.push(`Будут скрыты ${sa.model.nodes.length - cur.max} из ${sa.model.nodes.length} фигур первого уровня (текст сохранится).`);
+              if (maxDepthOf(sa.model.nodes) > cur.depth) warns.push(`Текущая глубина (${maxDepthOf(sa.model.nodes)}) превышает предел макета (${cur.depth}).`);
+              if (countAssistants(sa.model.nodes) > 0 && !cur.asst) warns.push("В этом макете нет поддержки помощников (данные сохранятся).");
+              return warns.length ? <div className="sa-warn" role="alert" style={{ marginTop: 8, padding: "6px 8px", border: "1px solid #d9822b", background: "#fff8eb", color: "#6b3d00", fontSize: 11.5, borderRadius: 4 }}><b>Предупреждение:</b> {warns.join(" ")}</div> : null;
+            })()}
           </div>
         </div>
         <div className="modal-f"><button className="btn primary" onClick={ok}>ОК</button><button className="btn" onClick={() => sa.setGallery(null)}>Отмена</button></div>
@@ -75,29 +82,53 @@ export function TextPane({ c }: { c: AppCtx }) {
   if (!sa.textPane || !m || !sa.el) return null;
   const rect = sa.el.getBoundingClientRect();
   const L = sa.layout!;
-  const rows = flatten(m.nodes);
+  const rows = outlineRows(m.nodes);
   const hidden = sa.hiddenIds();
-  const left = Math.max(8, Math.min(window.innerWidth - 280, rect.left - 276)), top = Math.max(60, Math.min(window.innerHeight - 340, rect.top));
-  const flat = rows.map((r) => ({ node: r.node, level: r.level }));
+  const left = Math.max(8, Math.min(window.innerWidth - 280, rect.left - 276)), top = Math.max(60, Math.min(window.innerHeight - 360, rect.top));
   const key = (e: React.KeyboardEvent, i: number) => {
+    if (e.nativeEvent.isComposing) return;
     const id = rows[i].node.id;
-    if (e.key === "Enter") { e.preventDefault(); sa.selectNode(id); sa.addShape("after"); setTimeout(() => { const n = sa.model && flatten(sa.model.nodes); void n; }, 0); }
-    else if (e.key === "Tab") { e.preventDefault(); sa.selectNode(id); e.shiftKey ? sa.promote() : sa.demote(); focusId.current = id; }
-    else if (e.key === "Backspace" && !rows[i].node.text && rows.length > 1) { e.preventDefault(); sa.selectNode(id); sa.remove(); const p = rows[Math.max(0, i - 1)].node.id; focusId.current = p; }
-    else if (e.key === "ArrowDown" && rows[i + 1]) refs.current[rows[i + 1].node.id]?.focus();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      sa.selectNode(id);
+      const created = sa.addShape("after");
+      if (created) focusId.current = created;
+    } else if (e.key === "Tab") {
+      e.preventDefault(); sa.selectNode(id); e.shiftKey ? sa.promote() : sa.demote(); focusId.current = id;
+    } else if (e.altKey && e.shiftKey && e.key === "ArrowLeft") {
+      e.preventDefault(); sa.selectNode(id); sa.promote(); focusId.current = id;
+    } else if (e.altKey && e.shiftKey && e.key === "ArrowRight") {
+      e.preventDefault(); sa.selectNode(id); sa.demote(); focusId.current = id;
+    } else if (e.altKey && e.shiftKey && e.key === "ArrowUp") {
+      e.preventDefault(); sa.selectNode(id); sa.move(-1); focusId.current = id;
+    } else if (e.altKey && e.shiftKey && e.key === "ArrowDown") {
+      e.preventDefault(); sa.selectNode(id); sa.move(1); focusId.current = id;
+    } else if (e.key === "Backspace" && !rows[i].node.text && rows.length > 1) {
+      e.preventDefault(); sa.selectNode(id); sa.remove(); const p = rows[Math.max(0, i - 1)].node.id; focusId.current = p;
+    } else if (e.key === "ArrowDown" && rows[i + 1]) refs.current[rows[i + 1].node.id]?.focus();
     else if (e.key === "ArrowUp" && rows[i - 1]) refs.current[rows[i - 1].node.id]?.focus();
   };
-  void flat;
   return (
     <div className="sa-textpane no-print" style={{ left, top }} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label="Область текста">
       <div className="sa-tp-head"><span>Введите текст здесь</span><button className="x" aria-label="Закрыть область текста" onClick={() => sa.setTextPane(false)}><Icon name="close" size={12} /></button></div>
+      {sa.hiddenCount > 0 && (
+        <div className="sa-tp-warn" role="alert" style={{ padding: "6px 8px", background: "#fff4e5", borderBottom: "1px solid #e6b87d", fontSize: 11, color: "#6b3d00", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+          <span>Скрыто элементов: <b>{sa.hiddenCount}</b> (текст сохранён).</span>
+          <button type="button" className="btn" style={{ padding: "1px 6px", fontSize: 10.5 }} onClick={() => sa.setGallery("change")}>Сменить макет</button>
+        </div>
+      )}
+      {sa.legibilityWarnings.length > 0 && (
+        <div className="sa-tp-warn" style={{ padding: "4px 8px", background: "#f5f7fa", borderBottom: "1px solid #d9e1eb", fontSize: 10.5, color: "#4a5568" }}>
+          Мелкий текст ({sa.legibilityWarnings.length} фиг. &lt; 9 px): увеличьте размер схемы или сократите текст.
+        </div>
+      )}
       <div className="sa-tp-body">
         {rows.map((r, i) => {
           const hid = hidden.has(r.node.id);
           return (
             <div key={r.node.id} className={"sa-tp-row" + (sa.selNode === r.node.id ? " on" : "")} style={{ paddingLeft: 8 + (r.level - 1) * 20 }}>
-              <span className="mk" title={hid ? "Этот элемент не отображается в выбранном макете" : ""}>{hid ? <span className="x-red">✕</span> : r.level === 1 ? "▪" : "–"}</span>
-              <input ref={(el) => { refs.current[r.node.id] = el; }} value={r.node.text} placeholder="[Текст]" onFocus={() => sa.selectNode(r.node.id)} onChange={(e) => sa.setText(r.node.id, e.target.value)} onKeyDown={(e) => key(e, i)} aria-label={`Элемент ${i + 1}, уровень ${r.level}`} />
+              <span className="mk" title={hid ? "Этот элемент не отображается в выбранном макете" : r.node.asst ? "Помощник (отображается над подчинёнными)" : ""}>{hid ? <span className="x-red">✕</span> : r.node.asst ? "↳" : r.level === 1 ? "▪" : "–"}</span>
+              <input ref={(el) => { refs.current[r.node.id] = el; }} value={r.node.text} placeholder="[Текст]" onFocus={() => sa.selectNode(r.node.id)} onChange={(e) => sa.setText(r.node.id, e.target.value)} onKeyDown={(e) => key(e, i)} aria-label={`Элемент ${i + 1}, уровень ${r.level}${r.node.asst ? ", помощник" : ""}`} />
               {L.cat === "picture" && r.level === 1 && <button className="pic" title="Вставить рисунок" aria-label="Вставить рисунок" onClick={() => pickImage(sa, r.node.id)}><Icon name="picture" size={14} /></button>}
             </div>
           );

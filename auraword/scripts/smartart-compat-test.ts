@@ -4,8 +4,8 @@ import JSZip from "jszip";
 const dom = new JSDOM("<!doctype html><body></body>");
 const g = globalThis as any;
 g.DOMParser = dom.window.DOMParser; g.XMLSerializer = dom.window.XMLSerializer; g.document = dom.window.document; g.window = dom.window; g.HTMLElement = dom.window.HTMLElement;
-const { LAYOUTS, layoutById } = await import("../src/smartart/layouts");
-const { defaultModel, mkNode, ops, flatten } = await import("../src/smartart/model");
+const { LAYOUTS, layoutById, layoutCapabilities } = await import("../src/smartart/layouts");
+const { defaultModel, mkNode, ops, outlineRows, resetNodeFormat } = await import("../src/smartart/model");
 const { layoutXml, dataXml, styleXml, colorsXml, drawingXml, parseDiagram, layoutGeometry } = await import("../src/smartart/ooxml");
 const { resolve } = await import("../src/smartart/render");
 const { writeDocxNative } = await import("../src/docxWrite");
@@ -35,38 +35,81 @@ for (const L of LAYOUTS) {
   const sig = lo.replace(/uniqueId="[^"]*"/, "").replace(/<dgm:(title|desc)[^>]*>/g, "");
   sigs.set(sig, [...(sigs.get(sig) ?? []), L.id]);
   algOf.set(geo.alg, [...(algOf.get(geo.alg) ?? []), L.id]);
-  for (const [n, x] of [["data", dataXml(m, "rId1")], ["style", styleXml(m)], ["colors", colorsXml(m)], ["drawing", drawingXml(m)]] as const) ok(!!parse(x), `${L.id}: ${n} part well-formed`);
+  for (const [n, x] of [["data", dataXml(m, "rId1")], ["style", styleXml(m)], ["colors", colorsXml(m)], ["drawing", drawingXml(m)]] as const) {
+    ok(!!parse(x), `${L.id}: ${n} part well-formed`);
+    ok(!/="NaN"|="undefined"|="Infinity"/.test(x), `${L.id}: ${n} has no NaN/undefined/Infinity attributes`);
+  }
 }
 ok(new Set(LAYOUTS.map((l) => layoutXml(defaultModel(l.id, [mkNode("a")])).length)).size > 15, "layoutDefs are not one shared body (many distinct sizes)");
 const shared = Array.from(sigs.values()).filter((v) => new Set(v.map((id) => layoutById(id).cat)).size > 1);
 ok(shared.length === 0, "no layoutDef body is shared across different categories: " + JSON.stringify(shared));
 console.log("distinct layoutDef bodies:", sigs.size, "of", LAYOUTS.length, "| algorithm families:", Array.from(algOf.entries()).map(([k, v]) => `${k}=${v.length}`).join(" "));
 
-// 2. assistants
+// 2. assistants (AW-005 Word semantics: Text Pane order AFTER regular siblings, visual position BETWEEN parent and regular children)
 {
   const L = layoutById("orgChart1");
   ok(!!L.asst && !layoutById("process1").asst, "Add Assistant is enabled only for org-chart layouts");
   let nodes = [mkNode("CEO", [mkNode("A"), mkNode("B")])];
   const r = ops.addAssistant(nodes, nodes[0].id);
   nodes = r.nodes;
-  ok(nodes[0].children[0].asst === true && nodes[0].children.length === 3 && nodes[0].children[1].text === "A", "assistant inserted as first child, regular children untouched");
+  ok(nodes[0].children.length === 3 && nodes[0].children[0].text === "A" && nodes[0].children[1].text === "B" && nodes[0].children[2].asst === true, "assistant appended after regular siblings in structural order");
   const r2 = ops.addAssistant(nodes, nodes[0].id);
-  ok(r2.nodes[0].children.filter((c) => c.asst).length === 2 && r2.nodes[0].children[2].text === "A", "second assistant goes after the first, before regular children");
-  nodes[0].children[0].text = "Помощник";
+  ok(r2.nodes[0].children.filter((c) => c.asst).length === 2 && r2.nodes[0].children[0].text === "A" && r2.nodes[0].children[3].asst === true, "second assistant goes after the first assistant, after regular children");
+  const rows = outlineRows(r2.nodes);
+  ok(rows.map((x) => x.node.text || (x.node.asst ? "ASST" : "?")).join(",") === "CEO,A,B,ASST,ASST", "outlineRows() puts assistants after regular siblings (Word Text Pane order)");
+  // blocked operations on assistant nodes
+  const blockedAsst = ops.addAssistant(nodes, nodes[0].children[2].id);
+  ok(blockedAsst.nodes === nodes, "cannot add assistant under an assistant");
+  const blockedAbove = ops.addShape(nodes, nodes[0].children[2].id, "above");
+  ok(blockedAbove.nodes === nodes, "cannot add shape above an assistant");
+  const blockedBullet = ops.addBullet(nodes, nodes[0].children[2].id);
+  ok(blockedBullet.nodes === nodes, "cannot add bullet to an assistant");
+  // promote clears asst when reaching level 1
+  const promoted = ops.promote(nodes, nodes[0].children[2].id);
+  ok(promoted.nodes.length === 2 && !promoted.nodes[1].asst, "promoting assistant to level 1 clears asst flag");
+
+  nodes[0].children[2].text = "Помощник";
   const m = defaultModel("orgChart1", nodes);
   const dx = dataXml(m, "rId1"), dd = parse(dx)!;
   ok(Array.from(dd.getElementsByTagNameNS("*", "pt")).filter((p) => p.getAttribute("type") === "asst").length === 1, 'data model: one dgm:pt type="asst"');
   // Word-native import path (drop AuraWord's lossless extension)
   const stripped = dx.replace(/<a:ext uri="urn:auraword:smartart:1">.*?<\/a:ext>/s, "");
   const back = parseDiagram({ data: stripped, layout: layoutXml(m) }, { w: 480, h: 320 });
-  ok(back.nodes[0].children[0].asst === true && back.nodes[0].children[0].text === "Помощник" && back.nodes[0].children.length === 3, "assistant survives import from standard parts only");
+  ok(back.nodes[0].children[2].asst === true && back.nodes[0].children[2].text === "Помощник" && back.nodes[0].children.length === 3, "assistant survives import from standard parts only");
   const shapes = resolve(m).items.filter((i) => i.s.role === "node" && i.s.nid);
   const box = (t: string) => shapes.find((i) => i.text?.lines.join(" ") === t)!.s;
   const boxes = shapes.map((i) => i.s);
   ok(boxes.every((b) => b.x >= -0.5 && b.y >= -0.5 && b.x + b.w <= m.w + 0.5 && b.y + b.h <= m.h + 0.5), "org chart with assistant stays inside the canvas");
-  ok(box("Помощник").y > box("CEO").y && box("A").y > box("Помощник").y, "assistant row lies between parent and regular children");
+  ok(box("Помощник").y > box("CEO").y && box("A").y > box("Помощник").y, "assistant row lies visually between parent and regular children");
   const ov = boxes.some((a, i) => boxes.some((b, j) => j > i && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1));
   ok(!ov, "no overlapping shapes with assistant");
+}
+
+// 2b. AW-005 Add Shape Above semantics
+{
+  const sub = mkNode("Lead", [mkNode("Dev1"), mkNode("Dev2")]);
+  const root = [mkNode("First"), sub, mkNode("Last")];
+  const rMid = ops.addShape(root, sub.id, "above");
+  ok(rMid.nodes.length === 3 && rMid.nodes[0].text === "First" && rMid.nodes[2].text === "Last", "addAbove middle sibling keeps sibling slots intact");
+  ok(rMid.nodes[1].id === rMid.sel && rMid.nodes[1].children.length === 1 && rMid.nodes[1].children[0].text === "Lead" && rMid.nodes[1].children[0].children.length === 2, "addAbove wraps target + entire subtree as child");
+  const deep = [mkNode("L1", [mkNode("L2", [mkNode("L3")])])];
+  const l3Id = deep[0].children[0].children[0].id;
+  const rDeep = ops.addShape(deep, l3Id, "above");
+  ok(rDeep.nodes[0].children[0].children[0].id === rDeep.sel && rDeep.nodes[0].children[0].children[0].children[0].text === "L3", "addAbove works at 3-level depth");
+  const rootOnly = [mkNode("Root", [mkNode("C")])];
+  const rRoot = ops.addShape(rootOnly, rootOnly[0].id, "above");
+  ok(rRoot.nodes.length === 1 && rRoot.nodes[0].id === rRoot.sel && rRoot.nodes[0].children[0].text === "Root", "addAbove wraps root");
+}
+
+// 2c. AW-005 capability matrix & reset
+{
+  ok(layoutCapabilities(layoutById("vList2")).supportsBullets === true, "vList2 supports bullets");
+  ok(layoutCapabilities(layoutById("orgChart1")).supportsBullets === false, "orgChart1 disables bullets");
+  ok(layoutCapabilities(layoutById("default")).supportsBullets === false, "depth=1 default disables bullets");
+  ok(layoutCapabilities(layoutById("process1")).supportsBullets === true, "depth=2 process1 supports bullets");
+  const styled = { ...mkNode("KeepMe"), fill: "#112233", line: "#445566", shape: "diamond", tx: { bold: true, color: "#ff0000" }, asst: true };
+  resetNodeFormat(styled);
+  ok(styled.text === "KeepMe" && styled.asst === true && styled.fill === undefined && styled.line === undefined && styled.shape === undefined && styled.tx === undefined, "resetNodeFormat drops formatting while keeping text and asst structure");
 }
 
 // 3. picture fill → blipFill + relationship + media in the package

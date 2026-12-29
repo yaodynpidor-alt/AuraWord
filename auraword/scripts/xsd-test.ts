@@ -65,5 +65,46 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
   await check("POSITIVE control: minimal valid document passes", () => expectValid("ok.xml"));
   for (const p of parts) await check(`AuraWord output ${p} is valid WordprocessingML (ECMA-376 transitional)`, () => expectValid(p));
   await check("round-trip with tracked changes + rPrChange stays schema-valid", () => expectValid("rev.xml"));
-  done("XSD-01 schema validation");
+
+  // ---- SmartArt DrawingML Diagram XSD validation (ECMA-376 dml-diagram.xsd, all 78 layouts) ----
+  const { LAYOUTS } = await import("../src/smartart/layouts");
+  const { defaultModel, mkNode } = await import("../src/smartart/model");
+  const { dataXml, layoutXml, colorsXml, styleXml } = await import("../src/smartart/ooxml");
+  const dgmSchema = [load("dml-diagram.xsd")];
+  const dgmPreload = files.filter((f) => f !== "dml-diagram.xsd").map((f) => ({ fileName: f, contents: load(f) }));
+  const dgmDocs: { name: string; xml: string }[] = [
+    { name: "dgm-bad.xml", xml: `<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:bogus/></dgm:dataModel>` },
+  ];
+  for (const L of LAYOUTS) {
+    const m = defaultModel(L.id, L.sample.map((s) => mkNode(s.t, (s.c ?? []).map((c) => mkNode(c)))));
+    dgmDocs.push({ name: `sa-${L.id}-data.xml`, xml: dataXml(m, "rId1") });
+    dgmDocs.push({ name: `sa-${L.id}-layout.xml`, xml: layoutXml(m) });
+    dgmDocs.push({ name: `sa-${L.id}-colors.xml`, xml: colorsXml(m) });
+    dgmDocs.push({ name: `sa-${L.id}-style.xml`, xml: styleXml(m) });
+  }
+  const dr = await validateXML({ xml: dgmDocs.map((d) => ({ fileName: d.name, contents: d.xml })), schema: dgmSchema, preload: dgmPreload, initialMemoryPages: 2048, maxMemoryPages: 8192 });
+  const dgmBy = new Map<string, string[]>(dgmDocs.map((d) => [d.name, []]));
+  for (const e of dr.errors as any[]) {
+    const raw: string = e.rawMessage ?? e.message ?? String(e);
+    const owner = dgmDocs.find((d) => raw.startsWith(d.name + ":"));
+    if (owner) dgmBy.get(owner.name)!.push(raw);
+  }
+  await check("NEGATIVE: invalid SmartArt diagram XML is rejected by dml-diagram.xsd", () => {
+    const e = dgmBy.get("dgm-bad.xml") ?? [];
+    assert.ok(e.length > 0, "expected dgm-bad.xml to fail validation");
+  });
+  let dgmOk = 0;
+  const dgmFails: string[] = [];
+  for (const d of dgmDocs.slice(1)) {
+    const e = dgmBy.get(d.name) ?? [];
+    if (e.length === 0) dgmOk++;
+    else dgmFails.push(`${d.name}: ${e[0]}`);
+  }
+  await check(`All ${LAYOUTS.length} SmartArt layouts (${dgmDocs.length - 1} XML parts) pass dml-diagram.xsd`, () => {
+    assert.equal(dgmFails.length, 0, `${dgmFails.length} diagram part(s) failed XSD:\n` + dgmFails.slice(0, 10).join("\n"));
+    assert.equal(dgmOk, dgmDocs.length - 1);
+  });
+
+  done("XSD-01 schema validation (wml.xsd + dml-diagram.xsd)");
 })();
+

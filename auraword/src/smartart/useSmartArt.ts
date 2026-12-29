@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clone, findNode, nid, ops, eachNode, defaultModel, resetNodeFormat, flatten, type FxSpec, type GradSpec, type SAModel, type SANode, type TextSpec } from "./model";
-import { layoutById, sampleNodes } from "./layouts";
+import { clone, countAssistants, findNode, maxDepthOf, nid, ops, eachNode, defaultModel, resetNodeFormat, outlineRows, type FxSpec, type GradSpec, type SAModel, type SANode, type TextSpec } from "./model";
+import { layoutById, layoutCapabilities, sampleNodes } from "./layouts";
 import { readSA, saHTML, writeSA, undoSA, canUndoSA } from "./dom";
-import { renderModel } from "./render";
+import { renderModel, resolve } from "./render";
 import type { Ed } from "../useEditor";
 
 export type NodePatch = Partial<Pick<SANode, "fill" | "line" | "lineW" | "shape" | "img">> & { dash?: string | null; alpha?: number | null; grad?: GradSpec | null; fx?: FxSpec | null; tx?: TextSpec };
@@ -73,11 +73,16 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
 
   /* ---- structure ---- */
   const L = model ? layoutById(model.layout) : null;
-  const addShape = (where: "after" | "before" | "above" | "below" = "after") => {
-    if (!model || !L) return;
-    if (where !== "below" && where !== "above" && model.nodes.length >= L.max) { toast(`Макет «${L.name}» допускает не более ${L.max} фигур первого уровня`); return; }
+  const addShape = (where: "after" | "before" | "above" | "below" = "after"): string | null => {
+    if (!model || !L) return null;
+    if (where !== "below" && where !== "above" && model.nodes.length >= L.max) { toast(`Макет «${L.name}» допускает не более ${L.max} фигур первого уровня`); return null; }
     const r = ops.addShape(model.nodes, selNode, where);
+    if (r.nodes === model.nodes) {
+      if (where === "above") toast("Нельзя добавить фигуру выше помощника");
+      return null;
+    }
     mutate((m) => { m.nodes = r.nodes; }, r.sel);
+    return r.sel;
   };
   const structural = (fn: (nodes: SANode[], sel: string | null) => { nodes: SANode[]; sel: string | null }, guard?: string) => {
     if (!model) return;
@@ -85,7 +90,11 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
     if (r.nodes === model.nodes && guard) { toast(guard); return; }
     mutate((m) => { m.nodes = r.nodes; }, r.sel);
   };
-  const addBullet = () => structural((n, s) => ops.addBullet(n, s));
+  const addBullet = () => {
+    if (!model || !L) return;
+    if (!layoutCapabilities(L).supportsBullets) { toast(`Макет «${L.name}» не поддерживает маркеры подпунктов`); return; }
+    structural((n, s) => ops.addBullet(n, s), "Нельзя добавить маркер к выбранной фигуре");
+  };
   /** Word: "Add Assistant" exists only in org-chart layouts and needs a selected shape */
   const addAssistant = () => {
     if (!model || !L) return;
@@ -137,7 +146,11 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   const setLayout = (id: string) => {
     if (!model) return;
     const nl = layoutById(id);
-    if (model.nodes.length > nl.max) toast(`Макет «${nl.name}» отображает ${nl.max} фигур; остальной текст сохранён и виден в области текста (помечен ✕)`);
+    const notes: string[] = [];
+    if (model.nodes.length > nl.max) notes.push(`отображает ${nl.max} из ${model.nodes.length} фигур первого уровня`);
+    if (countAssistants(model.nodes) > 0 && !nl.asst) notes.push("не поддерживает помощников (показаны как обычные узлы или скрыты)");
+    if (maxDepthOf(model.nodes) > nl.depth) notes.push(`поддерживает до ${nl.depth} ур. иерархии (текст сохранён)`);
+    if (notes.length) toast(`Макет «${nl.name}»: ${notes.join("; ")}. Все данные сохранены.`);
     mutate((m) => { m.layout = id; delete m.warn; });
   };
   const toggleRtl = () => mutate((m) => { m.rtl = !m.rtl; });
@@ -177,14 +190,15 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
     if (!model || !L) return { assistant: false, add: false, addBefore: false, addAbove: false, addBelow: false, bullet: false, remove: false, promote: false, demote: false, up: false, down: false };
     const sel = selNode;
     const sameRef = (r: { nodes: SANode[] }) => r.nodes !== model.nodes;
-    const rows = flatten(model.nodes);
+    const rows = outlineRows(model.nodes);
     const row = sel ? rows.find((r) => r.node.id === sel) : undefined;
     const topLevelFull = model.nodes.length >= L.max;
+    const caps = layoutCapabilities(L);
     return {
       add: !(topLevelFull && (!row || row.level === 1)), addBefore: !(topLevelFull && (!row || row.level === 1)),
-      addAbove: !!row && !(row.level === 2 && topLevelFull), addBelow: !!row,
-      assistant: !!L.asst && !!row && !row.node.asst,
-      bullet: !!row || model.nodes.length > 0,
+      addAbove: !!row && !row.node.asst && !(row.level === 2 && topLevelFull), addBelow: !!row,
+      assistant: caps.supportsAssistant && !!row && !row.node.asst,
+      bullet: caps.supportsBullets && (!row || !row.node.asst),
       remove: !!row && !(row.level === 1 && model.nodes.length <= L.min),
       promote: !!row && sameRef(ops.promote(model.nodes, sel)),
       demote: !!row && sameRef(ops.demote(model.nodes, sel)),
@@ -193,7 +207,9 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
     };
   })();
   const hiddenIds = (): Set<string> => new Set(model && L ? model.nodes.slice(L.max).flatMap((n) => { const a: string[] = []; const w = (x: SANode) => { a.push(x.id); x.children.forEach(w); }; w(n); return a; }) : []);
+  const hiddenCount = hiddenIds().size;
+  const legibilityWarnings = model && L ? resolve(model).legibilityWarnings : [];
 
-  return { el, model, layout: L, selNode, multi, can, fmt, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, addAssistant, remove, promote, demote, move, setText, outlineEdit, patchNodes, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, redraw, nid };
+  return { el, model, layout: L, selNode, multi, can, fmt, textPane, gallery, setTextPane, setGallery, select, selectNode, addShape, addBullet, addAssistant, remove, promote, demote, move, setText, outlineEdit, patchNodes, clearEffects, setColors, setStyle, setLayout, toggleRtl, reset, resetShape, setSize, setWrap, rotate, setRot, setAlt, preview, insert, deleteObject, undo, canUndo, hiddenIds, hiddenCount, legibilityWarnings, redraw, nid };
 }
 export type SA = ReturnType<typeof useSmartArt>;

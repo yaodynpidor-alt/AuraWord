@@ -9,14 +9,14 @@ import { buildDocx, readDocx } from "./docx";
 import { useSmartArt } from "./smartart/useSmartArt";
 import { Ruler } from "./Ruler";
 import { WindowControls } from "./WindowControls";
-import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopExists, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
+import { isDesktop, desktopReadPath, desktopPickOpen, desktopPickSave, desktopWrite, desktopInitialFile, desktopOnClose, desktopExists, desktopPaginateDocument, recoveryWrite, recoveryList, recoveryRead, recoveryRemove, recoveryRemoveSync, type RecoveryMeta } from "./desktop";
 import { sanitizeExternal, sanitizeInternal, linkHref } from "./sanitize";
 import { describeLost, USER_DELETED, type KeptPackage } from "./opcKeep";
 import { embedExternalImages } from "./images";
 import { fillFields, fieldSpan, type FieldKind, type FieldValues } from "./fields";
 import { emptyProps, type DocProps } from "./docProps";
 import { newId, signature, parseSnapshot, historyKeyFor, versionStore, recents, hasFsAccess, pickSaveHandle, pickOpenHandle, type DocSnapshot, type FsHandle } from "./session";
-import { paginateEditorDOM, hfForPage, buildPrintPageCss } from "./pagination";
+import { paginateEditorDOM, buildRustDocumentModel, hfForPage, buildPrintPageCss } from "./pagination";
 import { useShapes } from "./shapes/useShapes";
 import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
 import { eqSpan, updateEq } from "./math/equation";
@@ -367,21 +367,38 @@ export default function App() {
     const el = innerRef.current;
     const edEl = ed.ref.current;
     if (!el || !edEl) return;
+    let cancelled = false;
     const calc = () => {
-      try {
-        const res = paginateEditorDOM(edEl, page);
-        const byHeight = Math.max(1, Math.ceil((el.offsetHeight - 2) / pageDims.h));
-        setPages(Math.max(1, res.pageCount, byHeight));
-        setSectionPages(res.sectionPageCounts);
-      } catch {
-        setPages(Math.max(1, Math.ceil((el.offsetHeight - 2) / pageDims.h)));
+      const runTs = () => {
+        if (cancelled) return;
+        try {
+          const res = paginateEditorDOM(edEl, page);
+          setPages(Math.max(1, res.pageCount));
+          setSectionPages(res.sectionPageCounts);
+        } catch {
+          setPages(Math.max(1, Math.ceil((el.offsetHeight - 2) / pageDims.h)));
+        }
+      };
+      if (isDesktop()) {
+        const payload = buildRustDocumentModel(edEl, page, { id: docId.current, title, header: hf.header, footer: hf.footer });
+        desktopPaginateDocument(payload).then((res) => {
+          if (cancelled) return;
+          if (res) {
+            setPages(res.pageCount);
+            setSectionPages(res.sectionPageCounts);
+          } else {
+            runTs();
+          }
+        });
+      } else {
+        runTs();
       }
     };
     calc();
     const ro = new ResizeObserver(calc);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [page, pageDims.h, ed.version]);
+    return () => { cancelled = true; ro.disconnect(); };
+  }, [page, pageDims.h, ed.version, title, hf.header, hf.footer]);
 
   /* ---- selection context (table / image) ---- */
   useEffect(() => {
@@ -705,9 +722,13 @@ export default function App() {
       let kept: KeptPackage | null = null, cms: Comment[] | undefined;
       let pg: Partial<PageSettings> | undefined, hfo: HFState | undefined, pr: Partial<DocProps> | undefined;
       const isDocx = /\.docx$/i.test(f.name);
+      let isFallback = false;
+      let fallbackReason = "";
       if (isDocx) {
         const r = await readDocx(await f.arrayBuffer());
         html = r.html;
+        isFallback = r.fallback === "mammoth";
+        fallbackReason = r.fallbackReason ?? "";
         if (r.page) {
           const matched = r.page.w && r.page.h ? matchPageSize(r.page.w, r.page.h, r.page.landscape) : { size: "A4" as const, landscape: r.page.landscape };
           pg = {
@@ -735,22 +756,26 @@ export default function App() {
         kept = r.kept ?? null;
         cms = r.comments;
         if (r.native && r.unsupported) toast(`Открыто; объектов без поддержки (формулы, надписи, сноски и т. п.): ${r.unsupported}`);
-        else if (r.warnings) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
+        else if (r.warnings && !isFallback) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
         else if (r.smartarts) toast(`Открыт файл; SmartArt импортирован как редактируемые объекты: ${r.smartarts}`);
       } else if (/\.html?$/i.test(f.name)) {
         html = sanitizeExternal(await f.text()); // allowlist sanitizer: scripts, handlers, javascript: URLs, SVG, forms, embeds never reach the editor
       } else html = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
       const name = f.name.replace(/\.[^.]+$/, "");
-      resetTo({ html, title: name, page: pg, hf: hfo, props: { ...(pr ?? {}), title: pr?.title ?? "" }, path: isDocx ? path : null, handle: isDocx ? handle : null, kept, comments: cms });
-      if (kept?.lost.length) info("Часть содержимого файла не поддерживается", <div><p>AuraWord не может сохранить: {describeLost(kept.lost)}.</p><p className="mt-2 text-[#616161]">При сохранении этот файл будет записан без перечисленных частей. Сохраните документ под новым именем (Файл ▸ Сохранить как), чтобы не потерять оригинал.</p></div>);
+      // When falling back to lossy Mammoth import, detach path/handle so Save forces Save As and cannot overwrite the original .docx.
+      resetTo({ html, title: name, page: pg, hf: hfo, props: { ...(pr ?? {}), title: pr?.title ?? "" }, path: isDocx && !isFallback ? path : null, handle: isDocx && !isFallback ? handle : null, kept: isFallback ? null : kept, comments: cms });
+      if (isFallback) {
+        info("Импорт выполнен в упрощённом режиме", <div><p>Нативный парсер DOCX не смог прочитать этот файл ({fallbackReason || "неподдерживаемая структура"}).</p><p className="mt-2 text-[#616161]">Документ открыт через резервный импорт (часть разметки, полей или колонтитулов могла быть утрачена). Привязка к исходному файлу снята, чтобы вы случайно не перезаписали оригинал: используйте «Сохранить как».</p></div>);
+      } else if (kept?.lost.length) info("Часть содержимого файла не поддерживается", <div><p>AuraWord не может сохранить: {describeLost(kept.lost)}.</p><p className="mt-2 text-[#616161]">При сохранении этот файл будет записан без перечисленных частей. Сохраните документ под новым именем (Файл ▸ Сохранить как), чтобы не потерять оригинал.</p></div>);
       if (!isDocx) {
         const extImgs = ed.ref.current?.querySelectorAll("img[src^='http'], img[src^='https']")?.length ?? 0;
         if (extImgs > 0) {
           toast(`В импортированном файле найдены внешние изображения (${extImgs}). Автозагрузка отключена для приватности.`);
         }
       }
-      if (path && isDocx) { recents.add(path); setRecentTick((x) => x + 1); }
+      if (path && isDocx && !isFallback) { recents.add(path); setRecentTick((x) => x + 1); }
       if (!isDocx) toast(`Импортировано из ${f.name}. «Сохранить» запишет документ в новый .docx.`);
+      else if (isFallback) toast("Открыто в упрощённом режиме: " + f.name);
       else toast("Открыт файл " + f.name);
     } catch (e) {
       info("Не удалось открыть файл", <p>{String(e instanceof Error ? e.message : e)}</p>);

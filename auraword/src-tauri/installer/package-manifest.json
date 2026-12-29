@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "productName": "AuraWord",
+  "identifier": "app.auraword.desktop",
+  "defaultInstallDir": {
+    "nsisPerUser": "%LOCALAPPDATA%\\Programs\\AuraWord",
+    "msiPerMachine": "%PROGRAMFILES%\\AuraWord"
+  },
+  "userDataDirs": [
+    "%APPDATA%\\app.auraword.desktop",
+    "%LOCALAPPDATA%\\app.auraword.desktop"
+  ],
+  "requiredFiles": [
+    "auraword.exe"
+  ],
+  "allowedOptionalPatterns": [
+    "uninstall.exe",
+    "WebView2Loader.dll",
+    "LICENSE*",
+    "NOTICE*",
+    "THIRD_PARTY_NOTICES*",
+    "resources/**"
+  ],
+  "forbiddenPatterns": [
+    "src/**",
+    "src-tauri/**",
+    "crates/**",
+    "node_modules/**",
+    "target/**",
+    "tests/**",
+    "scripts/**",
+    "docs/**",
+    "Reference/**",
+    "schemas/**",
+    ".git/**",
+    ".github/**",
+    "*.zip",
+    "*.map",
+    "*.pdb",
+    "*.rs",
+    "*.ts",
+    "*.tsx",
+    "*.log",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "vite.config.ts"
+  ],
+  "notes": [
+    "Frontend assets are embedded into auraword.exe by Tauri v2 release builds (frontendDist: ../dist).",
+    "Only runtime executables, uninstaller, optional WebView2 loader, license notices, and packaged runtime resources belong in the installation directory.",
+    "User documents, templates, settings, and AutoRecover files MUST live outside the installation directory and survive upgrades and default uninstalls."
+  ]
+}

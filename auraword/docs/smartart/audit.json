@@ -30,14 +30,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 5.9px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 5.858139534883721,
-   "minFontLong": 9.787982832618026,
+   "issues": [],
+   "kinds": [],
+   "minFont": 9.844000000000001,
+   "minFontLong": 13.900000000000002,
    "shapes": 14
   },
   {
@@ -46,14 +42,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8,
-   "minFontLong": 7,
+   "issues": [],
+   "kinds": [],
+   "minFont": 12.5,
+   "minFontLong": 8.5,
    "shapes": 24
   },
   {
@@ -62,14 +54,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8,
-   "minFontLong": 8,
+   "issues": [],
+   "kinds": [],
+   "minFont": 11.664000000000001,
+   "minFontLong": 9.664000000000001,
    "shapes": 24
   },
   {
@@ -78,14 +66,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 7.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 7,
-   "minFontLong": 6,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.3,
+   "minFontLong": 8.5,
    "shapes": 24
   },
   {
@@ -94,14 +78,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8,
-   "minFontLong": 8.3,
+   "issues": [],
+   "kinds": [],
+   "minFont": 15.3,
+   "minFontLong": 8.5,
    "shapes": 42
   },
   {
@@ -125,7 +105,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 13.100000000000001,
-   "minFontLong": 5.100000000000001,
+   "minFontLong": 5,
    "shapes": 24
   },
   {
@@ -134,14 +114,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8,
-   "minFontLong": 6,
+   "issues": [],
+   "kinds": [],
+   "minFont": 12.5,
+   "minFontLong": 8,
    "shapes": 24
   },
   {
@@ -174,14 +150,10 @@
    "cat": "list",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.1px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8.1,
-   "minFontLong": 8.1,
+   "issues": [],
+   "kinds": [],
+   "minFont": 19.350000000000005,
+   "minFontLong": 11.850000000000005,
    "shapes": 24
   },
   {
@@ -202,14 +174,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8.042705570291778,
-   "minFontLong": 5.042705570291778,
+   "issues": [],
+   "kinds": [],
+   "minFont": 14.5,
+   "minFontLong": 14.350000000000001,
    "shapes": 23
   },
   {
@@ -230,14 +198,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 7.9px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 7.907,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 17.83454,
+   "minFontLong": 7.5,
    "shapes": 14
   },
   {
@@ -246,14 +210,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 7.9px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 7.907,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 17.83454,
+   "minFontLong": 7.5,
    "shapes": 14
   },
   {
@@ -262,14 +222,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 21.5,
+   "minFontLong": 9,
    "shapes": 13
   },
   {
@@ -305,7 +261,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 10,
-   "minFontLong": 6.407000000000004,
+   "minFontLong": 6.5,
    "shapes": 12
   },
   {
@@ -341,7 +297,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 13.4,
-   "minFontLong": 5.4,
+   "minFontLong": 5,
    "shapes": 23
   },
   {
@@ -353,7 +309,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 13.4,
-   "minFontLong": 5.4,
+   "minFontLong": 5,
    "shapes": 23
   },
   {
@@ -377,7 +333,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 10.5,
-   "minFontLong": 8.704255319148938,
+   "minFontLong": 9,
    "shapes": 23
   },
   {
@@ -386,16 +342,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 53.1px of 21.5px, font 5.0)",
-    "short text shrinks to 8.2px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "text-overflow",
-    "small-text"
-   ],
-   "minFont": 8.176772983114448,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 26.842896,
+   "minFontLong": 9.342896,
    "shapes": 23
   },
   {
@@ -404,16 +354,10 @@
    "cat": "process",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 64.9px of 11.9px, font 5.0)",
-    "short text shrinks to 5.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "text-overflow",
-    "small-text"
-   ],
-   "minFont": 5,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 18.897520661157024,
+   "minFontLong": 6.5,
    "shapes": 23
   },
   {
@@ -449,7 +393,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 15.69030329994095,
-   "minFontLong": 6.19030329994095,
+   "minFontLong": 6,
    "shapes": 24
   },
   {
@@ -494,17 +438,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 8,
-   "issues": [
-    "mid(5): shapes overlap (path/path)",
-    "max(8): shapes overlap (path/path)",
-    "max long: shapes overlap (path/path)",
-    "mid empty: shapes overlap (path/path)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
+   "issues": [],
+   "kinds": [],
    "minFont": 15.947619946484172,
-   "minFontLong": 5.947619946484172,
+   "minFontLong": 6,
    "shapes": 8
   },
   {
@@ -513,17 +450,10 @@
    "cat": "cycle",
    "min": 1,
    "max": 8,
-   "issues": [
-    "mid(5): shapes overlap (path/path)",
-    "max(8): shapes overlap (path/path)",
-    "max long: shapes overlap (path/path)",
-    "mid empty: shapes overlap (path/path)"
-   ],
-   "kinds": [
-    "shape-overlap"
-   ],
+   "issues": [],
+   "kinds": [],
    "minFont": 17.900428487787977,
-   "minFontLong": 6.900428487787977,
+   "minFontLong": 6.5,
    "shapes": 8
   },
   {
@@ -535,7 +465,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 16.830603707434488,
-   "minFontLong": 6.830603707434488,
+   "minFontLong": 6.5,
    "shapes": 23
   },
   {
@@ -547,7 +477,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 15.020960000000006,
-   "minFontLong": 5.047148814644629,
+   "minFontLong": 5.5,
    "shapes": 23
   },
   {
@@ -559,7 +489,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 15.814880000000006,
-   "minFontLong": 6.3195181376392355,
+   "minFontLong": 6.5,
    "shapes": 12
   },
   {
@@ -568,14 +498,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 5.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 5,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 16.076,
+   "minFontLong": 11.733999999999998,
    "shapes": 25
   },
   {
@@ -584,14 +510,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 6.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 6,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 15.076,
+   "minFontLong": 11.733999999999998,
    "shapes": 25
   },
   {
@@ -600,14 +522,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 6.9px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 6.884,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 11.124,
+   "minFontLong": 10.80976,
    "shapes": 49
   },
   {
@@ -616,14 +534,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 6.5px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 6.463999999999999,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 13.4,
+   "minFontLong": 11.315999999999999,
    "shapes": 49
   },
   {
@@ -632,16 +546,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "max long: text overflows its box (needs 53.1px of 24.2px, font 5.0)",
-    "short text shrinks to 5.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "text-overflow",
-    "small-text"
-   ],
-   "minFont": 5,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 10.644000000000002,
+   "minFontLong": 11.495999999999999,
    "shapes": 49
   },
   {
@@ -650,14 +558,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 5.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 5,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 16.076,
+   "minFontLong": 11.733999999999998,
    "shapes": 27
   },
   {
@@ -666,14 +570,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 7.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 7,
-   "minFontLong": 6.5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 9,
+   "minFontLong": 5.5,
    "shapes": 25
   },
   {
@@ -682,14 +582,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 7.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 7,
-   "minFontLong": 6.5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 9,
+   "minFontLong": 5.5,
    "shapes": 25
   },
   {
@@ -698,14 +594,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 7.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 7,
-   "minFontLong": 6.5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 9,
+   "minFontLong": 5.5,
    "shapes": 27
   },
   {
@@ -714,14 +606,10 @@
    "cat": "hierarchy",
    "min": 1,
    "max": 99,
-   "issues": [
-    "short text shrinks to 5.0px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 5,
-   "minFontLong": 8,
+   "issues": [],
+   "kinds": [],
+   "minFont": 9,
+   "minFontLong": 9,
    "shapes": 26
   },
   {
@@ -757,7 +645,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 18.736337349397587,
-   "minFontLong": 7.236337349397587,
+   "minFontLong": 7.5,
    "shapes": 3
   },
   {
@@ -778,15 +666,11 @@
    "cat": "relationship",
    "min": 2,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.8px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8.754545454545454,
-   "minFontLong": 7.754545454545454,
-   "shapes": 23
+   "issues": [],
+   "kinds": [],
+   "minFont": 20.64,
+   "minFontLong": 12.14,
+   "shapes": 17
   },
   {
    "id": "arrDiv",
@@ -794,15 +678,11 @@
    "cat": "relationship",
    "min": 2,
    "max": 99,
-   "issues": [
-    "short text shrinks to 8.8px (<9px legibility floor)"
-   ],
-   "kinds": [
-    "small-text"
-   ],
-   "minFont": 8.754545454545454,
-   "minFontLong": 7.754545454545454,
-   "shapes": 23
+   "issues": [],
+   "kinds": [],
+   "minFont": 20.64,
+   "minFontLong": 12.14,
+   "shapes": 18
   },
   {
    "id": "arrCounter",
@@ -825,7 +705,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 20.412000000000003,
-   "minFontLong": 7.412000000000003,
+   "minFontLong": 7.5,
    "shapes": 7
   },
   {
@@ -837,7 +717,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 18.438461538461546,
-   "minFontLong": 6.438461538461546,
+   "minFontLong": 6.5,
    "shapes": 7
   },
   {
@@ -849,7 +729,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 19.8,
-   "minFontLong": 7.800000000000001,
+   "minFontLong": 8,
    "shapes": 6
   },
   {
@@ -873,7 +753,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 14.612433740963429,
-   "minFontLong": 5.112433740963429,
+   "minFontLong": 5,
    "shapes": 12
   },
   {
@@ -885,7 +765,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 15.890572748078874,
-   "minFontLong": 6.390572748078874,
+   "minFontLong": 6.5,
    "shapes": 23
   },
   {
@@ -942,14 +822,10 @@
    "cat": "pyramid",
    "min": 1,
    "max": 8,
-   "issues": [
-    "max long: text overflows its box (needs 53.1px of 34.7px, font 5.0)"
-   ],
-   "kinds": [
-    "text-overflow"
-   ],
-   "minFont": 9.136374999999997,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 16.7805,
+   "minFontLong": 10.2805,
    "shapes": 8
   },
   {
@@ -958,14 +834,10 @@
    "cat": "pyramid",
    "min": 1,
    "max": 8,
-   "issues": [
-    "max long: text overflows its box (needs 53.1px of 34.7px, font 5.0)"
-   ],
-   "kinds": [
-    "text-overflow"
-   ],
-   "minFont": 9.136374999999997,
-   "minFontLong": 5,
+   "issues": [],
+   "kinds": [],
+   "minFont": 16.7805,
+   "minFontLong": 10.2805,
    "shapes": 8
   },
   {
@@ -1013,7 +885,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 12.7,
-   "minFontLong": 6.199999999999999,
+   "minFontLong": 6,
    "shapes": 24
   },
   {
@@ -1025,7 +897,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 12.7,
-   "minFontLong": 6.199999999999999,
+   "minFontLong": 6,
    "shapes": 24
   },
   {
@@ -1037,7 +909,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 15.256097560975611,
-   "minFontLong": 7.756097560975611,
+   "minFontLong": 8,
    "shapes": 24
   },
   {
@@ -1061,7 +933,7 @@
    "issues": [],
    "kinds": [],
    "minFont": 13.2,
-   "minFontLong": 6.199999999999999,
+   "minFontLong": 6,
    "shapes": 24
   }
  ],

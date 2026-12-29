@@ -16,7 +16,6 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
   const m = readSA(el);
   if (!m) return null;
   const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
-  pkg.addFile(`word/diagrams/data${n}.xml`, keep ? m.imp!.data! : dataXml(m, `rIdSA${n}d`));
   pkg.addFile(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
   pkg.addFile(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
   pkg.addFile(`word/diagrams/colors${n}.xml`, keep ? m.imp!.colors! : colorsXml(m));
@@ -33,8 +32,8 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number): string | 
   if (imgRels.length) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${imgRels.join("")}</Relationships>`);
   pkg.addContentType(`/word/diagrams/data${n}.xml`, CT.data); pkg.addContentType(`/word/diagrams/layout${n}.xml`, CT.layout);
   pkg.addContentType(`/word/diagrams/quickStyle${n}.xml`, CT.style); pkg.addContentType(`/word/diagrams/colors${n}.xml`, CT.colors); pkg.addContentType(`/word/diagrams/drawing${n}.xml`, CT.drawing);
+  // Register relationships before writing data{n}.xml once with the real diagramDrawing relationship ID.
   const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };
-  // the cached drawing is referenced from the data part's dataModelExt relId; it must be a relationship of document.xml
   const dRel = pkg.addRel(REL.drawing, `diagrams/drawing${n}.xml`);
   pkg.addFile(`word/diagrams/data${n}.xml`, keep ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
   return inlineDrawingRun(m, ids, pkg.nextDocPrId());
@@ -151,14 +150,18 @@ export async function loadSAFrag(frag: string, read: (id: string) => Promise<str
 }
 const norm = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
 
-export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import("./types").Comment[]; kept?: import("./opcKeep").KeptPackage; html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; sectionsCount?: number; props?: import("./docProps").DocProps | Partial<import("./docProps").DocProps>; native?: boolean; unsupported?: number }> {
+export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import("./types").Comment[]; kept?: import("./opcKeep").KeptPackage; html: string; warnings: number; smartarts: number; page?: import("./docxRead").ReadResult["page"]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; sectionsCount?: number; props?: import("./docProps").DocProps | Partial<import("./docProps").DocProps>; native?: boolean; unsupported?: number; fallback?: "mammoth"; fallbackReason?: string }> {
   const head = await JSZip.loadAsync(buf.slice(0));
   const dx = await head.file("word/document.xml")?.async("string");
+  let fallbackReason: string | undefined;
   if (dx && !/<w:altChunk\b/.test(dx)) {
     try {
       const r = await readDocxNative(buf, { smartArt: async (frag, read) => { const m = await loadSAFrag(frag, read); return m ? saHTML(m) : null; } });
       return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, headerFirst: r.headerFirst, footerFirst: r.footerFirst, headerEven: r.headerEven, footerEven: r.footerEven, sectionsCount: r.sectionsCount, props: r.props, native: true, unsupported: r.stats.unsupported, kept: r.kept, comments: r.comments };
-    } catch (e) { console.warn("native DOCX import failed, falling back to Mammoth", e); }
+    } catch (e) {
+      fallbackReason = e instanceof Error ? e.message : String(e);
+      console.warn("native DOCX import failed, falling back to Mammoth", e);
+    }
   }
   const zip = await JSZip.loadAsync(buf);
   let docXml = await zip.file("word/document.xml")!.async("string");
@@ -197,5 +200,5 @@ export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import(".
   const r = await mammoth.convertToHtml({ arrayBuffer: await zip.generateAsync({ type: "arraybuffer" }) });
   let html = r.value;
   found.forEach((m, i) => { html = html.replace(new RegExp(`<p>\\s*\\[\\[AWSA:${i}\\]\\]\\s*</p>`), saHTML(m)).replace(`[[AWSA:${i}]]`, saHTML(m)); });
-  return { html, warnings: r.messages.length, smartarts: sa };
+  return { html, warnings: r.messages.length, smartarts: sa, fallback: "mammoth", fallbackReason: fallbackReason ?? "Неподдерживаемая структура документа" };
 }

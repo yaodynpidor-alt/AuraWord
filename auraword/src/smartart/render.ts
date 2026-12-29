@@ -7,7 +7,8 @@ export interface RItem {
   s: Shp; d: string; tf: string; fill: string | null; stops?: [number, string][]; line: string | null; lw: number; dash?: string; opacity: number; fillAlpha: number; gradAngle?: number;
   fx: FxSpec; extrude: number; bevel: number; shadow: number; text: RText | null; img?: string; picPlaceholder: boolean; selectable: boolean;
 }
-export interface Resolved { W: number; H: number; items: RItem[]; n: number; scene?: string; hidden: number }
+export interface LegibilityWarning { nid?: string; text: string; size: number; role: string }
+export interface Resolved { W: number; H: number; items: RItem[]; n: number; scene?: string; hidden: number; legibilityWarnings: LegibilityWarning[]; lowTextCount: number }
 export interface RenderOpts { thumb?: boolean; colors?: string; style?: string; nodes?: SANode[]; noText?: boolean }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -80,7 +81,11 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       if (lines.length) {
         const t = nd?.tx ?? {};
         const bold = t.bold ?? !!s.bold;
-        const fr = fit(lines, Math.max(4, tw), Math.max(4, th), t.size ? t.size : Math.min(s.bullets?.length ? 18 : 32, Math.max(8, th * 0.45)), 5, bold);
+        const maxSz = t.size ? t.size : Math.min(s.bullets?.length ? 18 : 32, Math.max(9, th * 0.45));
+        let fr = fit(lines, Math.max(4, tw), Math.max(4, th), maxSz, t.size ? Math.min(t.size, 5) : 9, bold);
+        if (!t.size && fr.size === 9 && (fr.lines.length * fr.size * 1.18 > th || fr.lines.some((ln) => ln.length > 0 && ln.length * fr.size * 0.52 > tw + 2))) {
+          fr = fit(lines, Math.max(4, tw), Math.max(4, th), 9, 5, bold);
+        }
         const wa = waById(t.wa);
         const ta = t.ta ?? s.ta ?? "c";
         const rtl = m.rtl ? (ta === "l" ? "r" : ta === "r" ? "l" : "c") : ta;
@@ -110,7 +115,14 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     }
   }
   if (m.rtl) for (const it of items) if (it.text) { const t = it.text; const [bx, , bw] = t.box; const mx = W - (bx + bw); t.x = t.ta === "l" ? mx + 2 : t.ta === "r" ? mx + bw - 2 : mx + bw / 2; }
-  return { W, H, items, n, scene: style.scene, hidden: Math.max(0, all.length - vis.length) };
+  const legibilityWarnings: LegibilityWarning[] = [];
+  if (!o.thumb && !o.noText) {
+    for (const it of items) {
+      if (!it.text || it.text.placeholder) continue;
+      if (it.text.size < 9) legibilityWarnings.push({ nid: it.s.nid, text: it.text.lines.join(" ").slice(0, 40), size: it.text.size, role: it.s.role });
+    }
+  }
+  return { W, H, items, n, scene: style.scene, hidden: Math.max(0, all.length - vis.length), legibilityWarnings, lowTextCount: legibilityWarnings.length };
 }
 
 /** serialise a resolved diagram to inline SVG markup (stored in the document and re-created from data-sa on load) */
