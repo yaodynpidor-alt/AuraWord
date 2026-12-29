@@ -1,0 +1,6 @@
+{
+  "name": "AuraWord",
+  "description": "AuraWord desktop word processor — build pipeline and DOCX diagnostics patch AW-003",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

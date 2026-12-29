@@ -1,6 +1,6 @@
 # AuraWord — матрица сравнения с Word Desktop
 
-> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-28**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
+> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-29**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
 > Связанные документы: [FULL_WORD_AUDIT](AURAWORD_FULL_WORD_AUDIT.md) · [FEATURE_MATRIX](AURAWORD_WORD_FEATURE_MATRIX.md) · [ARCHITECTURE_AUDIT](AURAWORD_ARCHITECTURE_AUDIT.md) · [IMPLEMENTATION_PLAN](AURAWORD_IMPLEMENTATION_PLAN.md) · [TEST_MATRIX](AURAWORD_TEST_MATRIX.md) · [SMARTART_FULL_AUDIT](AURAWORD_SMARTART_FULL_AUDIT.md) · [DOCX_COMPATIBILITY_AUDIT](AURAWORD_DOCX_COMPATIBILITY_AUDIT.md)
 
 **Бинарная приёмка: РАБОТАЕТ — 0, НЕ РАБОТАЕТ — 191 из 191.** Положительный статус даётся только при воспроизводимом доказательстве в запущенном Windows EXE и/или целевом редакторе; внутренние категории ниже сохранены как рабочая детализация и приёмку не заменяют.

@@ -23,14 +23,23 @@ npm run build            # dist/index.html
 npm run guard -- --dist  # настоящий проект на месте, нет стартового шаблона в исходниках и в собранном UI
 npm run test:guard       # regression-тест guard
 npm run test:binary      # проверки PE/NSIS/MSI-примитивов (без порогов размера)
+npm run test:build-exe   # проверки BUILD_EXE, PE/RT_VERSION, content fingerprint, provenance, Node engines
+npm run test:xsd         # локальная XSD-валидация ECMA-376 (schemas/ooxml, без сети)
 npm run audit:smartart:strict-all  # строгий аудит 78 макетов (сейчас падает: 56 макетов с дефектами)
 npm run test:e2e && npm run test:shell
 npm run desktop:build    # иконки + tauri build (Windows: EXE, NSIS, MSI)
 cargo fmt --all -- --check && cargo test --workspace && cargo clippy --workspace --all-targets --all-features
 ```
 
-Из корня `npm run build` лишь делегирует в `auraword/` и публикует `dist/index.html`.
+## Однокликовые сценарии (корень репозитория, Windows 10/11)
+
+* `BUILD_EXE.bat` — быстрая инкрементальная сборка только EXE (`artifacts/windows/AuraWord.exe`, без установщиков и без безусловного `npm ci`/`cargo clean`).
+* `BUILD_INSTALLERS.bat` — отдельная финальная сборка с LTO и установщиками NSIS/MSI (`--final --bundle`).
+* `FULL_QA.bat` — полный прогон проверок с честными статусами `PASS` / `FAIL` (код 1) / `BLOCKED` (код 2) / `NOT RUN` и отчётом `artifacts/qa/qa-report.json`.
+
+Из корня `npm run build` лишь делегирует в `auraword/` и публикует `dist/index.html` (это **не** Windows EXE).
 
 ## Статус
 
-Windows EXE в этой сессии **не собирался** (нет Windows) — его создаёт `windows-build.yml`; EXE-smoke-тест (`auraword/scripts/exe-smoke.mjs`) ещё не запускался. Точные результаты — в `auraword/docs/AURAWORD_RESTORATION_REPORT.md`.
+Windows EXE в этой сессии **не собирался** (нет Windows и Rust/Cargo в среде). Подробности патча AW-003 (усиление сборочного пайплайна, структурный анализ XML/OPC в `auraword-core`, безопасность `RecoveryStore`, исправление `FULL_QA.bat` и XSD в CI) — в `auraword/docs/AURAWORD_PATCH_AW003_REPORT.md`.
+

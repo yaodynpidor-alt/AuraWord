@@ -4,6 +4,7 @@
   "version": "0.2.0",
   "description": "Thin wrapper: the real application is in ./auraword (React/Vite UI + Rust core + Tauri shell). These scripts only delegate to it.",
   "scripts": {
+    "dev": "npm --prefix auraword run dev -- --port=3000 --host=0.0.0.0",
     "build": "node scripts/build-root.mjs",
     "test": "npm --prefix auraword test",
     "typecheck": "npm --prefix auraword run typecheck"

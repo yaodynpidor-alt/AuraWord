@@ -41,6 +41,10 @@ jobs:
         run: npx tsc --noEmit
       - name: Unit / round-trip tests (sanitization, OPC, comments, page setup, fields, notes, DOCX, math, shapes, SmartArt)
         run: npm run test:unit
+      - name: Build tooling tests (PE/RT_VERSION, fingerprint, provenance, Node.js engine checks)
+        run: npm run test:build-exe
+      - name: OOXML XSD validation (local schemas, no network)
+        run: npm run test:xsd
       - name: Production build
         run: npm run build
       - name: Guard on the REAL built UI + guard/binary-check regression tests

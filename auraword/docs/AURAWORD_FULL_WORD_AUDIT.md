@@ -1,6 +1,6 @@
 # AuraWord — каталог функций Microsoft Word Desktop (полный аудит)
 
-> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-28**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
+> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-29**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
 > Связанные документы: [FULL_WORD_AUDIT](AURAWORD_FULL_WORD_AUDIT.md) · [FEATURE_MATRIX](AURAWORD_WORD_FEATURE_MATRIX.md) · [ARCHITECTURE_AUDIT](AURAWORD_ARCHITECTURE_AUDIT.md) · [IMPLEMENTATION_PLAN](AURAWORD_IMPLEMENTATION_PLAN.md) · [TEST_MATRIX](AURAWORD_TEST_MATRIX.md) · [SMARTART_FULL_AUDIT](AURAWORD_SMARTART_FULL_AUDIT.md) · [DOCX_COMPATIBILITY_AUDIT](AURAWORD_DOCX_COMPATIBILITY_AUDIT.md)
 
 ## Границы и честность
@@ -10,7 +10,7 @@
 * Облачные функции Microsoft 365 (Copilot, Editor-ИИ, co-authoring, OneDrive AutoSave, Версии OneDrive, Перевод, Диктовка в облаке, магазин надстроек) помечены **EXTERNAL SERVICE** и не считаются обязательными локальными функциями.
 * Столбец «Назначение / поведение / варианты» объединяет назначение, точное поведение и варианты команды.
 
-## Источники (проверены 2026-12-28)
+## Источники (проверены 2026-12-29)
 * **S1** — [ECMA-376 (Ecma International)](https://ecma-international.org/publications-and-standards/standards/ecma-376/)
 * **S2** — [Keyboard shortcuts in Word (Microsoft Support)](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word)
 * **S3** — [[MS-DOCX] commentsEx (Microsoft Learn)](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/a396bd32-6b3a-419a-b2d5-b01a8dec35b7), [CT_CommentEx](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-docx/9660dacc-2ceb-4352-87d2-42ba1184f522)

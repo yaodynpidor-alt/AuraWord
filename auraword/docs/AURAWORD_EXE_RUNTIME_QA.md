@@ -6,6 +6,8 @@
 
 Тесты в Chromium (`test:e2e`, `test:shell` с mocked Tauri IPC), `dist/index.html` и Vite — это не Windows-приёмка и сюда не засчитываются.
 
+> **Обновление AW-003 (2026-12-29, HEAD `2013a01790f1f94e2b1a7fff782947aca745684e`):** Усилены `scripts/build-exe.mjs`, `scripts/lib/build-exe-lib.mjs` (content-hash fingerprint, build provenance, проверка `engines.node` по `package-lock.json`, целостность `node_modules`, структурный парсер PE `RT_VERSION`/`VS_VERSIONINFO`), `FULL_QA.bat` (различение `BLOCKED` exit `2` и `FAIL` exit `1`) и CI (`test:build-exe`, `test:xsd`). Все строки Windows runtime ниже остаются **НЕ РАБОТАЕТ / BLOCKED**, так как реальной Windows-сборки и запуска в этой среде не было. См. [AURAWORD_PATCH_AW003_REPORT.md](AURAWORD_PATCH_AW003_REPORT.md).
+
 Что подготовлено для получения доказательств (после первого Windows-run на новом SHA каждая строка получает ссылку на run, `smoke-report-*.json`, `install-test-*.json`, скриншоты и логи из артефакта `AuraWord-Diagnostics`): см. AURAWORD_WINDOWS_BUILD_FIXES.md §2.3.
 
 | ID | Сценарий | Среда / цель | Ожидаемый результат | Автоматизирован в | Факт | Статус | Причина отказа |

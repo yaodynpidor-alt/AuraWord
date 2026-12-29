@@ -3,7 +3,8 @@
 //!    (a failed backup ABORTS the save), replace with retries (Windows sharing violations / antivirus scanners);
 //!  * `RecoveryStore` — AutoRecover storage in the per-user app-data directory. Every open document owns one
 //!    checksummed recovery file; a clean close/save removes it, so any file found at start-up = unclean shutdown.
-//!    Corrupted recovery files are detected (never loaded) and reported separately.
+//!    Corrupted recovery files are detected (never loaded), retained for possible manual inspection/recovery,
+//!    and reported separately. Explicit deletion of corrupt files is a separate operation.
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -13,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 pub const MAX_FILE: u64 = 512 << 20;
+const HEADER_LEN: usize = 28;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum FileError {
@@ -152,14 +154,22 @@ pub fn atomic_write(target: &Path, data: &[u8]) -> Result<WriteReport, FileError
     })
 }
 
-pub fn read_limited(path: &Path) -> Result<Vec<u8>, FileError> {
-    let meta = fs::metadata(path)
+/// TOCTOU-safe bounded read using a single opened File handle (`max_bytes + 1`).
+pub fn read_limited_with_limit(path: &Path, max_bytes: u64) -> Result<Vec<u8>, FileError> {
+    let f = File::open(path)
         .map_err(|e| FileError::Io(format!("Нет доступа к файлу «{}»: {e}", path.display())))?;
-    if meta.len() > MAX_FILE {
-        return Err(FileError::TooBig(meta.len()));
+    let mut buf = Vec::new();
+    f.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| FileError::Io(format!("Не удалось прочитать «{}»: {e}", path.display())))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(FileError::TooBig(buf.len() as u64));
     }
-    fs::read(path)
-        .map_err(|e| FileError::Io(format!("Не удалось прочитать «{}»: {e}", path.display())))
+    Ok(buf)
+}
+
+pub fn read_limited(path: &Path) -> Result<Vec<u8>, FileError> {
+    read_limited_with_limit(path, MAX_FILE)
 }
 
 /* ------------------------------------------------------------------ AutoRecover ------------------------------------------------------------------ */
@@ -177,7 +187,7 @@ pub struct RecoveryMeta {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct RecoveryList {
     pub entries: Vec<RecoveryMeta>,
-    /// file names of recovery files that failed the integrity check (never loaded)
+    /// file names of recovery files that failed the integrity/size check (never loaded, never auto-deleted)
     pub corrupt: Vec<String>,
 }
 
@@ -197,6 +207,14 @@ fn valid_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+fn valid_corrupt_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.ends_with(".awrec")
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+        && !name.contains("..")
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -220,12 +238,13 @@ impl RecoveryStore {
         }
         Ok(self.dir.join(format!("{id}.awrec")))
     }
-    pub fn write(
+    pub fn write_with_limit(
         &self,
         id: &str,
         title: &str,
         path: Option<&str>,
         payload: &[u8],
+        max_bytes: u64,
     ) -> Result<(), FileError> {
         let target = self.file(id)?;
         let meta = serde_json::to_vec(&RecoveryMeta {
@@ -235,9 +254,18 @@ impl RecoveryStore {
             saved_at: now(),
         })
         .map_err(|e| FileError::Io(e.to_string()))?;
-        let mut buf = Vec::with_capacity(payload.len() + meta.len() + 32);
+        let meta_len_u32 = u32::try_from(meta.len())
+            .map_err(|_| FileError::TooBig(max_bytes.saturating_add(1)))?;
+        let total = HEADER_LEN
+            .checked_add(meta.len())
+            .and_then(|v| v.checked_add(payload.len()))
+            .ok_or_else(|| FileError::TooBig(max_bytes.saturating_add(1)))?;
+        if total as u64 > max_bytes {
+            return Err(FileError::TooBig(total as u64));
+        }
+        let mut buf = Vec::with_capacity(total);
         buf.extend_from_slice(MAGIC);
-        buf.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+        buf.extend_from_slice(&meta_len_u32.to_le_bytes());
         buf.extend_from_slice(&(payload.len() as u64).to_le_bytes());
         buf.extend_from_slice(&fnv1a(&[&meta, payload]).to_le_bytes());
         buf.extend_from_slice(&meta);
@@ -256,29 +284,49 @@ impl RecoveryStore {
         }
         r
     }
+    pub fn write(
+        &self,
+        id: &str,
+        title: &str,
+        path: Option<&str>,
+        payload: &[u8],
+    ) -> Result<(), FileError> {
+        self.write_with_limit(id, title, path, payload, MAX_FILE)
+    }
     fn parse(bytes: &[u8], name: &str) -> Result<(RecoveryMeta, Vec<u8>), FileError> {
         let bad = || FileError::Corrupt(name.into());
-        if bytes.len() < 28 || &bytes[..8] != MAGIC {
+        if bytes.len() < HEADER_LEN || &bytes[..8] != MAGIC {
             return Err(bad());
         }
-        let ml = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
-        let pl = u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
-        let sum = u64::from_le_bytes(bytes[20..28].try_into().unwrap());
-        if bytes.len() != 28 + ml + pl {
+        let ml = u32::from_le_bytes(bytes[8..12].try_into().map_err(|_| bad())?) as usize;
+        let pl_u64 = u64::from_le_bytes(bytes[12..20].try_into().map_err(|_| bad())?);
+        let pl = usize::try_from(pl_u64).map_err(|_| bad())?;
+        let sum = u64::from_le_bytes(bytes[20..28].try_into().map_err(|_| bad())?);
+        let expected = HEADER_LEN
+            .checked_add(ml)
+            .and_then(|v| v.checked_add(pl))
+            .ok_or_else(bad)?;
+        if bytes.len() != expected {
             return Err(bad());
         }
-        let (meta, payload) = bytes[28..].split_at(ml);
+        let (meta, payload) = bytes[HEADER_LEN..].split_at(ml);
         if fnv1a(&[meta, payload]) != sum {
             return Err(bad());
         }
         let m: RecoveryMeta = serde_json::from_slice(meta).map_err(|_| bad())?;
         Ok((m, payload.to_vec()))
     }
-    pub fn read(&self, id: &str) -> Result<(RecoveryMeta, Vec<u8>), FileError> {
+    pub fn read_with_limit(
+        &self,
+        id: &str,
+        max_bytes: u64,
+    ) -> Result<(RecoveryMeta, Vec<u8>), FileError> {
         let f = self.file(id)?;
-        let mut b = Vec::new();
-        File::open(&f)?.take(MAX_FILE).read_to_end(&mut b)?;
+        let b = read_limited_with_limit(&f, max_bytes)?;
         Self::parse(&b, &format!("{id}.awrec"))
+    }
+    pub fn read(&self, id: &str) -> Result<(RecoveryMeta, Vec<u8>), FileError> {
+        self.read_with_limit(id, MAX_FILE)
     }
     pub fn remove(&self, id: &str) -> Result<(), FileError> {
         let f = self.file(id)?;
@@ -288,7 +336,30 @@ impl RecoveryStore {
             Err(e) => Err(e.into()),
         }
     }
-    pub fn list(&self) -> Result<RecoveryList, FileError> {
+    /// Explicitly delete a single corrupt recovery file by its file name (never called automatically on startup).
+    pub fn remove_corrupt(&self, name: &str) -> Result<(), FileError> {
+        if !valid_corrupt_name(name) {
+            return Err(FileError::BadId(name.chars().take(40).collect()));
+        }
+        let target = self.dir.join(name);
+        match fs::remove_file(target) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+    /// Explicitly delete all currently flagged corrupt recovery files.
+    pub fn cleanup_corrupt(&self) -> Result<usize, FileError> {
+        let l = self.list()?;
+        let mut n = 0;
+        for c in &l.corrupt {
+            if self.remove_corrupt(c).is_ok() {
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+    pub fn list_with_limit(&self, max_bytes: u64) -> Result<RecoveryList, FileError> {
         let mut entries = vec![];
         let mut corrupt = vec![];
         for e in fs::read_dir(&self.dir)? {
@@ -297,8 +368,7 @@ impl RecoveryStore {
             if !name.ends_with(".awrec") {
                 continue;
             }
-            match fs::read(e.path())
-                .map_err(FileError::from)
+            match read_limited_with_limit(&e.path(), max_bytes)
                 .and_then(|b| Self::parse(&b, &name))
             {
                 Ok((m, _)) => entries.push(m),
@@ -306,18 +376,18 @@ impl RecoveryStore {
             }
         }
         entries.sort_by(|a, b| b.saved_at.cmp(&a.saved_at).then(a.id.cmp(&b.id)));
+        corrupt.sort();
         Ok(RecoveryList { entries, corrupt })
     }
-    /// delete recovery copies older than `max_age_secs`, keep at most `max_count` newest ones; corrupt files are always removed. Returns the number of deleted files.
+    pub fn list(&self) -> Result<RecoveryList, FileError> {
+        self.list_with_limit(MAX_FILE)
+    }
+    /// Delete VALID recovery copies older than `max_age_secs` or beyond `max_count` newest ones.
+    /// Corrupt files are NEVER deleted automatically so user recovery data cannot vanish silently.
     pub fn cleanup(&self, max_age_secs: u64, max_count: usize) -> Result<usize, FileError> {
         let l = self.list()?;
         let mut n = 0;
         let t = now();
-        for c in &l.corrupt {
-            if fs::remove_file(self.dir.join(c)).is_ok() {
-                n += 1;
-            }
-        }
         for (i, m) in l.entries.iter().enumerate() {
             if i >= max_count || t.saturating_sub(m.saved_at) > max_age_secs {
                 self.remove(&m.id)?;
@@ -371,7 +441,6 @@ mod tests {
         let d = tmpdir("bak");
         let f = d.join("a.docx");
         fs::write(&f, b"orig").unwrap();
-        // a directory squatting on the backup name makes the backup impossible
         fs::create_dir(backup_path(&f)).unwrap();
         assert!(matches!(
             atomic_write(&f, b"new"),
@@ -406,6 +475,17 @@ mod tests {
         assert!(fs::read_to_string(&f).unwrap().starts_with("writer-"));
     }
     #[test]
+    fn read_limited_enforces_exact_boundary_without_toctou() {
+        let d = tmpdir("lim");
+        let f = d.join("data.bin");
+        fs::write(&f, b"12345").unwrap();
+        assert_eq!(read_limited_with_limit(&f, 5).unwrap(), b"12345");
+        assert!(matches!(
+            read_limited_with_limit(&f, 4),
+            Err(FileError::TooBig(_))
+        ));
+    }
+    #[test]
     fn recovery_roundtrip_list_remove() {
         let s = RecoveryStore::new(tmpdir("rec")).unwrap();
         s.write(
@@ -424,33 +504,77 @@ mod tests {
         assert_eq!(m.path.as_deref(), Some("C:\\a.docx"));
         assert_eq!(p, b"{\"html\":\"<p>x</p>\"}");
         s.remove("doc-1").unwrap();
-        s.remove("doc-1").unwrap(); // idempotent
+        s.remove("doc-1").unwrap();
         assert_eq!(s.list().unwrap().entries.len(), 1);
     }
     #[test]
-    fn corrupt_recovery_is_detected_and_never_loaded() {
+    fn recovery_write_and_read_enforce_size_limits() {
+        let s = RecoveryStore::new(tmpdir("rec-lim")).unwrap();
+        assert!(matches!(
+            s.write_with_limit("big", "t", None, b"0123456789abcdef", 64),
+            Err(FileError::TooBig(_))
+        ));
+        s.write_with_limit("ok", "t", None, b"payload", 1024)
+            .unwrap();
+        assert!(matches!(
+            s.read_with_limit("ok", 32),
+            Err(FileError::TooBig(_))
+        ));
+        let l = s.list_with_limit(32).unwrap();
+        assert!(l.entries.is_empty());
+        assert_eq!(l.corrupt, vec!["ok.awrec".to_string()]);
+    }
+    #[test]
+    fn recovery_header_rejects_overflow_and_truncation() {
+        let mut forged = vec![0u8; HEADER_LEN];
+        forged[..8].copy_from_slice(MAGIC);
+        forged[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        forged[12..20].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(matches!(
+            RecoveryStore::parse(&forged, "forged.awrec"),
+            Err(FileError::Corrupt(_))
+        ));
+        assert!(matches!(
+            RecoveryStore::parse(&forged[..10], "trunc.awrec"),
+            Err(FileError::Corrupt(_))
+        ));
+    }
+    #[test]
+    fn corrupt_recovery_is_detected_retained_on_cleanup_and_explicitly_removable() {
         let dir = tmpdir("cor");
         let s = RecoveryStore::new(&dir).unwrap();
         s.write("a", "t", None, b"payload-payload").unwrap();
         let f = dir.join("a.awrec");
         let mut b = fs::read(&f).unwrap();
         let n = b.len();
-        b[n - 3] ^= 0xff; // bit-flip in payload
+        b[n - 3] ^= 0xff;
         fs::write(&f, &b).unwrap();
         assert!(matches!(s.read("a"), Err(FileError::Corrupt(_))));
         fs::write(dir.join("trunc.awrec"), &b[..10]).unwrap();
         let l = s.list().unwrap();
         assert!(l.entries.is_empty());
         assert_eq!(l.corrupt.len(), 2);
-        assert_eq!(s.cleanup(3600, 10).unwrap(), 2);
+        // Automatic cleanup MUST NOT delete corrupt recovery files.
+        assert_eq!(s.cleanup(3600, 10).unwrap(), 0);
+        assert_eq!(s.list().unwrap().corrupt.len(), 2);
+        assert!(dir.join("a.awrec").exists());
+        assert!(dir.join("trunc.awrec").exists());
+        // Explicit corrupt deletion removes them safely.
+        assert_eq!(s.cleanup_corrupt().unwrap(), 2);
         assert!(s.list().unwrap().corrupt.is_empty());
     }
     #[test]
-    fn recovery_ids_cannot_escape_the_directory() {
+    fn recovery_ids_and_corrupt_names_cannot_escape_the_directory() {
         let s = RecoveryStore::new(tmpdir("id")).unwrap();
         for bad in ["../x", "a/b", "a\\b", "", "a.b", &"x".repeat(65)] {
             assert!(
                 matches!(s.write(bad, "t", None, b"x"), Err(FileError::BadId(_))),
+                "{bad}"
+            );
+        }
+        for bad in ["../a.awrec", "sub/a.awrec", "a.txt", "a\\b.awrec"] {
+            assert!(
+                matches!(s.remove_corrupt(bad), Err(FileError::BadId(_))),
                 "{bad}"
             );
         }

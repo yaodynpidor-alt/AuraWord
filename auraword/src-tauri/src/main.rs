@@ -62,7 +62,7 @@ fn recovery_write(
 #[tauri::command]
 fn recovery_list(app: tauri::AppHandle) -> Result<RecoveryList, String> {
     let s = store(&app)?;
-    let _ = s.cleanup(30 * 24 * 3600, 20); // stale (30 days) and excess copies + corrupt files are removed
+    let _ = s.cleanup(30 * 24 * 3600, 20); // stale (30 days) and excess VALID copies are removed; corrupt files are retained
     s.list().map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -75,6 +75,10 @@ fn recovery_read(app: tauri::AppHandle, id: String) -> Result<Response, String> 
 #[tauri::command]
 fn recovery_remove(app: tauri::AppHandle, id: String) -> Result<(), String> {
     store(&app)?.remove(&id).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn recovery_remove_corrupt(app: tauri::AppHandle, name: String) -> Result<(), String> {
+    store(&app)?.remove_corrupt(&name).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -89,7 +93,8 @@ fn main() {
             recovery_write,
             recovery_list,
             recovery_read,
-            recovery_remove
+            recovery_remove,
+            recovery_remove_corrupt
         ])
         .run(tauri::generate_context!())
         .expect("ошибка запуска AuraWord");

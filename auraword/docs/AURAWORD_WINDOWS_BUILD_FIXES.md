@@ -57,3 +57,23 @@
 4. **Upgrade из предыдущей версии, откат MSI, открытие двойным кликом/Open-with из Explorer, single-instance (плагин не подключён — WIN-003), Snap, DPI, несколько мониторов не покрыты** — см. AURAWORD_EXE_RUNTIME_QA.md (все — НЕ РАБОТАЕТ).
 5. Установщики не подписаны; SmartScreen будет предупреждать.
 6. Защита ветки `main` не настроена из этой среды (нужны права администратора репозитория); рекомендация: PR + обязательные checks `CI (checks, tests, E2E)` и `Windows build …` после первого зелёного прогона.
+
+## 5. Патч AW-003 (2026-12-29) — BUILD-001…005, QA-001, XSD в CI
+
+Базовый Git HEAD: `2013a01790f1f94e2b1a7fff782947aca745684e` (ветка `main`, снимок `auraword-project-specifications (1)`).
+
+| Код | Проблема | Решение в AW-003 |
+|---|---|---|
+| BUILD-001 | Противоречивая проверка `st.mtimeMs < tStart - 2000` отвергала валидный неизменившийся EXE после повторного запуска Cargo | Введена модель **build provenance** (`target/aw-build-provenance.json`): `frontendHash`, `rustHash`, `iconSourceHash`, `version`, `profile`, `bundle` объединяются в `buildInputsHash`, сверяемый с `exeSha256`. При совпадении входов и SHA-256 неизменившийся бинарник Cargo принимается как актуальный. При изменении входов перед запуском Cargo удаляется только конечный `target/release/auraword.exe` (не `target/` incremental cache); старый `artifacts/windows/AuraWord.exe` не затрагивается до атомарного переименования `.new`. |
+| BUILD-002 | `fingerprintTree` учитывал только `size + floor(mtimeMs)` | Переведён на детерминированный SHA-256 хэш содержимого файлов (нормализованные пути, сортировка, пропуск `node_modules`/`dist`/`target`/`.git`/`.aw-*-stamp`). Измеренное время на текущем дереве: **9.7 мс** (frontend) + **2.0 мс** (rust). |
+| BUILD-003 | Проверка Node.js `major < 18` пропускала версии, несовместимые с `package-lock.json` | Реализован разбор всех `engines.node` из фактического `package-lock.json` (включая `vite`: `^20.19.0 \|\| >=22.12.0`, `jsdom`: `^20.19.0 \|\| ^22.13.0 \|\| >=24.0.0`) с нормализацией пробелов (`>= 10`). Проверка выполняется до установки зависимостей и до сборки. |
+| BUILD-004 | `hasVersionResource` искал две UTF-16LE подстроки в произвольном месте файла | Реализован структурный парсер PE `IMAGE_DIRECTORY_ENTRY_RESOURCE` → `RT_VERSION (16)` → `VS_VERSIONINFO` (`0xFEEF04BD` + `StringFileInfo` / `StringTable`). Проверяются `ProductName`, `ProductVersion`/`FileVersion` и фиксированная версия. Строки-имитации вне `RT_VERSION` отклоняются. |
+| BUILD-005 | Проверка `node_modules` смотрела только на `vite`, `@tauri-apps/cli` и stamp | `checkRequiredNodeModules` проверяет наличие `package.json` для всех зависимостей из `dependencies`/`devDependencies` и ключевых точек входа; при пропаже любого пакета `planSteps` планирует `npm ci`. |
+| QA-001 | `FULL_QA.bat` отправлял exit code `2` (BLOCKED) в ветку `:fail` | Добавлена ветка `:blocked` с кодом возврата `2` и явным сообщением, что `BLOCKED` не является `FAIL` и не является `PASS`. `full-qa.mjs` записывает `summary` (`pass`, `fail`, `blocked`, `notRun`) в `qa-report.json`. |
+| CI XSD | Локальные XSD-схемы не запускались в `ci.yml` | В `.github/workflows/ci.yml` добавлены шаги `npm run test:build-exe` и `npm run test:xsd` (использует только локальные `schemas/ooxml/`, без сети). |
+
+Проверка в этой среде (Linux, Node `v22.24.0`, без Rust/Windows):
+* `node auraword/scripts/build-exe-test.mjs` — **38 passed, 0 failed** (включая сценарии A–J).
+* `node auraword/scripts/build-exe.mjs --dry-run` — exit `0`, отображает хэши и план кэша.
+* Реальная сборка Windows EXE, повторный warm build, установщики NSIS/MSI и запуск WebView2 — **BLOCKED** (нет Windows и `cargo`/`rustc`).
+

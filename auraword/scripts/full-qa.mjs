@@ -59,7 +59,10 @@ const checks = [
 
 const results = [];
 for (const [name, fn] of checks) {
-  if (only && !name.includes(only)) continue;
+  if (only && !name.includes(only)) {
+    results.push({ name, status: "NOT RUN", detail: `skipped by --only ${only}`, ms: 0 });
+    continue;
+  }
   process.stdout.write(`▶ ${name} … `);
   const t = Date.now(); const r = fn(); const ms = Date.now() - t;
   console.log(`${r.status} (${(ms / 1000).toFixed(1)}s)`);
@@ -67,9 +70,10 @@ for (const [name, fn] of checks) {
   results.push({ name, ...r, ms });
 }
 const count = (s) => results.filter((r) => r.status === s).length;
+const summary = { pass: count("PASS"), fail: count("FAIL"), blocked: count("BLOCKED"), notRun: count("NOT RUN") };
 console.log("\n──────────────── QA SUMMARY ────────────────");
 for (const r of results) console.log(`${r.status.padEnd(8)} ${r.name}`);
-console.log(`PASS ${count("PASS")}   FAIL ${count("FAIL")}   BLOCKED ${count("BLOCKED")}  (BLOCKED = not verified on this machine, NOT a pass)`);
+console.log(`PASS ${summary.pass}   FAIL ${summary.fail}   BLOCKED ${summary.blocked}   NOT RUN ${summary.notRun}  (BLOCKED = cannot run in this environment, NOT a pass and NOT a fail)`);
 const out = path.join(repoRoot, "artifacts", "qa"); fs.mkdirSync(out, { recursive: true });
-fs.writeFileSync(path.join(out, "qa-report.json"), JSON.stringify({ at: new Date().toISOString(), platform: `${os.platform()} ${os.release()}`, node: process.version, results }, null, 2));
-process.exit(count("FAIL") ? 1 : count("BLOCKED") ? 2 : 0);
+fs.writeFileSync(path.join(out, "qa-report.json"), JSON.stringify({ at: new Date().toISOString(), platform: `${os.platform()} ${os.release()}`, node: process.version, summary, results }, null, 2));
+process.exit(summary.fail ? 1 : summary.blocked ? 2 : 0);

@@ -118,12 +118,14 @@ out["AURAWORD_TEST_MATRIX.md"] = HEAD("AuraWord — матрица тестир�
 | **opc-keep (новый)** | \`${TESTS.opc.cmd}\` | ALL PASSED (29) |
 | **comments (новый)** | \`${TESTS.cmt.cmd}\` | ALL PASSED (29) |
 | **pagesetup (новый)** | \`${TESTS.pgs.cmd}\` | ALL PASSED (15) |
-| Rust core | \`cargo fmt -p auraword-core -- --check\`; \`cargo clippy -p auraword-core --all-targets -- -D warnings\`; \`${TESTS.rust.cmd}\` | fmt OK; clippy OK; 15 passed |
-| Rust Tauri-оболочка | \`cargo check -p auraword\` | **НЕ ВЫПОЛНЕНО**: нет pkg-config / GTK / glib в среде (BLOCKED) |
-| UI E2E | \`${TESTS.e2e.cmd}\` | **НЕ ВЫПОЛНЕНО**: нет libnspr4 (BLOCKED) |
-| Windows EXE / NSIS / MSI / Portable | \`npx tauri build\` (CI windows-build.yml) | **НЕ ВЫПОЛНЕНО** (нет Windows) |
+| build tooling (AW-003) | \`npm run test:build-exe\` | PASS (38/38: PE/RT_VERSION, content fingerprint, provenance, Node engines, node_modules, atomic publish, FULL_QA BLOCKED) |
+| Rust core (AW-003) | \`cargo fmt --all -- --check\`; \`cargo clippy --workspace --all-targets --all-features -- -D warnings\`; \`cargo test --workspace\` | **BLOCKED в среде AW-003** (нет \`cargo\`/\`rustc\`; ранее до AW-003: 15 passed) |
+| Rust Tauri-оболочка | \`cargo check -p auraword\` | **BLOCKED** (нет \`cargo\`/\`rustc\` и pkg-config / GTK / glib в среде) |
+| UI E2E | \`${TESTS.e2e.cmd}\` | **BLOCKED в среде AW-003** (Chromium не установлен в \`/ms-playwright/\`) |
+| Desktop shell E2E | \`npm run test:shell\` | 10 статических проверок PASS; браузерная часть **BLOCKED** (нет Chromium) |
+| Windows EXE / NSIS / MSI / Portable | \`BUILD_EXE.bat\` / \`BUILD_INSTALLERS.bat\` / CI \`windows-build.yml\` | **BLOCKED** (нет Windows) |
 | Word Desktop interop | ручной протокол ([TEST-001](AURAWORD_IMPLEMENTATION_PLAN.md#test-001)) | **UNVERIFIED** |
-| XSD-валидация OOXML | \`bash scripts/validate-xsd.sh\` | **НЕ ВЫПОЛНЕНО** (нет xmllint; в CI не подключено — [DOCX-008](AURAWORD_IMPLEMENTATION_PLAN.md#docx-008)) |
+| XSD-валидация OOXML | \`npm run test:xsd\` (локальные \`schemas/ooxml\`, подключено в \`ci.yml\`) | **PASS (12/12)**: 4 негативных отклонены, 6 выходных частей и rev round-trip валидны |
 
 Известное ограничение набора: все DOCX-тесты проверяют круговой путь AuraWord→AuraWord и структуру XML, написанные тем же автором, что и код; они **не доказывают** совместимость с Word.
 

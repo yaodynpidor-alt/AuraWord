@@ -1,12 +1,12 @@
 # AuraWord — матрица тестирования
 
-> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-28**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
+> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-29**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
 > Связанные документы: [FULL_WORD_AUDIT](AURAWORD_FULL_WORD_AUDIT.md) · [FEATURE_MATRIX](AURAWORD_WORD_FEATURE_MATRIX.md) · [ARCHITECTURE_AUDIT](AURAWORD_ARCHITECTURE_AUDIT.md) · [IMPLEMENTATION_PLAN](AURAWORD_IMPLEMENTATION_PLAN.md) · [TEST_MATRIX](AURAWORD_TEST_MATRIX.md) · [SMARTART_FULL_AUDIT](AURAWORD_SMARTART_FULL_AUDIT.md) · [DOCX_COMPATIBILITY_AUDIT](AURAWORD_DOCX_COMPATIBILITY_AUDIT.md)
 
 Столбец **Word Desktop Test**: в этой сессии Microsoft Word Desktop **недоступен** (среда — Linux без Word), поэтому для **каждой** функции значение — **UNVERIFIED (не выполнялось)**. Факт открытия файла в Word нигде не заявляется.
 Столбец **UI Test**: единственный UI-тест проекта (`files-e2e.mjs`, Playwright) в этой сессии **не удалось запустить**: Chromium не стартует без системной библиотеки `libnspr4.so` и прав root. Тест остаётся в CI.
 
-## Тестовые наборы и их реальный результат в этой сессии (2026-12-28)
+## Тестовые наборы и их реальный результат в этой сессии (2026-12-29)
 | Набор | Команда | Результат |
 |---|---|---|
 | TypeScript | `npx tsc --noEmit` | OK |
@@ -20,12 +20,14 @@
 | **opc-keep (новый)** | `npx tsx scripts/opc-keep-test.ts` | ALL PASSED (29) |
 | **comments (новый)** | `npx tsx scripts/comments-test.ts` | ALL PASSED (29) |
 | **pagesetup (новый)** | `npx tsx scripts/pagesetup-test.ts` | ALL PASSED (15) |
-| Rust core | `cargo fmt -p auraword-core -- --check`; `cargo clippy -p auraword-core --all-targets -- -D warnings`; `cargo test -p auraword-core` | fmt OK; clippy OK; 15 passed |
-| Rust Tauri-оболочка | `cargo check -p auraword` | **НЕ ВЫПОЛНЕНО**: нет pkg-config / GTK / glib в среде (BLOCKED) |
-| UI E2E | `npm run build && node scripts/files-e2e.mjs` | **НЕ ВЫПОЛНЕНО**: нет libnspr4 (BLOCKED) |
-| Windows EXE / NSIS / MSI / Portable | `npx tauri build` (CI windows-build.yml) | **НЕ ВЫПОЛНЕНО** (нет Windows) |
+| build tooling (AW-003) | `npm run test:build-exe` | PASS (38/38: PE/RT_VERSION, content fingerprint, provenance, Node engines, node_modules, atomic publish, FULL_QA BLOCKED) |
+| Rust core (AW-003) | `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --all-features -- -D warnings`; `cargo test --workspace` | **BLOCKED в среде AW-003** (нет `cargo`/`rustc`; ранее до AW-003: 15 passed) |
+| Rust Tauri-оболочка | `cargo check -p auraword` | **BLOCKED** (нет `cargo`/`rustc` и pkg-config / GTK / glib в среде) |
+| UI E2E | `npm run build && node scripts/files-e2e.mjs` | **BLOCKED в среде AW-003** (Chromium не установлен в `/ms-playwright/`) |
+| Desktop shell E2E | `npm run test:shell` | 10 статических проверок PASS; браузерная часть **BLOCKED** (нет Chromium) |
+| Windows EXE / NSIS / MSI / Portable | `BUILD_EXE.bat` / `BUILD_INSTALLERS.bat` / CI `windows-build.yml` | **BLOCKED** (нет Windows) |
 | Word Desktop interop | ручной протокол ([TEST-001](AURAWORD_IMPLEMENTATION_PLAN.md#test-001)) | **UNVERIFIED** |
-| XSD-валидация OOXML | `bash scripts/validate-xsd.sh` | **НЕ ВЫПОЛНЕНО** (нет xmllint; в CI не подключено — [DOCX-008](AURAWORD_IMPLEMENTATION_PLAN.md#docx-008)) |
+| XSD-валидация OOXML | `npm run test:xsd` (локальные `schemas/ooxml`, подключено в `ci.yml`) | **PASS (12/12)**: 4 негативных отклонены, 6 выходных частей и rev round-trip валидны |
 
 Известное ограничение набора: все DOCX-тесты проверяют круговой путь AuraWord→AuraWord и структуру XML, написанные тем же автором, что и код; они **не доказывают** совместимость с Word.
 

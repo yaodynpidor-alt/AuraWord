@@ -19,12 +19,21 @@ if errorlevel 1 goto :nopushd
 node "%SCRIPT%" %*
 set "RC=%ERRORLEVEL%"
 popd
+if "%RC%"=="2" goto :blocked
 if not "%RC%"=="0" goto :fail
 
 echo.
-echo Full QA finished: see artifacts\qa\qa-report.json
+echo Full QA finished: ALL CHECKS PASSED (see artifacts\qa\qa-report.json)
 if not defined AURAWORD_NO_PAUSE pause
 exit /b 0
+
+:blocked
+echo.
+echo FULL QA FINISHED WITH BLOCKED CHECKS (no failures).
+echo BLOCKED means a check could not run on this machine - it is NOT a pass and NOT a failure.
+echo See artifacts\qa\qa-report.json for details.
+if not defined AURAWORD_NO_PAUSE pause
+exit /b 2
 
 :noscript
 echo.

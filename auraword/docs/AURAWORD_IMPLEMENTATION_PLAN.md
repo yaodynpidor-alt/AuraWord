@@ -1,6 +1,6 @@
 # AuraWord — план реализации
 
-> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-28**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
+> Сгенерировано `scripts/gen-audit-docs.ts` из `scripts/audit-data/*.txt` — дата генерации и проверки источников: **2026-12-29**. Ручное редактирование этого файла бессмысленно: правьте данные и перегенерируйте.
 > Связанные документы: [FULL_WORD_AUDIT](AURAWORD_FULL_WORD_AUDIT.md) · [FEATURE_MATRIX](AURAWORD_WORD_FEATURE_MATRIX.md) · [ARCHITECTURE_AUDIT](AURAWORD_ARCHITECTURE_AUDIT.md) · [IMPLEMENTATION_PLAN](AURAWORD_IMPLEMENTATION_PLAN.md) · [TEST_MATRIX](AURAWORD_TEST_MATRIX.md) · [SMARTART_FULL_AUDIT](AURAWORD_SMARTART_FULL_AUDIT.md) · [DOCX_COMPATIBILITY_AUDIT](AURAWORD_DOCX_COMPATIBILITY_AUDIT.md)
 
 Правило закрытия: задача закрывается только при выполнении критериев приёмки и зелёных тестах. Статус DONE означает: реализовано в этой сессии **и** покрыто автотестом (но не проверено в Word Desktop).
