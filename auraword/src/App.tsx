@@ -23,6 +23,7 @@ import { eqSpan, updateEq } from "./math/equation";
 import type { MathFormat } from "./math/math";
 import { SADialog, TextPane, SAOverlays, Handles } from "./smartart/ui";
 import { FormatPane } from "./FormatPane";
+import { FormattingMarks } from "./FormattingMarks";
 import { CM, matchPageSize, pageCmOf, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 
 const LS_DOC = "auraword.doc";
@@ -365,6 +366,7 @@ export default function App() {
 
   /* ---- deterministic pagination measurement ---- */
   const innerRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const [sectionPages, setSectionPages] = useState<number[]>([1]);
   useEffect(() => {
     const el = innerRef.current;
@@ -1046,7 +1048,7 @@ export default function App() {
           )}
         </div>
         <div className="tabs-r">
-          <button className={"pill" + (formatPane ? " on" : "")} onClick={() => setFormatPane(!formatPane)} title="Единая панель форматирования объектов"><Icon name="settings" size={14} color="#242424" />Формат</button>
+          <button className={"pill" + (formatPane ? " on" : "")} onClick={() => setFormatPane(!formatPane)} title="Единая панель форматирования объектов"><Icon name="formatPane" size={14} color="#242424" />Формат</button>
           <button className={"pill" + (view.comments ? " on" : "")} onClick={() => toggleView("comments")}><Icon name="comment" size={14} color="#242424" />Примечания</button>
           <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: "Редактирование", review: "Рецензирование", view: "Просмотр" }[mode]}<Icon name="chevD" size={10} /></button>}>
             {(close) => (
@@ -1101,7 +1103,8 @@ export default function App() {
           {view.ruler && <Ruler c={ctx} width={pageDims.w * zoomF} />}
           <div className="page-outer" style={{ width: pageDims.w * zoomF, height: pages * pageDims.h * zoomF }}>
             <div className="page-scale" style={{ width: pageDims.w, transform: `scale(${zoomF})` }}>
-              <div className={"page" + (page.borders ? " bordered" : "")} style={{ width: pageDims.w, minHeight: pages * pageDims.h, background: page.color }} onMouseDown={onSheetMouseDown}>
+              <div ref={pageRef} className={"page" + (page.borders ? " bordered" : "")} style={{ width: pageDims.w, minHeight: pages * pageDims.h, background: page.color }} onMouseDown={onSheetMouseDown}>
+                <FormattingMarks editorRef={ed.ref} pageRef={pageRef} active={view.marks} zoom={zoomF} version={ed.version} />
                 <div ref={innerRef} className="page-inner" style={{ padding: `${m.t * CM}px ${m.r * CM}px ${m.b * CM}px ${m.l * CM}px` }}>
                   <div
                     ref={ed.ref}
