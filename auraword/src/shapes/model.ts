@@ -1,6 +1,6 @@
 /* Floating-object model stored in the editor DOM as  <div class="aw-shape" data-*>  (single source of truth = data-* attributes;
  * the SVG preview is regenerated from them). Groups are <div class="aw-shape aw-group"> with child shapes (coordinates relative to the group). */
-import { shapeSVG, isLinePrst } from "./geometry";
+import { shapeSVG, shapeBevelSVG, isLinePrst } from "./geometry";
 
 export type Wrap = "front" | "behind" | "inline" | "left" | "right";
 export interface D3 { rx: number; ry: number; rz: number; depth: number; bevel: number; mat: string; light: string; persp: number }
@@ -61,6 +61,26 @@ const shade = (hex: string, k: number) => {
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 };
+const shadeSide = (hex: string, k: number) => {
+  const s = (hex || "").trim();
+  let m = /^#?([0-9a-f]{6})$/i.exec(s);
+  let h = m ? m[1] : "";
+  if (!h) {
+    m = /^#?([0-9a-f]{3})$/i.exec(s);
+    if (m) h = m[1].split("").map((ch) => ch + ch).join("");
+  }
+  if (!h) return hex;
+  const n = parseInt(h, 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  // Lift very dark fills softly instead of crushing extruded side walls to pure black
+  if (lum < 0.16) {
+    const t = Math.max(0.1, Math.min(0.32, (k - 0.5) * 0.6));
+    const c = [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v + (255 - v) * t))));
+    return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+  }
+  return shade(hex, k);
+};
 
 /** (re)build the visual of one shape / group from its data-* attributes */
 export function renderShape(el: HTMLElement) {
@@ -81,9 +101,22 @@ export function renderShape(el: HTMLElement) {
   const d3 = p.d3;
   sv.style.transform = ""; sv.style.transformStyle = ""; sv.style.filter = "";
   if (d3) {
-    const layers = d3.depth > 0 ? Math.min(28, Math.max(1, Math.round(d3.depth / 2))) : 0;
-    const back = Array.from({ length: layers }, (_, i) => `<div class="aw-ex" style="transform:translateZ(${-(i + 1) * 2}px)">${one(p.fill === "none" ? "none" : shade(p.fill, 0.62 - (i / Math.max(1, layers)) * 0.12), p.line === "none" ? "none" : shade(p.line, 0.6))}</div>`).join("");
-    html = back + `<div class="aw-ex" style="transform:translateZ(0)">${html}</div>`;
+    const layers = d3.depth > 0 ? Math.min(32, Math.max(1, Math.round(d3.depth / 1.5))) : 0;
+    const stepZ = layers > 0 ? d3.depth / layers : 0;
+    const bright = d3.light === "brightRoom" || d3.light === "flood" || d3.light === "balanced" || d3.light === "soft";
+    const darkRig = d3.light === "harsh" || d3.light === "contrasting";
+    const baseHi = bright ? 0.9 : darkRig ? 0.78 : 0.84;
+    const span = bright ? 0.14 : darkRig ? 0.22 : 0.16;
+    const back = Array.from({ length: layers }, (_, i) => {
+      const k = baseHi - (i / Math.max(1, layers)) * span;
+      const sf = p.fill === "none" ? "none" : shadeSide(p.fill, k);
+      const sl = p.fill !== "none" ? sf : p.line === "none" ? "none" : shadeSide(p.line, Math.max(0.68, k));
+      return `<div class="aw-ex" style="transform:translateZ(${+(-(i + 1) * stepZ).toFixed(2)}px)">${one(sf, sl)}</div>`;
+    }).join("");
+    const bevHtml = d3.bevel > 0 && p.fill !== "none" && !isLinePrst(p.prst)
+      ? `<div class="aw-ex" style="transform:translateZ(0.2px)">${shapeBevelSVG({ prst: p.prst, w: p.w, h: p.h, bevel: d3.bevel, mat: d3.mat, light: d3.light })}</div>`
+      : "";
+    html = back + `<div class="aw-ex" style="transform:translateZ(0)">${html}</div>` + bevHtml;
     sv.style.transformStyle = "preserve-3d";
     const fov = Math.min(120, Math.max(5, d3.persp || 0));
     const perspPx = d3.persp > 0

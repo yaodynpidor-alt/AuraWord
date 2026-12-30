@@ -68,5 +68,49 @@ t("linkHref: bare domains get https://", linkHref("www.example.com") === "https:
   const offenders = ["App.tsx", "Ribbon.tsx", "ContextMenu.tsx"].filter((f) => /href=\\?"\$\{esc\(r\.u\)\}/.test(fs.readFileSync("src/" + f, "utf8")));
   t("lint: no insertHTML of <a href=esc(r.u)> bypassing linkHref", offenders.length === 0, offenders.join(","));
 }
+{ // SmartArt SVG filters: all styles and custom effects must survive internal sanitization without empty/unknown primitives
+  const { defaultModel, SA_STYLES } = await import("../src/smartart/model");
+  const { sampleNodes, layoutById } = await import("../src/smartart/layouts");
+  const { saHTML } = await import("../src/smartart/dom");
+  let filterOk = true;
+  let filterInfo = "";
+  for (const st of SA_STYLES) {
+    const m = defaultModel("process1", sampleNodes(layoutById("process1")), "accent1_2", st.id);
+    m.nodes[0].fill = "#e97132";
+    m.nodes[0].fx = { shadow: "outer", shadowBlur: 4, shadowDist: 5, shadowAngle: 30, shadowColor: "#ff0000", shadowAlpha: 0.6, depth: 8, rotX: 15, rotY: 20 };
+    m.nodes[1].fx = { soft: 5 };
+    m.nodes[2].fx = { glow: "#00ff00", glowSize: 6, glowAlpha: 0.8 };
+    const clean = int(saHTML(m));
+    const doc = new dom.window.DOMParser().parseFromString(clean, "text/html");
+    const filters = Array.from(doc.querySelectorAll("filter"));
+    const empty = filters.filter((f) => f.children.length === 0);
+    const unknown = filters.filter((f) => Array.from(f.querySelectorAll("*")).some((el) => el.localName === "fedropshadow"));
+    if (empty.length || unknown.length || filters.length < 3 || !/e97132/i.test(clean)) {
+      filterOk = false;
+      filterInfo = `style=${st.id} filters=${filters.length} empty=${empty.length} unknown=${unknown.length}`;
+      break;
+    }
+  }
+  t("internal keeps all SmartArt filter primitives and fills (all styles + custom fx)", filterOk, filterInfo);
+  // Regression: extruded/beveled SmartArt surfaces must use smooth rounded gradients and avoid crushing sides to pure black
+  let surfOk = true;
+  let surfInfo = "";
+  for (const sid of ["intense", "polished", "inset", "cartoon", "brick", "metal", "sunset", "birds"]) {
+    const m = defaultModel("process1", sampleNodes(layoutById("process1")), "dark2f", sid);
+    const clean = int(saHTML(m));
+    if (/offset="0\.5" stop-color="#ffffff"\/><stop offset="0\.5" stop-color="#000000"\/>/i.test(clean)) {
+      surfOk = false; surfInfo = `hard 50/50 bevel step in ${sid}`; break;
+    }
+    if (/fill="#000000"/.test(clean) && ["brick", "metal", "sunset", "birds"].includes(sid)) {
+      surfOk = false; surfInfo = `crushed black extrusion in ${sid}`; break;
+    }
+    if (/stroke-width="[68]"/.test(clean) && !/stroke-linejoin="round"/.test(clean)) {
+      surfOk = false; surfInfo = `missing round stroke-linejoin in ${sid}`; break;
+    }
+  }
+  t("SmartArt 3D surfaces use smooth rounded bevels and lit non-black extrusions", surfOk, surfInfo);
+  const legacy = int('<svg xmlns="http://www.w3.org/2000/svg"><defs><filter id="lf"><feDropShadow dx="1" dy="2" stdDeviation="2"/></filter></defs></svg>');
+  t("internal preserves legacy feDropShadow tag when present", /<filter id="lf"><fedropshadow/i.test(legacy), legacy);
+}
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

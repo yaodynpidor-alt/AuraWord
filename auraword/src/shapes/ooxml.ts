@@ -21,10 +21,6 @@ const hex = (c: string) => {
   if (m) return [m[1], m[2], m[3]].map((v) => Math.max(0, Math.min(255, +v)).toString(16).padStart(2, "0")).join("").toUpperCase();
   return "4472C4";
 };
-const darkenHex = (c: string, factor = 0.62) => {
-  const n = parseInt(hex(c), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * factor))).toString(16).padStart(2, "0")).join("").toUpperCase();
-};
 const VALID_LIGHTS = new Set(["legacyFlat1", "legacyFlat2", "legacyFlat3", "legacyFlat4", "legacyNormal1", "legacyNormal2", "legacyNormal3", "legacyNormal4", "legacyHarsh1", "legacyHarsh2", "legacyHarsh3", "legacyHarsh4", "threePt", "balanced", "soft", "harsh", "flood", "contrasting", "morning", "sunrise", "sunset", "chilly", "freezing", "flat", "twoPt", "glow", "brightRoom"]);
 const VALID_MATS = new Set(["legacyMatte", "legacyPlastic", "legacyMetal", "legacyWireframe", "matte", "plastic", "metal", "warmMatte", "translucentPowder", "powder", "dkEdge", "softEdge", "clear", "flat", "softmetal"]);
 const DASH: Record<string, string> = { solid: "solid", dash: "dash", dot: "sysDot" };
@@ -43,7 +39,7 @@ const sp3d = (d: D3, fillColor?: string, lineColor?: string) => {
   const mat = VALID_MATS.has(d.mat) ? d.mat : "matte";
   const bev = d.bevel ? `<a:bevelT w="${Math.round(d.bevel * 12700)}" h="${Math.round(d.bevel * 12700)}" prst="circle"/>` : "";
   const sideBase = fillColor && fillColor !== "none" ? fillColor : lineColor && lineColor !== "none" ? lineColor : "";
-  const extClr = d.depth && sideBase ? `<a:extrusionClr><a:srgbClr val="${darkenHex(sideBase, 0.62)}"/></a:extrusionClr>` : "";
+  const extClr = d.depth && sideBase ? `<a:extrusionClr><a:srgbClr val="${hex(sideBase)}"/></a:extrusionClr>` : "";
   return `<a:sp3d${d.depth ? ` extrusionH="${Math.round(d.depth * 12700)}"` : ""} prstMaterial="${mat}">${bev}${extClr}</a:sp3d>`;
 };
 

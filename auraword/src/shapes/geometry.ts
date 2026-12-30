@@ -192,3 +192,30 @@ export function shapeSVG(o: { prst: string; w: number; h: number; fill: string; 
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible;display:block"><defs>${marker(o.head, "start")}${marker(o.tail, "end")}</defs>${body}</svg>`;
 }
+
+/** Geometry-accurate smooth rounded bevel/sheen overlay for 3D shapes (editor preview & PDF export). */
+export function shapeBevelSVG(o: { prst: string; w: number; h: number; bevel: number; mat?: string; light?: string; inner?: boolean }): string {
+  const { prst, bevel, mat = "matte", light = "threePt", inner = false } = o;
+  if (bevel <= 0 || isOpenPrst(prst) || prst === "custom") return "";
+  const w = Math.max(1, o.w), h = Math.max(1, o.h);
+  const segs = shapeSegs(prst, w, h).filter((s) => s.fill !== false);
+  if (!segs.length) return "";
+  const id = "bv" + ++uid;
+  const clipPaths = segs.map((s) => `<path d="${s.d}"${s.eo ? ' clip-rule="evenodd"' : ""}${s.norm ? ` transform="scale(${f(w / 100)} ${f(h / 100)})"` : ""}/>`).join("");
+  const glossy = mat === "plastic" || mat === "metal" || mat === "softmetal" || mat === "clear";
+  const bright = light === "brightRoom" || light === "flood" || light === "balanced" || light === "soft";
+  const darkSide = light === "harsh" || light === "contrasting" ? 0.28 : bright ? 0.14 : 0.2;
+  const hiTop = glossy ? 0.68 : bright ? 0.56 : 0.48;
+  const sw = Math.max(3, Math.min(12, +(bevel * 1.15).toFixed(1)));
+  const rimStops = `<stop offset="0" stop-color="#ffffff" stop-opacity="${hiTop}"/><stop offset="0.34" stop-color="#ffffff" stop-opacity="${+(hiTop * 0.28).toFixed(2)}"/><stop offset="0.52" stop-color="#ffffff" stop-opacity="0"/><stop offset="0.74" stop-color="#000000" stop-opacity="${+(darkSide * 0.35).toFixed(2)}"/><stop offset="1" stop-color="#000000" stop-opacity="${darkSide}"/>`;
+  const sheenStops = `<stop offset="0" stop-color="#ffffff" stop-opacity="${glossy ? 0.34 : 0.22}"/><stop offset="0.44" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>`;
+  const strokes = segs.map((s) => {
+    const p = `<path d="${s.d}" fill="none" stroke="url(#${id}r)" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"${s.norm ? ' vector-effect="non-scaling-stroke"' : ""}/>`;
+    return s.norm ? `<g transform="scale(${f(w / 100)} ${f(h / 100)})">${p}</g>` : p;
+  }).join("");
+  const sheen = segs.map((s) => `<path d="${s.d}" fill="url(#${id}s)"${s.eo ? ' fill-rule="evenodd"' : ""}${s.norm ? ` transform="scale(${f(w / 100)} ${f(h / 100)})"` : ""}/>`).join("");
+  const defs = `<defs><clipPath id="${id}c">${clipPaths}</clipPath><linearGradient id="${id}r" x1="0" y1="0" x2="0" y2="1">${rimStops}</linearGradient><linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1">${sheenStops}</linearGradient></defs>`;
+  const body = `<g clip-path="url(#${id}c)">${sheen}${strokes}</g>`;
+  if (inner) return defs + body;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible;display:block;pointer-events:none">${defs}${body}</svg>`;
+}

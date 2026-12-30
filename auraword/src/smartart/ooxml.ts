@@ -40,12 +40,6 @@ const hex = (c: string) => {
   return "4472C4";
 };
 const norm360 = (d: number) => ((Math.round((Number.isFinite(d) ? d : 0) * 60000) % 21600000) + 21600000) % 21600000;
-const darkenHex = (c: string, factor = 0.65) => {
-  const h = hex(c);
-  const n = parseInt(h, 16);
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * factor))).toString(16).padStart(2, "0"));
-  return ch.join("").toUpperCase();
-};
 const SA_VALID_MATS = new Set(["legacyMatte", "legacyPlastic", "legacyMetal", "legacyWireframe", "matte", "plastic", "metal", "warmMatte", "translucentPowder", "powder", "dkEdge", "softEdge", "clear", "flat", "softmetal"]);
 const materialOfStyle = (styleId?: string) => {
   if (styleId === "metal") return "metal";
@@ -117,12 +111,12 @@ function nodeSpPr(n: SANode): string {
     const cam = hasPersp
       ? `<a:camera prst="perspectiveFront" fov="${Math.max(60000, Math.min(10800000, Math.round((n.fx.persp ?? 45) * 60000)))}"><a:rot lat="${norm360(n.fx.rotX ?? 0)}" lon="${norm360(n.fx.rotY ?? 0)}" rev="${norm360(n.fx.rotZ ?? 0)}"/></a:camera>`
       : `<a:camera prst="orthographicFront"><a:rot lat="${norm360(n.fx.rotX ?? 0)}" lon="${norm360(n.fx.rotY ?? 0)}" rev="${norm360(n.fx.rotZ ?? 0)}"/></a:camera>`;
-    parts.push(`<a:scene3d>${cam}<a:lightRig rig="threePt" dir="t"/></a:scene3d>`);
+    parts.push(`<a:scene3d>${cam}<a:lightRig rig="balanced" dir="t"/></a:scene3d>`);
   }
   if (n.fx?.bevel || n.fx?.depth) {
     const bev = n.fx.bevel ? `<a:bevelT w="${n.fx.bevel === "hard" ? 127000 : 63500}" h="${n.fx.bevel === "hard" ? 127000 : 63500}" prst="${n.fx.bevel === "hard" ? "angle" : "circle"}"/>` : "";
     const ext = n.fx.depth ? ` extrusionH="${Math.round(n.fx.depth * 12700)}"` : "";
-    const extClr = n.fx.depth && n.fill ? `<a:extrusionClr><a:srgbClr val="${darkenHex(n.fill, 0.62)}"/></a:extrusionClr>` : "";
+    const extClr = n.fx.depth && n.fill ? `<a:extrusionClr><a:srgbClr val="${hex(n.fill)}"/></a:extrusionClr>` : "";
     parts.push(`<a:sp3d${ext} prstMaterial="matte">${bev}${extClr}</a:sp3d>`);
   }
   return parts.length ? `<dgm:spPr>${parts.join("")}</dgm:spPr>` : "<dgm:spPr/>";
@@ -309,12 +303,12 @@ export function styleXml(m: SAModel): string {
   const mat = materialOfStyle(s.id);
   const safeMat = SA_VALID_MATS.has(mat) ? mat : "matte";
   const camXml = s.scene === "birds"
-    ? `<a:camera prst="isometricTopUp"><a:rot lat="${norm360(35)}" lon="${norm360(315)}" rev="0"/></a:camera><a:lightRig rig="threePt" dir="t"/>`
+    ? `<a:camera prst="isometricTopUp"><a:rot lat="${norm360(35)}" lon="${norm360(315)}" rev="0"/></a:camera><a:lightRig rig="balanced" dir="t"/>`
     : s.scene === "sunset"
       ? `<a:camera prst="perspectiveAbove"><a:rot lat="${norm360(18)}" lon="${norm360(345)}" rev="${norm360(-3)}"/></a:camera><a:lightRig rig="sunset" dir="t"/>`
-      : `<a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/>`;
+      : `<a:camera prst="orthographicFront"/><a:lightRig rig="balanced" dir="t"/>`;
   const sp3d = s.bevel
-    ? `<dgm:sp3d${s.extrude ? ` extrusionH="${s.extrude * 12700}"` : ""} prstMaterial="${safeMat}"><a:bevelT w="${s.bevel === 2 ? 127000 : 63500}" h="${s.bevel === 2 ? 127000 : 63500}" prst="${s.bevel === 2 ? "angle" : "circle"}"/></dgm:sp3d>`
+    ? `<dgm:sp3d${s.extrude ? ` extrusionH="${s.extrude * 12700}"` : ""} prstMaterial="${safeMat}"><a:bevelT w="${s.bevel === 2 ? 127000 : 63500}" h="${s.bevel === 2 ? 127000 : 63500}" prst="${s.bevel === 2 ? "softRound" : "circle"}"/></dgm:sp3d>`
     : s.extrude ? `<dgm:sp3d extrusionH="${s.extrude * 12700}" prstMaterial="${safeMat}"/>` : "<dgm:sp3d/>";
   const fontClr = baseMatch && sc.id.endsWith("_1") ? '<a:schemeClr val="dk1"/>' : '<a:schemeClr val="lt1"/>';
   const lbls = LBLS.map((n) => `<dgm:styleLbl name="${n}"><dgm:scene3d>${camXml}</dgm:scene3d>${sp3d}<dgm:txPr/><dgm:style><a:lnRef idx="${s.lineW >= 3 ? 3 : s.lineW >= 1 ? 2 : 1}">${z}</a:lnRef><a:fillRef idx="${s.grad >= 2 ? 3 : s.grad ? 2 : 1}">${z}</a:fillRef><a:effectRef idx="${s.shadow ? 2 : 0}">${z}</a:effectRef><a:fontRef idx="minor">${fontClr}</a:fontRef></dgm:style></dgm:styleLbl>`).join("");
@@ -338,7 +332,7 @@ function arcPts(x1: number, y1: number, rx: number, ry: number, phi: number, fa:
   const t1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry);
   let dt = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
   if (!fs && dt > 0) dt -= 2 * Math.PI; else if (fs && dt < 0) dt += 2 * Math.PI;
-  const n = Math.max(6, Math.ceil(Math.abs(dt) / (Math.PI / 18))), out: Pt[] = [];
+  const n = Math.max(12, Math.ceil(Math.abs(dt) / (Math.PI / 36))), out: Pt[] = [];
   for (let i = 1; i <= n; i++) { const t = t1 + (dt * i) / n; out.push([c * rx * Math.cos(t) - s * ry * Math.sin(t) + cx, s * rx * Math.cos(t) + c * ry * Math.sin(t) + cy]); }
   return out;
 }
@@ -491,7 +485,7 @@ function spEffectsAnd3d(it: RItem, m: SAModel): string {
     fxParts.push('<a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="38000"/></a:prstClr></a:outerShdw>');
   }
   if (fx.shadow === "inner" || (it.shadow === 2 && !fx.shadow)) {
-    fxParts.push('<a:innerShdw blurRad="63500" dist="50800" dir="13500000"><a:prstClr val="black"><a:alpha val="45000"/></a:prstClr></a:innerShdw>');
+    fxParts.push('<a:innerShdw blurRad="63500" dist="50800" dir="13500000"><a:prstClr val="black"><a:alpha val="32000"/></a:prstClr></a:innerShdw>');
   }
   if (fx.glow) fxParts.push(`<a:glow rad="${Math.round((fx.glowSize ?? 6) * 12700)}"><a:srgbClr val="${hex(fx.glow)}"><a:alpha val="${Math.round(Math.max(0, Math.min(1, fx.glowAlpha ?? 0.65)) * 100000)}"/></a:srgbClr></a:glow>`);
   if (fx.reflection) fxParts.push(`<a:reflection blurRad="6350" stA="${Math.round(Math.max(0, Math.min(1, fx.reflAlpha ?? 0.35)) * 100000)}" endA="300" endPos="55000" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>`);
@@ -509,7 +503,7 @@ function spEffectsAnd3d(it: RItem, m: SAModel): string {
   let sp3dXml = "";
   if (hasRot || depthPt > 0 || bevLvl > 0 || hasScene) {
     let cam = `<a:camera prst="orthographicFront"><a:rot lat="${norm360(fx.rotX ?? 0)}" lon="${norm360(fx.rotY ?? 0)}" rev="${norm360(fx.rotZ ?? 0)}"/></a:camera>`;
-    let rig = "threePt";
+    let rig = "balanced";
     if (fx.persp) {
       cam = `<a:camera prst="perspectiveFront" fov="${Math.max(60000, Math.min(10800000, Math.round(fx.persp * 60000)))}"><a:rot lat="${norm360(fx.rotX ?? 0)}" lon="${norm360(fx.rotY ?? 0)}" rev="${norm360(fx.rotZ ?? 0)}"/></a:camera>`;
     } else if (!hasRot && hasScene) {
@@ -524,9 +518,10 @@ function spEffectsAnd3d(it: RItem, m: SAModel): string {
     sceneXml = `<a:scene3d>${cam}<a:lightRig rig="${rig}" dir="t"/></a:scene3d>`;
     if (depthPt > 0 || bevLvl > 0) {
       const mat = materialOfStyle(st.id);
-      const bev = bevLvl > 0 ? `<a:bevelT w="${bevLvl === 2 ? 127000 : 63500}" h="${bevLvl === 2 ? 127000 : 63500}" prst="${bevLvl === 2 ? "angle" : "circle"}"/>` : "";
+      const bevPrst = fx.bevel === "hard" ? "angle" : bevLvl === 2 ? "softRound" : "circle";
+      const bev = bevLvl > 0 ? `<a:bevelT w="${bevLvl === 2 ? 127000 : 63500}" h="${bevLvl === 2 ? 127000 : 63500}" prst="${bevPrst}"/>` : "";
       const extBase = it.fill ?? it.stops?.[0]?.[1] ?? null;
-      const extClr = depthPt > 0 && extBase ? `<a:extrusionClr><a:srgbClr val="${darkenHex(extBase, 0.62)}"/></a:extrusionClr>` : "";
+      const extClr = depthPt > 0 && extBase ? `<a:extrusionClr><a:srgbClr val="${hex(extBase)}"/></a:extrusionClr>` : "";
       sp3dXml = `<a:sp3d${depthPt > 0 ? ` extrusionH="${Math.round(depthPt * 12700)}"` : ""} prstMaterial="${mat}">${bev}${extClr}</a:sp3d>`;
     }
   }

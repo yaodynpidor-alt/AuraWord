@@ -1,4 +1,4 @@
-import { findNode, mix, readable, schemeById, shade, styleById, tint, waById, type FxSpec, type SAModel, type SANode, type WAStyle } from "./model";
+import { findNode, lum, mix, readable, schemeById, shade, styleById, tint, waById, type FxSpec, type SAModel, type SANode, type WAStyle } from "./model";
 import { layoutById, sampleNodes, visibleNodes, type LayoutDef } from "./layouts";
 import { FF, fit, pathOf, textBox, type Shp } from "./shapes";
 
@@ -293,16 +293,18 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     return id;
   };
   const filters = new Set<string>();
+  const dropShadow = (dx: string | number, dy: string | number, blur: string | number, clr: string, alpha: string | number) =>
+    `<feGaussianBlur in="SourceAlpha" stdDeviation="${blur}" result="b"/><feOffset in="b" dx="${dx}" dy="${dy}" result="o"/><feFlood flood-color="${esc(clr)}" flood-opacity="${alpha}" result="c"/><feComposite in="c" in2="o" operator="in" result="sh"/><feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/></feMerge>`;
   const filt = (kind: string, arg = ""): string => {
     const id = `${u}f_${kind}${arg ? "_" + arg.replace(/[^a-z0-9]/gi, "") : ""}`;
     if (filters.has(id)) return id;
     filters.add(id);
-    if (kind === "sh") defs.push(`<filter id="${id}" x="-25%" y="-25%" width="155%" height="170%"><feDropShadow dx="2" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity=".38"/></filter>`);
+    if (kind === "sh") defs.push(`<filter id="${id}" x="-25%" y="-25%" width="155%" height="170%">${dropShadow(2, 3, 2.5, "#000", ".38")}</filter>`);
     if (kind === "cish") {
       const [dx, dy, blur, clr, alpha] = arg.split("|");
-      defs.push(`<filter id="${id}" x="-35%" y="-35%" width="180%" height="190%"><feDropShadow dx="${dx}" dy="${dy}" stdDeviation="${blur}" flood-color="${esc(clr)}" flood-opacity="${alpha}"/></filter>`);
+      defs.push(`<filter id="${id}" x="-35%" y="-35%" width="180%" height="190%">${dropShadow(dx, dy, blur, clr, alpha)}</filter>`);
     }
-    if (kind === "ish") defs.push(`<filter id="${id}" x="-5%" y="-5%" width="110%" height="110%"><feOffset dx="0" dy="3" in="SourceAlpha" result="o"/><feGaussianBlur in="o" stdDeviation="2.5" result="b"/><feComposite in="SourceAlpha" in2="b" operator="out" result="inv"/><feFlood flood-color="#000" flood-opacity=".55" result="c"/><feComposite in="c" in2="inv" operator="in" result="sh"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="sh"/></feMerge></filter>`);
+    if (kind === "ish") defs.push(`<filter id="${id}" x="-5%" y="-5%" width="110%" height="110%"><feOffset dx="0" dy="3" in="SourceAlpha" result="o"/><feGaussianBlur in="o" stdDeviation="2.5" result="b"/><feComposite in="SourceAlpha" in2="b" operator="out" result="inv"/><feFlood flood-color="#000" flood-opacity=".32" result="c"/><feComposite in="c" in2="inv" operator="in" result="sh"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="sh"/></feMerge></filter>`);
     if (kind === "glow") {
       const [clr, rad, alpha] = arg.split("|");
       defs.push(`<filter id="${id}" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="${rad || 5}" result="b"/><feFlood flood-color="${esc(clr)}" flood-opacity="${alpha || ".7"}"/><feComposite in2="b" operator="in" result="g"/><feMerge><feMergeNode in="g"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
@@ -337,10 +339,14 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
       const hasVec = it.exVec && Math.hypot(it.exVec[0], it.exVec[1]) >= 0.04;
       const vx = hasVec ? it.exVec![0] : 0.45;
       const vy = hasVec ? it.exVec![1] : 1;
-      for (let e = Math.min(ex, 16); e > 0; e -= 1.5) {
+      const maxEx = Math.min(ex, 16);
+      const isDark = lum(baseHex) < 0.16;
+      for (let e = maxEx; e > 0; e -= 1) {
+        const t = e / maxEx;
         const dx = rnd(e * vx), dy = rnd(e * vy);
         const exTf = it.tf ? `translate(${dx} ${dy}) ${it.tf}` : `translate(${dx} ${dy})`;
-        parts.push(`<path d="${it.d}" transform="${exTf}" fill="${shade(baseHex, 0.48)}"/>`);
+        const sideClr = isDark ? tint(baseHex, 0.14 + (1 - t) * 0.14) : shade(baseHex, 0.14 + t * 0.16);
+        parts.push(`<path d="${it.d}" transform="${exTf}" fill="${sideClr}" stroke="${sideClr}" stroke-width="0.6" stroke-linejoin="round"/>`);
       }
     }
     if (fx.reflection && (it.fill || it.pattern)) parts.push(`<path d="${it.d}" transform="${it.tf ? it.tf + " " : ""}translate(0 ${rnd(2 * s.y + s.h + 3)}) scale(1 -1)" fill="${fillAttr}" opacity="${rnd(fx.reflAlpha ?? 0.22)}"/>`);
@@ -352,10 +358,17 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     } else {
       parts.push(`<path d="${it.d}"${tfA} ${base}${fid ? ` filter="url(#${fid})"` : ""}/>`);
       const bev = fx.bevel === "hard" ? 2 : fx.bevel === "soft" ? 1 : it.bevel;
-      if (bev && it.fill) {
-        const cid = `${u}c${k}`, bg = grad([[0, "#ffffff"], [0.5, "#ffffff"], [0.5, "#000000"], [1, "#000000"]]);
+      if (bev && (it.fill || it.stops)) {
+        const cid = `${u}c${k}`;
+        const rimStops: [number, string, number][] = bev === 2
+          ? [[0, "#ffffff", 0.62], [0.32, "#ffffff", 0.18], [0.5, "#ffffff", 0], [0.7, "#000000", 0.1], [1, "#000000", 0.26]]
+          : [[0, "#ffffff", 0.54], [0.36, "#ffffff", 0.14], [0.52, "#ffffff", 0], [0.74, "#000000", 0.06], [1, "#000000", 0.18]];
+        const sheenStops: [number, string, number][] = [[0, "#ffffff", bev === 2 ? 0.3 : 0.26], [0.42, "#ffffff", 0], [1, "#ffffff", 0]];
+        const bg = grad(rimStops, 90);
+        const sg = grad(sheenStops, 90);
         defs.push(`<clipPath id="${cid}"><path d="${it.d}"${tfA}/></clipPath>`);
-        parts.push(`<path d="${it.d}"${tfA} fill="none" stroke="url(#${bg})" stroke-opacity="${bev === 2 ? 0.38 : 0.22}" stroke-width="${bev === 2 ? 7 : 4}" clip-path="url(#${cid})"/>`);
+        parts.push(`<path d="${it.d}"${tfA} fill="none" stroke="url(#${bg})" stroke-width="${bev === 2 ? 8 : 6}" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#${cid})"/>`);
+        parts.push(`<path d="${it.d}"${tfA} fill="url(#${sg})" clip-path="url(#${cid})"/>`);
       }
       if (it.img || it.picPlaceholder) {
         const isMirrored = it.tf.includes("scale(-1 1)");

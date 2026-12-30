@@ -12,7 +12,7 @@ import { pageCmOf, type PageSettings } from "./types";
 import { readShape } from "./shapes/model";
 import { readSA } from "./smartart/dom";
 import { resolve as resolveSA, toSVG as saToSVG } from "./smartart/render";
-import { shapeSVG } from "./shapes/geometry";
+import { shapeSVG, shapeBevelSVG } from "./shapes/geometry";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escA = (s: string) => esc(s).replace(/"/g, "&quot;");
@@ -662,14 +662,14 @@ function renderShapeToFlatSvg(el: HTMLElement): { url: string; w: number; h: num
       const sc = focal > 0 ? focal / Math.max(80, focal - zOff * R[8]) : 1;
       const lx = i * stepDepth * stepX * sc;
       const ly = i * stepDepth * stepY * sc;
-      const k = 0.52 + (1 - i / Math.max(1, totalLayers)) * 0.2;
+      const k = 0.68 + (1 - i / Math.max(1, totalLayers)) * 0.2;
       const sf = p.fill === "none" ? "none" : shadeHex(p.fill, k);
-      const sl = p.line === "none" ? "none" : shadeHex(p.line, 0.5);
+      const sl = p.fill !== "none" ? sf : p.line === "none" ? "none" : shadeHex(p.line, Math.max(0.68, k));
       layers.push(`<g transform="${faceMat(lx, ly, sc)}">${innerBody(sf, sl)}</g>`);
     };
 
     const frontBev = bevel > 0 && p.fill !== "none"
-      ? `<rect x="1.5" y="1.5" width="${Math.max(2, w - 3)}" height="${Math.max(2, h - 3)}" rx="4" fill="none" stroke="#ffffff" stroke-opacity="0.38" stroke-width="${Math.min(6, +(bevel * 0.55).toFixed(1))}"/>`
+      ? shapeBevelSVG({ prst: p.prst, w, h, bevel, mat: d3?.mat, light: d3?.light, inner: true })
       : "";
 
     const stEl = el.querySelector(":scope > .aw-st") as HTMLElement | null;
@@ -711,7 +711,7 @@ function renderShapeToFlatSvg(el: HTMLElement): { url: string; w: number; h: num
       stack += layers.join("");
     }
     const outerTf = `translate(${cx} ${cy})${p.rot ? ` rotate(${+p.rot.toFixed(2)})` : ""}`;
-    const defs = p.shadow ? `<defs><filter id="sh" x="-35%" y="-35%" width="170%" height="170%"><feDropShadow dx="3" dy="4" stdDeviation="2.5" flood-color="#000" flood-opacity=".38"/></filter></defs>` : "";
+    const defs = p.shadow ? `<defs><filter id="sh" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="b"/><feOffset in="b" dx="3" dy="4" result="o"/><feFlood flood-color="#000" flood-opacity=".38" result="c"/><feComposite in="c" in2="o" operator="in" result="sh"/><feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>` : "";
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs}<g${p.shadow ? ' filter="url(#sh)"' : ""} transform="${outerTf}">${stack}</g></svg>`;
     const b64 = btoa(unescape(encodeURIComponent(svg)));
     return { url: `data:image/svg+xml;base64,${b64}`, w: W, h: H };
