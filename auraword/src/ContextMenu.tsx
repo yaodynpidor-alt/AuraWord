@@ -542,7 +542,6 @@ function shapeMenu(c: AppCtx, box: HTMLElement): MenuEntry[] {
     sep,
     { label: "Обтекание текстом", icon: "justify", sub: wrapMenu(c, box) },
     { label: "На передний план", onClick: () => order(c, box, true) }, { label: "На задний план", onClick: () => order(c, box, false) },
-    { label: "Сгруппировать", disabled: true, hint: "не реализовано" }, { label: "Разгруппировать", disabled: true, hint: "не реализовано" },
     sep,
     { label: "Размер и положение…", icon: "size", onClick: () => sizeDialog(c, box, (w, h) => { box.style.width = w + "px"; box.style.minHeight = h + "px"; }) },
     { label: "Формат фигуры…", icon: "shapes", onClick: () => c.ask("Формат фигуры", [{ key: "fill", label: "Заливка", type: "color", value: "#ffffff" }, { key: "lc", label: "Цвет контура", type: "color", value: "#000000" }, { key: "lw", label: "Толщина контура (пикс.)", type: "number", value: "1" }, { key: "sh", label: "Тень", type: "check", value: "" }, { key: "tc", label: "Цвет текста", type: "color", value: "#000000" }]).then((r) => { if (!r) return; box.style.background = r.fill; box.style.border = `${r.lw}px solid ${r.lc}`; box.style.boxShadow = r.sh ? "3px 4px 8px rgba(0,0,0,.35)" : ""; box.style.color = r.tc; bump(c); }) },

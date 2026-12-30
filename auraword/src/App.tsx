@@ -55,6 +55,7 @@ import { injectStyleSheet, type DocStyle } from "./stylesStore";
 import { FormattingMarks } from "./FormattingMarks";
 import { TableTools } from "./TableTools";
 import { CM, matchPageSize, pageCmOf, type DocViewMode, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
+import { UI_LANG_OPTIONS, dictStateLabel, t, tabLabel, type UiLang } from "./i18n";
 
 const LS_DOC = "auraword.doc";
 const DEFAULT_PAGE: PageSettings = { size: "A4", landscape: false, margins: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, columns: 1, color: "#ffffff", borders: false, lineNumbers: false };
@@ -392,6 +393,7 @@ export default function App() {
   const [mailDs, setMailDsState] = useState<MailDataset>(() => mailStore.load());
   const setMailDs = (d: MailDataset) => { setMailDsState(d); mailStore.save(d); };
   const [mailPreview, setMailPreview] = useState(false);
+  const [mailMode, setMailMode] = useState<"letters" | "email" | "catalog">("letters");
   const [mailIndex, setMailIndex] = useState(0);
   const [mailRecipOpen, setMailRecipOpen] = useState(false);
   const [mailRulesOpen, setMailRulesOpen] = useState(false);
@@ -1269,7 +1271,7 @@ export default function App() {
       } else if (keyTipsOn && !e.ctrlKey && !e.metaKey && !inField) {
         const ktMap: Record<string, string> = { f: "Файл", h: "Главная", n: "Вставка", g: "Конструктор", p: "Макет", s: "Ссылки", m: "Рассылки", r: "Рецензирование", w: "Вид", l: "Разработчик", y: "Справка" };
         const hit = ktMap[k];
-        if (hit) {
+        if (hit && (hit === "Файл" || !(wordOptions.ribbon.hiddenTabs ?? []).includes(hit))) {
           e.preventDefault();
           setKeyTipsOn(false);
           if (hit === "Файл") setBackstageTab("info");
@@ -1503,6 +1505,14 @@ export default function App() {
       injectDocStyleSet(setId);
       toast("Набор стилей применён");
     },
+    uiLang: wordOptions.language.uiLang,
+    setUiLang: (nextLang: UiLang) => {
+      const next: WordOptions = { ...wordOptions, language: { ...wordOptions.language, uiLang: nextLang } };
+      optionsStore.save(next);
+      setWordOptions(next);
+    },
+    mailMode,
+    setMailMode,
     openThemeEditorModal: (t = "colors") => setThemeEditorTab(t),
     setDefaultTheme: () => {
       designStore.setDefaultTheme(activeThemeId, activeStyleSetId);
@@ -1623,10 +1633,20 @@ export default function App() {
     return () => document.removeEventListener("selectionchange", onSel);
   }, [ed.ref]);
 
+  const uiLang: UiLang = wordOptions.language.uiLang;
+  useEffect(() => {
+    document.documentElement.lang = uiLang;
+  }, [uiLang]);
+
   const hiddenTabs = new Set(wordOptions.ribbon.hiddenTabs ?? []);
-  const tabsToShow = [...TABS.filter((t) => t === "Файл" || !hiddenTabs.has(t)), ...(view.headers ? ["Колонтитулы"] : []), ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
+  useEffect(() => {
+    if (tab !== "Файл" && TABS.includes(tab) && (wordOptions.ribbon.hiddenTabs ?? []).includes(tab)) {
+      setTab("Главная");
+    }
+  }, [tab, wordOptions.ribbon.hiddenTabs]);
+
+  const tabsToShow = [...TABS.filter((tb) => tb === "Файл" || !hiddenTabs.has(tb)), ...(view.headers ? ["Колонтитулы"] : []), ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
   const KEYTIP_LABELS: Record<string, string> = { "Файл": "F", "Главная": "H", "Вставка": "N", "Конструктор": "G", "Макет": "P", "Ссылки": "S", "Рассылки": "M", "Рецензирование": "R", "Вид": "W", "Разработчик": "L", "Справка": "Y" };
-  const dictLabel: Record<DictState, string> = { ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" };
   const langLabel = { "ru-RU": "Русский", "de-DE": "Deutsch", "en-US": "English" }[dict.lang];
 
   return (
@@ -1673,32 +1693,49 @@ export default function App() {
           <rect x="2.5" y="6" width="12" height="12" rx="2.5" fill="none" stroke="rgba(255,255,255,.22)" strokeWidth="0.75" />
           <path d="M4.8 8.8l1.6 6.4h1.3l1.1-4.1 1.1 4.1h1.3l1.6-6.4h-1.4l-.9 4.3-1.1-4.3H8.2l-1.1 4.3-.9-4.3z" fill="#fff" />
         </svg></span>
-        <button className="doc-title" onClick={() => ask("Переименовать", [{ key: "n", label: "Имя документа", value: title }]).then((r) => r?.n && setTitle(r.n))} title={(docPath ?? "Документ не сохранён на диск") + " — нажмите, чтобы переименовать"}>{title}{fileDirty ? " •" : ""}</button>
-        <span className="save-ic" title={saveState === "dirty" ? "Есть несохранённые изменения (копия автовосстановления обновляется автоматически). Ctrl+S — сохранить" : docPath ? "Все изменения сохранены в файл" : "Нет несохранённых изменений"}><Icon name="cloudOk" size={18} color={saveState === "dirty" ? "#c27b00" : "#2f8f4d"} /></span>
+        <button className="doc-title" onClick={() => ask(t(uiLang, "renameTitle"), [{ key: "n", label: t(uiLang, "docName"), value: title }]).then((r) => r?.n && setTitle(r.n))} title={(docPath ?? title) + " — " + t(uiLang, "renameTitle")}>{title}{fileDirty ? " •" : ""}</button>
+        <span className="save-ic" title={saveState === "dirty" ? t(uiLang, "unsavedHint") : docPath ? t(uiLang, "savedFileHint") : t(uiLang, "noUnsavedHint")}><Icon name="cloudOk" size={18} color={saveState === "dirty" ? "#c27b00" : "#2f8f4d"} /></span>
         <div className="cmd-search-wrap">
           <div className="cmd-search">
             <Icon name="search" size={15} color="#616161" />
-            <input id="cmd-search" placeholder="Поиск инструментов, справки и другого (Alt + Q)" value={cmdQ} onChange={(e) => setCmdQ(e.target.value)} onFocus={() => setCmdOpen(true)} onBlur={() => setTimeout(() => setCmdOpen(false), 150)} />
+            <input id="cmd-search" placeholder={t(uiLang, "searchPlaceholder")} value={cmdQ} onChange={(e) => setCmdQ(e.target.value)} onFocus={() => setCmdOpen(true)} onBlur={() => setTimeout(() => setCmdOpen(false), 150)} />
           </div>
           {cmdOpen && (
             <div className="cmd-list">
-              {cmdRes.length ? cmdRes.map(([n, f]) => <button key={n} className="menu-item" onMouseDown={(e) => { e.preventDefault(); f(); setCmdQ(""); setCmdOpen(false); }}><span className="mi-label">{n}</span></button>) : <div className="menu-head">Ничего не найдено</div>}
+              {cmdRes.length ? cmdRes.map(([n, f]) => <button key={n} className="menu-item" onMouseDown={(e) => { e.preventDefault(); f(); setCmdQ(""); setCmdOpen(false); }}><span className="mi-label">{n}</span></button>) : <div className="menu-head">{t(uiLang, "nothingFound")}</div>}
             </div>
           )}
         </div>
         <div className="flex-1 self-stretch" data-tauri-drag-region />
-        <Pop align="right" trigger={({ toggle }) => <button className="top-icon" onClick={toggle} title="Параметры"><Icon name="settings" size={20} color="#424242" /></button>}>
+        <Pop align="right" trigger={({ toggle }) => <button className="top-icon" onClick={toggle} title={t(uiLang, "settings")}><Icon name="settings" size={20} color="#424242" /></button>}>
           {(close) => (
-            <div style={{ width: 280 }}>
-              <div className="menu-head">Параметры</div>
-              <MenuItem label="Проверка орфографии при вводе" checked={spell} onClick={() => setSpell(!spell)} />
-              <MenuItem label="Знаки форматирования" checked={view.marks} onClick={() => toggleView("marks")} />
-              <MenuItem label="Линейка" checked={view.ruler} onClick={() => toggleView("ruler")} />
-              <MenuItem label="Особый колонтитул на 1-й стр." checked={!!page.titlePg} onClick={() => setPage({ titlePg: !page.titlePg })} />
-              <MenuItem label="Разные для чётных и нечётных" checked={!!page.evenOddHeaders} onClick={() => setPage({ evenOddHeaders: !page.evenOddHeaders })} />
-              <MenuItem label="Автозамена и автоформат…" onClick={() => { setAutoCorrectOpen(true); close(); }} />
+            <div style={{ width: 290 }}>
+              <div className="menu-head">{t(uiLang, "uiLanguage")}</div>
+              <div style={{ display: "flex", gap: 4, padding: "2px 10px 6px" }}>
+                {UI_LANG_OPTIONS.map((o) => (
+                  <button
+                    key={o.code}
+                    type="button"
+                    className={"btn" + (uiLang === o.code ? " primary" : "")}
+                    style={{ flex: 1, padding: "3px 6px", fontSize: 12 }}
+                    onClick={() => ctx.setUiLang(o.code)}
+                  >
+                    {o.short}
+                  </button>
+                ))}
+              </div>
               <MenuSep />
-              <MenuItem icon="trash" label="Очистить локальные данные (автосохранение и версии)" onClick={() => { localStorage.removeItem(LS_DOC); versionStore.clearAll(); toast("Локальные данные удалены"); close(); }} />
+              <div className="menu-head">{t(uiLang, "settings")}</div>
+              <MenuItem label={t(uiLang, "spellCheckTyping")} checked={spell} onClick={() => setSpell(!spell)} />
+              <MenuItem label={t(uiLang, "formattingMarks")} checked={view.marks} onClick={() => toggleView("marks")} />
+              <MenuItem label={t(uiLang, "ruler")} checked={view.ruler} onClick={() => toggleView("ruler")} />
+              <MenuItem label={t(uiLang, "vRuler")} checked={!!view.vRuler} onClick={() => toggleView("vRuler")} />
+              <MenuItem label={t(uiLang, "titlePg")} checked={!!page.titlePg} onClick={() => setPage({ titlePg: !page.titlePg })} />
+              <MenuItem label={t(uiLang, "evenOddHf")} checked={!!page.evenOddHeaders} onClick={() => setPage({ evenOddHeaders: !page.evenOddHeaders })} />
+              <MenuItem label={t(uiLang, "autoCorrect")} onClick={() => { setAutoCorrectOpen(true); close(); }} />
+              <MenuItem icon="settings" label={t(uiLang, "moreOptions")} onClick={() => { setBackstageTab("options"); close(); }} />
+              <MenuSep />
+              <MenuItem icon="trash" label={t(uiLang, "clearLocalData")} onClick={() => { localStorage.removeItem(LS_DOC); versionStore.clearAll(); toast(t(uiLang, "localDataCleared")); close(); }} />
             </div>
           )}
         </Pop>
@@ -1708,39 +1745,39 @@ export default function App() {
       {/* ===== tabs ===== */}
       <nav className="tabs no-print">
         <div className="tabs-l">
-          {tabsToShow.map((t) =>
-            t === "Файл" ? (
-              <button key={t} className="tab" style={{ position: "relative" }} onClick={() => setBackstageTab("info")}>
-                {t}
-                {keyTipsOn && KEYTIP_LABELS[t] && <span className="keytip-badge">{KEYTIP_LABELS[t]}</span>}
+          {tabsToShow.map((tb) =>
+            tb === "Файл" ? (
+              <button key={tb} className="tab" style={{ position: "relative" }} onClick={() => setBackstageTab("info")}>
+                {tabLabel(uiLang, tb)}
+                {keyTipsOn && KEYTIP_LABELS[tb] && <span className="keytip-badge">{KEYTIP_LABELS[tb]}</span>}
               </button>
             ) : (
-              <button key={t} className={"tab" + (tab === t ? " active" : "") + (t === "Таблица" || t === "Рисунок" || t === "Конструктор SmartArt" || t === "Формат" || t === "Формат фигуры" || t === "Колонтитулы" ? " ctx" : "")} style={{ position: "relative" }} onClick={() => setTab(t)}>
-                {t}
-                {keyTipsOn && KEYTIP_LABELS[t] && <span className="keytip-badge">{KEYTIP_LABELS[t]}</span>}
+              <button key={tb} className={"tab" + (tab === tb ? " active" : "") + (tb === "Таблица" || tb === "Рисунок" || tb === "Конструктор SmartArt" || tb === "Формат" || tb === "Формат фигуры" || tb === "Колонтитулы" ? " ctx" : "")} style={{ position: "relative" }} onClick={() => setTab(tb)}>
+                {tabLabel(uiLang, tb)}
+                {keyTipsOn && KEYTIP_LABELS[tb] && <span className="keytip-badge">{KEYTIP_LABELS[tb]}</span>}
               </button>
             )
           )}
         </div>
         <div className="tabs-r">
-          <button className={"pill" + (formatPane ? " on" : "")} onClick={() => setFormatPane(!formatPane)} title="Единая панель форматирования объектов"><Icon name="formatPane" size={14} color="#242424" />Формат</button>
-          <button className={"pill" + (view.comments ? " on" : "")} onClick={() => toggleView("comments")}><Icon name="comment" size={14} color="#242424" />Примечания</button>
-          <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: "Редактирование", review: "Рецензирование", view: "Просмотр" }[mode]}<Icon name="chevD" size={10} /></button>}>
+          <button className={"pill" + (formatPane ? " on" : "")} onClick={() => setFormatPane(!formatPane)} title={t(uiLang, "format")}><Icon name="formatPane" size={14} color="#242424" />{t(uiLang, "format")}</button>
+          <button className={"pill" + (view.comments ? " on" : "")} onClick={() => toggleView("comments")}><Icon name="comment" size={14} color="#242424" />{t(uiLang, "comments")}</button>
+          <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: t(uiLang, "modeEdit"), review: t(uiLang, "modeReview"), view: t(uiLang, "modeView") }[mode]}<Icon name="chevD" size={10} /></button>}>
             {(close) => (
               <div style={{ width: 290 }}>
-                <MenuItem icon="pencil" label={<span><b>Редактирование</b><br /><span className="text-[11px] text-[#616161]">Редактирование, форматирование документа</span></span>} checked={false} onClick={() => { applyMode("edit"); close(); }} />
-                <MenuItem icon="track" label={<span><b>Рецензирование</b><br /><span className="text-[11px] text-[#616161]">Предложение правок (исправления вкл.)</span></span>} onClick={() => { applyMode("review"); close(); }} />
-                <MenuItem icon="immersive" label={<span><b>Просмотр</b><br /><span className="text-[11px] text-[#616161]">Только чтение</span></span>} onClick={() => { applyMode("view"); close(); }} />
+                <MenuItem icon="pencil" label={<span><b>{t(uiLang, "modeEdit")}</b><br /><span className="text-[11px] text-[#616161]">{t(uiLang, "modeEditDesc")}</span></span>} checked={false} onClick={() => { applyMode("edit"); close(); }} />
+                <MenuItem icon="track" label={<span><b>{t(uiLang, "modeReview")}</b><br /><span className="text-[11px] text-[#616161]">{t(uiLang, "modeReviewDesc")}</span></span>} onClick={() => { applyMode("review"); close(); }} />
+                <MenuItem icon="immersive" label={<span><b>{t(uiLang, "modeView")}</b><br /><span className="text-[11px] text-[#616161]">{t(uiLang, "modeViewDesc")}</span></span>} onClick={() => { applyMode("view"); close(); }} />
               </div>
             )}
           </Pop>
-          <Pop align="right" trigger={({ toggle }) => <button className="pill primary" onClick={toggle}><Icon name="share" size={14} color="#fff" />Поделиться<Icon name="chevD" size={10} color="#fff" /></button>}>
+          <Pop align="right" trigger={({ toggle }) => <button className="pill primary" onClick={toggle}><Icon name="share" size={14} color="#fff" />{t(uiLang, "share")}<Icon name="chevD" size={10} color="#fff" /></button>}>
             {(close) => (
               <div style={{ width: 250 }}>
-                <MenuItem icon="exportDoc" label="Скачать как DOCX" onClick={() => { saveDocx(); close(); }} />
-                <MenuItem icon="exportDoc" label="Скачать как HTML" onClick={() => { saveHtml(); close(); }} />
-                <MenuItem icon="copy" label="Скопировать текст" onClick={() => { navigator.clipboard?.writeText(ed.getText()); toast("Текст скопирован"); close(); }} />
-                <MenuItem icon="print" label="Печать / PDF" onClick={() => { printDoc(); close(); }} />
+                <MenuItem icon="exportDoc" label={t(uiLang, "downloadDocx")} onClick={() => { saveDocx(); close(); }} />
+                <MenuItem icon="exportDoc" label={t(uiLang, "downloadHtml")} onClick={() => { saveHtml(); close(); }} />
+                <MenuItem icon="copy" label={t(uiLang, "copyText")} onClick={() => { navigator.clipboard?.writeText(ed.getText()); toast(t(uiLang, "textCopied")); close(); }} />
+                <MenuItem icon="print" label={t(uiLang, "printPdf")} onClick={() => { printDoc(); close(); }} />
               </div>
             )}
           </Pop>
@@ -1751,38 +1788,38 @@ export default function App() {
       {!collapsed && (
         <section className="ribbon no-print" role="toolbar">
           {rbScroll.left && (
-            <button className="rb-scroll-btn left" aria-label="Прокрутить ленту влево" onClick={() => ribbonBodyRef.current?.scrollBy({ left: -240, behavior: "smooth" })}>
+            <button className="rb-scroll-btn left" aria-label="Scroll ribbon left" onClick={() => ribbonBodyRef.current?.scrollBy({ left: -240, behavior: "smooth" })}>
               <Icon name="chevR" size={14} className="rot180" />
             </button>
           )}
           <div className="ribbon-body" ref={ribbonBodyRef} onScroll={syncRbScroll}>{tab !== "Файл" && <Ribbon tab={tab} c={ctx} />}</div>
           {rbScroll.right && (
-            <button className="rb-scroll-btn right" aria-label="Прокрутить ленту вправо" onClick={() => ribbonBodyRef.current?.scrollBy({ left: 240, behavior: "smooth" })}>
+            <button className="rb-scroll-btn right" aria-label="Scroll ribbon right" onClick={() => ribbonBodyRef.current?.scrollBy({ left: 240, behavior: "smooth" })}>
               <Icon name="chevR" size={14} />
             </button>
           )}
-          <button className="ribbon-collapse" onClick={() => setCollapsed(true)} title="Свернуть ленту"><Icon name="chevD" size={12} /></button>
+          <button className="ribbon-collapse" onClick={() => setCollapsed(true)} title={t(uiLang, "collapseRibbon")}><Icon name="chevD" size={12} /></button>
         </section>
       )}
-      {collapsed && <button className="ribbon-expand no-print" onClick={() => setCollapsed(false)} title="Развернуть ленту"><Icon name="chevU" size={12} /></button>}
+      {collapsed && <button className="ribbon-expand no-print" onClick={() => setCollapsed(false)} title={t(uiLang, "expandRibbon")}><Icon name="chevU" size={12} /></button>}
 
       {/* ===== body ===== */}
       <div className="body">
         {leftPane && (
           <aside className="pane pane-left no-print">
-            <div className="pane-head"><b>{leftPane === "nav" ? "Навигация" : "Поиск и замена"}</b><button className="x" onClick={() => setLeftPane(null)}><Icon name="close" size={14} /></button></div>
+            <div className="pane-head"><b>{leftPane === "nav" ? t(uiLang, "navigation") : t(uiLang, "findReplace")}</b><button className="x" onClick={() => setLeftPane(null)}><Icon name="close" size={14} /></button></div>
             {leftPane === "nav" ? (
               <div className="pane-body" style={{ display: "flex", flexDirection: "column" }}>
                 <div className="nav-tabs">
-                  <button type="button" className={navSubTab === "headings" ? "active" : ""} onClick={() => setNavSubTab("headings")}>Заголовки</button>
-                  <button type="button" className={navSubTab === "pages" ? "active" : ""} onClick={() => setNavSubTab("pages")}>Страницы</button>
-                  <button type="button" className={navSubTab === "results" ? "active" : ""} onClick={() => setNavSubTab("results")}>Результаты</button>
+                  <button type="button" className={navSubTab === "headings" ? "active" : ""} onClick={() => setNavSubTab("headings")}>{t(uiLang, "navHeadings")}</button>
+                  <button type="button" className={navSubTab === "pages" ? "active" : ""} onClick={() => setNavSubTab("pages")}>{t(uiLang, "navPages")}</button>
+                  <button type="button" className={navSubTab === "results" ? "active" : ""} onClick={() => setNavSubTab("results")}>{t(uiLang, "navResults")}</button>
                 </div>
                 {navSubTab === "headings" && (
                   <div style={{ flex: 1, overflowY: "auto" }}>
                     {headings.length ? headings.map((h, i) => (
-                      <button key={i} className="nav-item" style={{ paddingLeft: 8 + (Number(h.tagName[1]) - 1) * 14 }} onClick={() => h.scrollIntoView({ block: "start", behavior: "smooth" })}>{h.textContent || "(пустой заголовок)"}</button>
-                    )) : <p className="text-[12px] text-[#616161] p-2">Заголовки появятся здесь. Примените стиль «Заголовок 1–3» на вкладке «Главная».</p>}
+                      <button key={i} className="nav-item" style={{ paddingLeft: 8 + (Number(h.tagName[1]) - 1) * 14 }} onClick={() => h.scrollIntoView({ block: "start", behavior: "smooth" })}>{h.textContent || "(…)"}</button>
+                    )) : <p className="text-[12px] text-[#616161] p-2">{t(uiLang, "navEmptyHeadings")}</p>}
                   </div>
                 )}
                 {navSubTab === "pages" && (
@@ -1796,15 +1833,15 @@ export default function App() {
                           if (canvasRef.current) canvasRef.current.scrollTo({ top: pi * pageDims.h * zoomF, behavior: "smooth" });
                         }}
                       >
-                        <div className="nav-page-thumb">Стр. {pi + 1}</div>
-                        <span className="text-[11px] text-[#616161]">Страница {pi + 1}</span>
+                        <div className="nav-page-thumb">{t(uiLang, "pageShort")} {pi + 1}</div>
+                        <span className="text-[11px] text-[#616161]">{t(uiLang, "pageWord")} {pi + 1}</span>
                       </button>
                     ))}
                   </div>
                 )}
                 {navSubTab === "results" && (
                   <div style={{ flex: 1, overflowY: "auto", padding: 8 }}>
-                    <input className="inp" placeholder="Поиск в документе…" value={navQuery} onChange={(e) => setNavQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && navQuery && ed.findNext(navQuery, false, e.shiftKey)} />
+                    <input className="inp" placeholder={t(uiLang, "navSearchPh")} value={navQuery} onChange={(e) => setNavQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && navQuery && ed.findNext(navQuery, false, e.shiftKey)} />
                     {navQuery.trim() ? (() => {
                       const txt = ed.ref.current?.textContent || "";
                       const q = navQuery.toLowerCase();
@@ -1943,7 +1980,7 @@ export default function App() {
                     onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); setMini({ x: b.left, y: Math.max(64, b.top - 70) }); } }, 15); }}
                     onKeyUp={() => undefined}
                     data-placeholder={ed.empty ? "Начните вводить текст…" : ""}
-                    lang="ru"
+                    lang={wordOptions.language.docLang.slice(0, 2)}
                   />
                 </div>
                 {(hf.header) && <div className="hf-print hf-print-h" dangerouslySetInnerHTML={{ __html: fillPage(hf.header, 0) }} />}
@@ -2074,17 +2111,17 @@ export default function App() {
       <footer className="statusbar no-print">
         <div className="sb-left">
           {wordOptions.statusBar?.showPage !== false && (
-            <span style={{ cursor: "pointer" }} onClick={() => setGoToModalOpen(true)} title="Нажмите для перехода (Ctrl+G)">
-              Страница {pageNum} из {pages} · Раздел {caretLoc.sectionIndex + 1} · Строка {caretLoc.lineNumber}
+            <span style={{ cursor: "pointer" }} onClick={() => setGoToModalOpen(true)} title="Ctrl+G">
+              {t(uiLang, "pageWord")} {pageNum} {t(uiLang, "ofWord")} {pages} · {t(uiLang, "sectionWord")} {caretLoc.sectionIndex + 1} · {t(uiLang, "lineWord")} {caretLoc.lineNumber}
             </span>
           )}
-          {wordOptions.statusBar?.showWords !== false && <span>Число слов: {ed.stats.words}</span>}
-          {wordOptions.statusBar?.showChars && <span>Знаков: {ed.stats.chars}</span>}
-          {wordOptions.statusBar?.showLines && <span>Абзацев: {ed.stats.paras}</span>}
+          {wordOptions.statusBar?.showWords !== false && <span>{t(uiLang, "wordsLabel")}: {ed.stats.words}</span>}
+          {wordOptions.statusBar?.showChars && <span>{t(uiLang, "charsLabel")}: {ed.stats.chars}</span>}
+          {wordOptions.statusBar?.showLines && <span>{t(uiLang, "parasLabel")}: {ed.stats.paras}</span>}
           {wordOptions.statusBar?.showLang !== false && <span>{langLabel}</span>}
-          {wordOptions.statusBar?.showSpell !== false && <span>{spell ? "Орфография: браузер" : "Орфография: выкл."}</span>}
-          {wordOptions.statusBar?.showReadability && <span>Читаемость: {ed.stats.words ? Math.max(10, Math.min(100, Math.round(100 - ed.stats.charsNoSpace / Math.max(1, ed.stats.words) * 6))) : 100}%</span>}
-          <Pop trigger={({ toggle }) => <button type="button" className="sb-btn" title="Настроить строку состояния" onClick={toggle} style={{ padding: "0 4px", fontSize: 11 }}>⋯</button>}>
+          {wordOptions.statusBar?.showSpell !== false && <span>{spell ? t(uiLang, "spellOn") : t(uiLang, "spellOff")}</span>}
+          {wordOptions.statusBar?.showReadability && <span>{t(uiLang, "readability")}: {ed.stats.words ? Math.max(10, Math.min(100, Math.round(100 - ed.stats.charsNoSpace / Math.max(1, ed.stats.words) * 6))) : 100}%</span>}
+          <Pop trigger={({ toggle }) => <button type="button" className="sb-btn" title={t(uiLang, "sbCustomize")} onClick={toggle} style={{ padding: "0 4px", fontSize: 11 }}>⋯</button>}>
             {() => {
               const sb = wordOptions.statusBar ?? { showPage: true, showWords: true, showChars: false, showLines: false, showLang: true, showSpell: true, showViewMode: true, showReadability: false };
               const flip = (k: keyof typeof sb) => {
@@ -2094,15 +2131,15 @@ export default function App() {
               };
               return (
                 <div style={{ width: 220 }}>
-                  <div className="menu-head">Строка состояния</div>
-                  <MenuItem label="Номер страницы" checked={sb.showPage} onClick={() => flip("showPage")} />
-                  <MenuItem label="Число слов" checked={sb.showWords} onClick={() => flip("showWords")} />
-                  <MenuItem label="Число знаков" checked={sb.showChars} onClick={() => flip("showChars")} />
-                  <MenuItem label="Число абзацев" checked={sb.showLines} onClick={() => flip("showLines")} />
-                  <MenuItem label="Язык" checked={sb.showLang} onClick={() => flip("showLang")} />
-                  <MenuItem label="Орфография" checked={sb.showSpell} onClick={() => flip("showSpell")} />
-                  <MenuItem label="Читаемость" checked={sb.showReadability} onClick={() => flip("showReadability")} />
-                  <MenuItem label="Кнопка режима" checked={sb.showViewMode} onClick={() => flip("showViewMode")} />
+                  <div className="menu-head">{t(uiLang, "statusBarMenu")}</div>
+                  <MenuItem label={t(uiLang, "sbPage")} checked={sb.showPage} onClick={() => flip("showPage")} />
+                  <MenuItem label={t(uiLang, "sbWords")} checked={sb.showWords} onClick={() => flip("showWords")} />
+                  <MenuItem label={t(uiLang, "sbChars")} checked={sb.showChars} onClick={() => flip("showChars")} />
+                  <MenuItem label={t(uiLang, "sbParas")} checked={sb.showLines} onClick={() => flip("showLines")} />
+                  <MenuItem label={t(uiLang, "sbLang")} checked={sb.showLang} onClick={() => flip("showLang")} />
+                  <MenuItem label={t(uiLang, "sbSpell")} checked={sb.showSpell} onClick={() => flip("showSpell")} />
+                  <MenuItem label={t(uiLang, "sbReadability")} checked={sb.showReadability} onClick={() => flip("showReadability")} />
+                  <MenuItem label={t(uiLang, "sbViewMode")} checked={sb.showViewMode} onClick={() => flip("showViewMode")} />
                 </div>
               );
             }}
@@ -2111,14 +2148,14 @@ export default function App() {
         <div className="flex-1" />
         <div className="sb-right">
           {wordOptions.statusBar?.showViewMode !== false && (
-            <span className="sb-view" role="img" aria-label="Режим просмотра" title={`Режим: ${{ print: "разметка страницы", web: "веб-документ", outline: "структура", draft: "черновик", read: "чтение" }[view.viewMode ?? "print"]}`}><Icon name="page" size={16} color="#242424" /></span>
+            <span className="sb-view" role="img" aria-label={t(uiLang, "rbViews")} title={`${view.viewMode ?? "print"}`}><Icon name="page" size={16} color="#242424" /></span>
           )}
-          <button className="sb-btn" onClick={() => setZoom(Math.max(10, zoom - 10))} title="Уменьшить"><Icon name="minus" size={18} color="#424242" /></button>
+          <button className="sb-btn" onClick={() => setZoom(Math.max(10, zoom - 10))} title={t(uiLang, "zoomOut")}><Icon name="minus" size={18} color="#424242" /></button>
           <input type="range" className="sb-slider" min={10} max={400} value={zoom} onChange={(e) => setZoom(+e.target.value)} style={{ ["--p" as string]: `${((zoom - 10) / 390) * 100}%` }} />
-          <button className="sb-btn" onClick={() => setZoom(Math.min(400, zoom + 10))} title="Увеличить"><Icon name="plus" size={18} color="#424242" /></button>
-          <button className="sb-zoom" onClick={() => setZoomOpen(true)} title="Открыть окно масштаба">{zoom}%</button>
-          <button className="sb-fit" onClick={fitWidth}><Icon name="fitWidth" size={16} color="#424242" />По ширине</button>
-          <button className="sb-feedback" onClick={() => ask("Локальный отзыв", [{ key: "t", label: "Текст заметки (сохраняется только на этом устройстве)", type: "textarea" }], "Сохранить").then((r) => r?.t && toast(saveFeedbackLocally(r.t)))}>Локальный отзыв</button>
+          <button className="sb-btn" onClick={() => setZoom(Math.min(400, zoom + 10))} title={t(uiLang, "zoomIn")}><Icon name="plus" size={18} color="#424242" /></button>
+          <button className="sb-zoom" onClick={() => setZoomOpen(true)} title={t(uiLang, "rbZoom")}>{zoom}%</button>
+          <button className="sb-fit" onClick={fitWidth}><Icon name="fitWidth" size={16} color="#424242" />{t(uiLang, "fitWidth")}</button>
+          <button className="sb-feedback" onClick={() => ask(t(uiLang, "localFeedback"), [{ key: "t", label: t(uiLang, "localFeedback"), type: "textarea" }], t(uiLang, "bsSaveBtn")).then((r) => r?.t && toast(saveFeedbackLocally(r.t)))}>{t(uiLang, "localFeedback")}</button>
         </div>
       </footer>
 
@@ -2127,17 +2164,18 @@ export default function App() {
         <div className={"dict-pill no-print " + dict.state}>
           <span className={"mic-dot" + (dict.state === "listening" ? " pulse" : "")}><Icon name="mic" size={16} color="#fff" /></span>
           <div className="dict-txt">
-            <b>{dictLabel[dict.state]}</b> · {langLabel} · <span className="text-[11px] text-[#616161]">служба речи браузера может передавать аудио в сеть</span>
-            <div className="dict-int">{dict.state === "error" ? dict.error : dict.interim || (dict.state === "listening" ? "Говорите…" : "")}</div>
+            <b>{dictStateLabel(uiLang, dict.state)}</b> · {langLabel} · <span className="text-[11px] text-[#616161]">{t(uiLang, "dictNetNote")}</span>
+            <div className="dict-int">{dict.state === "error" ? dict.error : dict.interim || (dict.state === "listening" ? t(uiLang, "dictSpeak") : "")}</div>
           </div>
-          {dict.state !== "error" && <button onClick={dict.pause}>{dict.state === "paused" ? "Продолжить" : "Пауза"}</button>}
-          <button onClick={dict.toggle}>{dict.state === "error" ? "Закрыть" : "Стоп"}</button>
+          {dict.state !== "error" && <button onClick={dict.pause}>{dict.state === "paused" ? t(uiLang, "dictResume") : t(uiLang, "dictPause")}</button>}
+          <button onClick={dict.toggle}>{dict.state === "error" ? t(uiLang, "dictClose") : t(uiLang, "dictStop")}</button>
         </div>
       )}
 
       <CtxMenuHost c={ctx} menu={menu} close={closeMenu} />
       {ed.pasteOptions && (
         <PasteOptionsPopover
+          uiLang={uiLang}
           opts={ed.pasteOptions}
           prefs={ed.pastePrefs}
           onApply={(m) => ed.applyPasteMode(m)}
@@ -2164,7 +2202,7 @@ export default function App() {
       {toastMsg && <div className="toast no-print">{toastMsg}</div>}
 
       {/* ===== immersive reader ===== */}
-      {view.immersive && <Immersive html={ed.getHTML()} close={() => toggleView("immersive")} />}
+      {view.immersive && <Immersive uiLang={uiLang} docLang={wordOptions.language.docLang} html={ed.getHTML()} close={() => toggleView("immersive")} />}
 
       {/* ===== ask modal ===== */}
       {askState && (
@@ -2404,12 +2442,14 @@ function FindPane({ ed, replaceMode, setReplaceMode, toast }: { ed: ReturnType<t
 }
 
 function PasteOptionsPopover({
+  uiLang,
   opts,
   prefs,
   onApply,
   onSetDefault,
   onDismiss,
 }: {
+  uiLang: UiLang;
   opts: import("./useEditor").PasteOptionsState;
   prefs: import("./paste").PastePrefs;
   onApply: (m: import("./paste").PasteMode) => void;
@@ -2441,55 +2481,55 @@ function PasteOptionsPopover({
     };
   }, [open, onApply, onDismiss]);
 
-  const items: { mode: import("./paste").PasteMode; key: string; label: string; short: string; glyph: ReactNode }[] = [
+  const items: { mode: import("./paste").PasteMode; key: string; label: string; glyph: ReactNode }[] = [
     {
-      mode: "keep", key: "K", label: "Сохранить исходное форматирование", short: "Исходный",
+      mode: "keep", key: "K", label: t(uiLang, "pasteKeep"),
       glyph: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <rect x="4" y="5.5" width="16" height="15.5" rx="2.5" fill="#f0f6ff" stroke="#93b9e6" />
-          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#dbeafe" stroke="#5b8cc7" />
-          <path d="M8.8 17.5l3-8 3 8M9.9 15h3.8" stroke="#185abd" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <rect x="4" y="5.5" width="16" height="15.5" rx="2" fill="#fff" stroke="#bdbdbd" />
+          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#f3f3f3" stroke="#8a8a8a" />
+          <path d="M8.8 17.5l3-8 3 8M9.9 15h3.8" stroke="#424242" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
           <circle cx="17" cy="16.2" r="3" fill="#0f6cbd" />
           <path d="M15.8 16.2h2.4M17 15v2.4" stroke="#fff" strokeWidth="1.1" strokeLinecap="round" />
         </svg>
       ),
     },
     {
-      mode: "merge", key: "M", label: "Объединить форматирование", short: "Слить",
+      mode: "merge", key: "M", label: t(uiLang, "pasteMerge"),
       glyph: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <rect x="4" y="5.5" width="16" height="15.5" rx="2.5" fill="#eef2ff" stroke="#a5b4fc" />
-          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#e0e7ff" stroke="#6366f1" />
-          <path d="M8.2 17.4l2.7-7.4 2.7 7.4M9.2 15h3.4" stroke="#312e81" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M14.2 12.2h4.2M16.7 10.2l2 2-2 2" stroke="#4338ca" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <rect x="4" y="5.5" width="16" height="15.5" rx="2" fill="#fff" stroke="#bdbdbd" />
+          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#f3f3f3" stroke="#8a8a8a" />
+          <path d="M8.2 17.4l2.7-7.4 2.7 7.4M9.2 15h3.4" stroke="#424242" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M14.2 12.2h4.2M16.7 10.2l2 2-2 2" stroke="#0f6cbd" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       ),
     },
     {
-      mode: "dest", key: "D", label: "Использовать конечные стили", short: "Стили док.",
+      mode: "dest", key: "D", label: t(uiLang, "pasteDest"),
       glyph: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <rect x="4" y="5.5" width="16" height="15.5" rx="2.5" fill="#f0fdfa" stroke="#99d6cd" />
-          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#ccfbf1" stroke="#0d9488" />
-          <path d="M8 10.3h8M8 13.7h5.2M8 17h6.8" stroke="#0f766e" strokeWidth="1.75" strokeLinecap="round" />
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <rect x="4" y="5.5" width="16" height="15.5" rx="2" fill="#fff" stroke="#bdbdbd" />
+          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#f3f3f3" stroke="#8a8a8a" />
+          <path d="M8 10.3h8M8 13.7h5.2M8 17h6.8" stroke="#424242" strokeWidth="1.4" strokeLinecap="round" />
         </svg>
       ),
     },
     {
-      mode: "text", key: "T", label: "Сохранить только текст", short: "Текст",
+      mode: "text", key: "T", label: t(uiLang, "pasteText"),
       glyph: (
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-          <rect x="4" y="5.5" width="16" height="15.5" rx="2.5" fill="#f8fafc" stroke="#cbd5e1" />
-          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#e2e8f0" stroke="#64748b" />
-          <text x="12" y="17.3" textAnchor="middle" fontSize="10.8" fontWeight="700" fontFamily="Aptos, Segoe UI, sans-serif" fill="#1e293b">A</text>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <rect x="4" y="5.5" width="16" height="15.5" rx="2" fill="#fff" stroke="#bdbdbd" />
+          <path d="M9 3h6a1 1 0 0 1 1 1v2.5H8V4a1 1 0 0 1 1-1z" fill="#f3f3f3" stroke="#8a8a8a" />
+          <text x="12" y="17.3" textAnchor="middle" fontSize="10.8" fontWeight="600" fontFamily="Segoe UI, sans-serif" fill="#424242">A</text>
         </svg>
       ),
     },
   ];
   const curDef = opts.internal ? prefs.withinDoc : prefs.fromOtherApps;
   const activeItem = items.find((i) => i.mode === (hoverMode ?? opts.mode)) ?? items[0];
-  const maxLeft = Math.max(8, window.innerWidth - (open ? 256 : 56));
-  const maxTop = Math.max(8, window.innerHeight - (open ? 186 : 46));
+  const maxLeft = Math.max(8, window.innerWidth - (open ? 240 : 56));
+  const maxTop = Math.max(8, window.innerHeight - (open ? 180 : 46));
   return (
     <div
       ref={rootRef}
@@ -2497,23 +2537,23 @@ function PasteOptionsPopover({
       style={{ top: Math.min(maxTop, Math.max(8, opts.top)), left: Math.min(maxLeft, Math.max(8, opts.left)) }}
       onMouseDown={(e) => e.stopPropagation()}
       role="region"
-      aria-label="Параметры вставки"
+      aria-label={t(uiLang, "pasteOptions")}
     >
       <button
         type="button"
         className={"po-badge" + (open ? " open" : "")}
-        title="Параметры вставки (Ctrl) · Esc — скрыть"
+        title={`${t(uiLang, "pasteOptions")} (Ctrl) · Esc`}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <Icon name="ctxPaste" size={14} color="#185abd" />
+        <Icon name="ctxPaste" size={14} color="#424242" />
         <span className="po-ctrl">Ctrl</span>
       </button>
       {open && (
         <div role="menu" className="po-pop" data-active-mode={activeItem.mode}>
           <div className="po-head">
-            <span>Параметры вставки</span>
-            <button type="button" className="po-x" title="Скрыть (Esc)" aria-label="Закрыть параметры вставки" onClick={onDismiss}>
+            <span>{t(uiLang, "pasteOptions")}</span>
+            <button type="button" className="po-x" title={t(uiLang, "bsClose")} aria-label={t(uiLang, "bsClose")} onClick={onDismiss}>
               <Icon name="close" size={11} />
             </button>
           </div>
@@ -2550,8 +2590,8 @@ function PasteOptionsPopover({
             className={"po-def" + (curDef === opts.mode ? " is-def" : "")}
             onClick={() => { onSetDefault(opts.mode); onDismiss(); }}
           >
-            <Icon name={curDef === opts.mode ? "check" : "settings"} size={13} color="#185abd" />
-            <span>{curDef === opts.mode ? "Режим по умолчанию активен" : "Задать как режим по умолчанию"}</span>
+            <Icon name={curDef === opts.mode ? "check" : "settings"} size={13} color="#424242" />
+            <span>{curDef === opts.mode ? t(uiLang, "pasteDefaultActive") : t(uiLang, "pasteSetDefault")}</span>
           </button>
         </div>
       )}
@@ -2559,7 +2599,7 @@ function PasteOptionsPopover({
   );
 }
 
-function Immersive({ html, close }: { html: string; close: () => void }) {
+function Immersive({ uiLang, docLang, html, close }: { uiLang: UiLang; docLang: string; html: string; close: () => void }) {
   const [size, setSize] = useState(22);
   const [speaking, setSpeaking] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -2569,7 +2609,7 @@ function Immersive({ html, close }: { html: string; close: () => void }) {
     if (!s) return;
     if (speaking) { s.cancel(); setSpeaking(false); return; }
     const u = new SpeechSynthesisUtterance(ref.current?.innerText || "");
-    u.lang = "ru-RU";
+    u.lang = docLang || "ru-RU";
     u.onend = () => setSpeaking(false);
     s.speak(u);
     setSpeaking(true);
@@ -2577,11 +2617,11 @@ function Immersive({ html, close }: { html: string; close: () => void }) {
   return (
     <div className="immersive" onMouseDown={(e) => e.stopPropagation()}>
       <div className="imm-bar">
-        <button className="btn" onClick={speak}>{speaking ? "■ Остановить" : "▶ Читать вслух"}</button>
+        <button className="btn" onClick={speak}>{speaking ? t(uiLang, "immStop") : t(uiLang, "immRead")}</button>
         <button className="btn" onClick={() => setSize((s) => Math.max(14, s - 2))}>A−</button>
         <button className="btn" onClick={() => setSize((s) => Math.min(44, s + 2))}>A+</button>
         <div className="flex-1" />
-        <button className="btn primary" onClick={close}>Закрыть средство чтения</button>
+        <button className="btn primary" onClick={close}>{t(uiLang, "immClose")}</button>
       </div>
       <div className="imm-body"><div ref={ref} className="imm-text editor" style={{ fontSize: size }} dangerouslySetInnerHTML={{ __html: html }} /></div>
     </div>

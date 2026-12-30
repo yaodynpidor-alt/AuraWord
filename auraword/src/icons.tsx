@@ -234,8 +234,8 @@ const DEFAULT_COLOR: Record<string, string> = {
   mergeDocs: "#2f7d3c",
 };
 
-/** px stroke by rendered size so that 24px, 18px and 16px glyphs have the same optical line weight (Fluent-like ≈1.1px) */
-const strokeFor = (size: number) => (size >= 22 ? 1.3 : 1.1);
+/** px stroke by rendered size so that 28px, 20px and 16px glyphs share the exact same optical line weight (Fluent-like ≈1.05px) */
+const strokeFor = (size: number) => (size >= 22 ? 1.05 : 1);
 const DOT = /^M[\d.]+ [\d.]+h\.01$/; // "dot" sub-path (list bullets, waffle): rendered as a real ≈2px dot, not as a hairline cap
 
 /**
@@ -245,14 +245,14 @@ const DOT = /^M[\d.]+ [\d.]+h\.01$/; // "dot" sub-path (list bullets, waffle): r
  * `sw` is in SCREEN PIXELS (non-scaling stroke).
  */
 function LayeredIcon({ layers, vb, size, color, sw, className }: { layers: Layer[]; vb: number; size: number; color?: string; sw?: number; className?: string }) {
-  const w = sw ?? (size >= 22 ? 1.05 : 1);
+  const w = sw ?? strokeFor(size);
   const tok = (t?: string) => (t === undefined ? "none" : t === "k" ? color ?? TOKENS.k : TOKENS[t] ?? t);
   return (
-    <svg className={className} width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false" style={{ flex: "none" }}>
+    <svg className={className} width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false" style={{ flex: "none", display: "block" }}>
       {layers.map((l, i) =>
         l.d.split(/(?=M)/).filter(Boolean).map((p, j) => {
           const dot = /^M[\d.]+ [\d.]+h\.01$/.test(p.trim());
-          return <path key={i + "-" + j} d={p.trim()} fill={tok(l.f)} stroke={tok(l.s)} strokeWidth={dot ? 2.2 : w * (l.w ?? 1)} strokeDasharray={l.da} vectorEffect="non-scaling-stroke" />;
+          return <path key={i + "-" + j} d={p.trim()} fill={tok(l.f)} stroke={tok(l.s)} strokeWidth={dot ? 2.1 : w * (l.w ?? 1)} strokeDasharray={l.da} vectorEffect="non-scaling-stroke" />;
         })
       )}
     </svg>
@@ -286,7 +286,7 @@ export function Icon({ name, size = 20, color, sw, className }: { name: string; 
       strokeLinejoin="round"
       aria-hidden
       focusable="false"
-      style={{ flex: "none" }}
+      style={{ flex: "none", display: "block" }}
     >
       {parts.map((p, i) => (
         <path key={i} d={p.trim()} vectorEffect="non-scaling-stroke" strokeWidth={DOT.test(p.trim()) ? Math.max(2, w * 1.9) : w} />

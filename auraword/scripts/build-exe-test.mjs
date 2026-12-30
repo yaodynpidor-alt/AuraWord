@@ -381,7 +381,7 @@ t("profiles: fast = incremental, no LTO; final = LTO untouched (Cargo.toml) and 
 });
 
 // ---- Launcher hygiene ----------------------------------------------------------------------------------------------------------------------------------
-for (const name of ["BUILD_EXE.bat", "BUILD_INSTALLERS.bat", "FULL_QA.bat"]) {
+for (const name of ["INSTALLER.bat"]) {
   const raw = fs.readFileSync(path.join(repo, name));
   const s = raw.toString("latin1");
   t(`${name}: CRLF line endings, pure ASCII`, () => {
@@ -390,20 +390,16 @@ for (const name of ["BUILD_EXE.bat", "BUILD_INSTALLERS.bat", "FULL_QA.bat"]) {
   });
   t(`${name}: location-independent, no hard-coded user paths, does not clean/reinstall, keeps window open on failure`, () => {
     assert.match(s, /%~dp0/);
-    assert.match(s, /pushd "%APP%"/);
+    assert.match(s, /AuraWord-Setup\.exe/);
+    assert.match(s, /AuraWord-Uninstall\.exe/);
     assert.ok(!/[A-Z]:\\Users\\/i.test(s));
     assert.ok(!/npm ci|cargo clean|rmdir|rd \/s|del \/s/i.test(s));
     assert.match(s, /:fail[\s\S]*pause/);
     assert.match(s, /errorlevel/i);
     assert.match(s, /exit \/b 1/);
-    assert.ok(!/^\s*\(.*%(ROOT|APP|SCRIPT)%/m.test(s), "path variable expanded inside a parenthesised block (breaks on 'Program Files (x86)')");
+    assert.ok(!/^\s*\(.*%(ROOT|APP|SCRIPT|SRC|OUT_SETUP|OUT_UNINST)%/m.test(s), "path variable expanded inside a parenthesised block (breaks on 'Program Files (x86)')");
   });
 }
-t("FULL_QA.bat: distinguishes exit code 2 (BLOCKED) from exit code 1 (FAIL)", () => {
-  const s = fs.readFileSync(path.join(repo, "FULL_QA.bat"), "latin1");
-  assert.match(s, /"%RC%"=="2"\s+goto\s+:blocked/i);
-  assert.match(s, /:blocked[\s\S]*BLOCKED[\s\S]*exit \/b 2/i);
-});
 t("build-exe.mjs: uses local Tauri CLI with --no-bundle, provenance verification, and atomic publish", () => {
   const s = fs.readFileSync(path.join(appDir, "scripts", "build-exe.mjs"), "utf8");
   assert.match(s, /--no-bundle/);

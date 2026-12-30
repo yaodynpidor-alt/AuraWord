@@ -33,7 +33,9 @@ import {
 const args = new Set(process.argv.slice(2));
 const FINAL = args.has("--final"), BUNDLE = args.has("--bundle"), DRY = args.has("--dry-run"), NO_OPEN = args.has("--no-open") || !!process.env.CI;
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const repoRoot = fs.existsSync(path.join(appDir, "..", "BUILD_EXE.bat")) ? path.resolve(appDir, "..") : appDir;
+const repoRoot = fs.existsSync(path.join(appDir, "..", "INSTALLER.bat")) || fs.existsSync(path.join(appDir, "..", "BUILD_EXE.bat"))
+  ? path.resolve(appDir, "..")
+  : appDir;
 const outDir = path.join(repoRoot, "artifacts", "windows");
 const isWin = process.platform === "win32";
 const timings = [];
@@ -69,7 +71,7 @@ function checkPrerequisites(lockJson) {
   if (!nodeCheck.ok) {
     throw new BuildError(
       nodeCheck.message,
-      "Установите совместимый Node.js LTS (например 22.13+ или 24.x) с https://nodejs.org/ и запустите BUILD_EXE.bat снова."
+      "Установите совместимый Node.js LTS (например 22.13+ или 24.x) с https://nodejs.org/ и запустите INSTALLER.bat снова."
     );
   }
   found.node = process.versions.node;
@@ -77,7 +79,7 @@ function checkPrerequisites(lockJson) {
   if (n.code !== 0) throw new BuildError("npm не найден или не запускается.", "Переустановите Node.js LTS (npm входит в комплект): https://nodejs.org/");
   found.npm = n.out.split(/\r?\n/).pop();
   const c = run("cargo", ["--version"], { capture: true }), rc = run("rustc", ["-vV"], { capture: true });
-  if (c.code !== 0 || rc.code !== 0) throw new BuildError("Rust (cargo / rustc) не найден.", "Установите Rust: https://rustup.rs/ (при запросе выберите профиль по умолчанию), затем перезапустите BUILD_EXE.bat.");
+  if (c.code !== 0 || rc.code !== 0) throw new BuildError("Rust (cargo / rustc) не найден.", "Установите Rust: https://rustup.rs/ (при запросе выберите профиль по умолчанию), затем перезапустите INSTALLER.bat.");
   found.cargo = c.out; found.rustc = /^release:\s*(.+)$/m.exec(rc.out)?.[1] ?? "?";
   const host = /^host:\s*(.+)$/m.exec(rc.out)?.[1] ?? "";
   found.host = host;
@@ -98,8 +100,24 @@ function checkPrerequisites(lockJson) {
 }
 
 function locateTargetDir() {
+  const defaultTarget = path.join(appDir, "target");
+  const envTarget = process.env.CARGO_TARGET_DIR;
+  if (envTarget) return path.resolve(appDir, envTarget);
+  const cargoCfg = [
+    path.join(appDir, ".cargo", "config.toml"),
+    path.join(appDir, ".cargo", "config"),
+    path.join(os.homedir(), ".cargo", "config.toml"),
+    path.join(os.homedir(), ".cargo", "config"),
+  ].some((p) => {
+    try {
+      return fs.existsSync(p) && /target-dir/i.test(fs.readFileSync(p, "utf8"));
+    } catch {
+      return false;
+    }
+  });
+  if (!cargoCfg) return defaultTarget;
   const meta = run("cargo", ["metadata", "--format-version", "1", "--no-deps"], { capture: true });
-  let target = path.join(appDir, "target");
+  let target = defaultTarget;
   if (meta.code === 0) {
     try { target = JSON.parse(meta.out.slice(meta.out.indexOf("{"))).target_directory ?? target; } catch { /* keep default */ }
   }
@@ -118,7 +136,7 @@ async function main() {
   log("==============================================================");
   log(` Проект : ${appDir}`);
   log(` Результат: ${path.join(outDir, "AuraWord.exe")}`);
-  if (!isWin && !DRY) throw new BuildError("EXE для Windows можно собрать только в Windows.", "Запустите BUILD_EXE.bat на Windows 10/11 (или используйте --dry-run для проверки плана).");
+  if (!isWin && !DRY) throw new BuildError("EXE для Windows можно собрать только в Windows.", "Запустите INSTALLER.bat на Windows 10/11 (или используйте --dry-run для проверки плана).");
 
   step("1/7", "Проверка версий и инструментов");
   const ver = checkVersions(appDir);
@@ -149,7 +167,9 @@ async function main() {
     icons: path.join(appDir, "src-tauri", "icons", ".aw-icon-stamp"),
     frontend: path.join(appDir, "dist", ".aw-frontend-stamp"),
   };
-  const lockHash = sha256File(lock) + "|node" + process.versions.node.split(".")[0];
+  const lockExists = fs.existsSync(lock);
+  const pkgPath = path.join(appDir, "package.json");
+  const lockHash = (lockExists ? sha256File(lock) : sha256File(pkgPath)) + "|node" + process.versions.node.split(".")[0];
   const iconSrc = path.join(appDir, "desktop", "make-icon.mjs");
   const iconSourceHash = fs.existsSync(iconSrc) ? sha256File(iconSrc) : "none";
   const frontendHash = await timed("fingerprint", () =>
@@ -202,17 +222,32 @@ async function main() {
   // ---- 2 npm ---------------------------------------------------------------------------------------------------------------------------------------------
   step("2/7", "Зависимости npm");
   if (plan.steps.includes("npm-install")) {
-    await timed("npm ci", () => {
-      const r = npm(["ci", "--no-audit", "--no-fund", "--prefer-offline"]);
-      if (r.code !== 0) throw new BuildError("npm ci завершился с ошибкой (см. вывод выше).", "Проверьте интернет-соединение (нужно только для первой установки) и доступ к npm registry.");
+    await timed(lockExists ? "npm ci" : "npm install", () => {
+      if (!lockExists) log("  package-lock.json не найден — использую npm install");
+      const cmd = lockExists ? "ci" : "install";
+      const baseFlags = lockExists
+        ? [cmd, "--no-audit", "--no-fund", "--no-progress"]
+        : [cmd, "--no-audit", "--no-fund", "--no-progress", "--prefer-online"];
+      let r = npm(baseFlags);
+      if (r.code !== 0) {
+        log(`  первая попытка npm ${cmd} не удалась — повторяю с обновлением метаданных через registry.npmjs.org`);
+        r = npm([cmd, "--no-audit", "--no-fund", "--no-progress", "--prefer-online", "--registry=https://registry.npmjs.org/"]);
+      }
+      if (r.code !== 0) {
+        throw new BuildError(
+          `npm ${cmd} завершился с ошибкой (см. вывод выше).`,
+          "Проверьте интернет-соединение и доступ к registry.npmjs.org. Если ошибка ETARGET / устаревший кэш npm — выполните в терминале: npm cache clean --force, затем снова запустите INSTALLER.bat."
+        );
+      }
     });
-    writeStamp(stamps.install, lockHash);
-  } else log("  пропущено (node_modules соответствует package-lock.json)");
+    const postLockHash = (fs.existsSync(lock) ? sha256File(lock) : sha256File(pkgPath)) + "|node" + process.versions.node.split(".")[0];
+    writeStamp(stamps.install, postLockHash);
+  } else log(`  пропущено (node_modules соответствует ${lockExists ? "package-lock.json" : "package.json"})`);
   const postNmCheck = checkRequiredNodeModules(appDir);
   if (!postNmCheck.ok) {
     throw new BuildError(
       `Зависимости npm неполны после установки: ${postNmCheck.missing.join(", ") || "нет @tauri-apps/cli или vite"}.`,
-      "Удалите папку node_modules и запустите BUILD_EXE.bat снова."
+      "Удалите папку node_modules и запустите INSTALLER.bat снова."
     );
   }
 
@@ -230,7 +265,8 @@ async function main() {
   step("4/7", "Интерфейс (Vite)");
   if (plan.steps.includes("frontend")) {
     await timed("frontend", () => {
-      const r = npm(["run", "build"]);
+      const viteBin = path.join(nm, "vite", "bin", "vite.js");
+      const r = fs.existsSync(viteBin) ? run(process.execPath, [viteBin, "build"]) : npm(["run", "build"]);
       if (r.code !== 0) throw new BuildError("Сборка интерфейса (vite build) завершилась с ошибкой.", "Исправьте ошибки TypeScript/Vite из вывода выше.");
     });
     writeStamp(stamps.frontend, frontendHash);
@@ -266,7 +302,10 @@ async function main() {
   const tauriArgs = [tauriJs, "build", "--ci", "-c", override, ...(BUNDLE ? [] : ["--no-bundle"])];
   try {
     await timed("tauri build", () => {
-      const r = run(process.execPath, tauriArgs, { env: FINAL ? finalProfileEnv() : fastProfileEnv() });
+      const jobs = String(Math.max(1, os.cpus().length));
+      const baseEnv = FINAL ? finalProfileEnv() : fastProfileEnv();
+      const buildEnv = { ...baseEnv, CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || jobs };
+      const r = run(process.execPath, tauriArgs, { env: buildEnv });
       if (r.code !== 0) throw new BuildError(`tauri build завершился с кодом ${r.code}.`, "Ошибка компиляции Rust или упаковки — см. вывод выше. Старый AuraWord.exe в artifacts/windows НЕ тронут.");
     });
   } finally {
@@ -370,7 +409,7 @@ async function main() {
   log(` ГОТОВО: ${dest}`);
   log(` Время: ${fmtMs(Date.now() - t0)}   (${timings.map((t) => `${t.stage} ${fmtMs(t.ms)}`).join(", ") || "всё из кэша"})`);
   log("==============================================================");
-  log(" Это сборка БЕЗ полного набора тестов. Полная проверка: FULL_QA.bat");
+  log(" Это сборка БЕЗ полного набора тестов. Полная проверка: node scripts/full-qa.mjs");
   if (!NO_OPEN && isWin) { try { spawn("explorer.exe", [`/select,${dest}`], { detached: true, stdio: "ignore" }).unref(); } catch { /* the folder is only a convenience */ } }
 }
 

@@ -20,6 +20,7 @@ import {
 } from "../docStore";
 import type { TextEncoding } from "../converters";
 import { Icon } from "../icons";
+import { UI_LANG_OPTIONS, t, tabLabel, type StringKey } from "../i18n";
 
 export type BackstageTab = "new" | "open" | "save" | "print" | "info" | "options";
 
@@ -57,17 +58,20 @@ export interface BackstageActions {
   allTabs: string[];
 }
 
-const OPT_TABS: { id: keyof WordOptions; label: string }[] = [
-  { id: "general", label: "Общие" },
-  { id: "display", label: "Экран" },
-  { id: "proofing", label: "Правописание" },
-  { id: "save", label: "Сохранение" },
-  { id: "language", label: "Язык" },
-  { id: "advanced", label: "Дополнительно" },
-  { id: "ribbon", label: "Настройка ленты" },
-  { id: "qat", label: "Панель быстрого доступа" },
-  { id: "addins", label: "Надстройки" },
-  { id: "trust", label: "Центр безопасности" },
+type OptTabId = keyof WordOptions | "tools";
+
+const OPT_TABS: { id: OptTabId; labelKey: StringKey }[] = [
+  { id: "general", labelKey: "optGeneral" },
+  { id: "display", labelKey: "optDisplay" },
+  { id: "proofing", labelKey: "optProofing" },
+  { id: "save", labelKey: "optSave" },
+  { id: "language", labelKey: "optLanguage" },
+  { id: "tools", labelKey: "optTools" },
+  { id: "advanced", labelKey: "optAdvanced" },
+  { id: "ribbon", labelKey: "optRibbon" },
+  { id: "qat", labelKey: "optQat" },
+  { id: "addins", labelKey: "optAddins" },
+  { id: "trust", labelKey: "optTrust" },
 ];
 
 export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions }) {
@@ -104,8 +108,9 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
   const [encPw, setEncPw] = useState("");
 
   // Options state
-  const [optTab, setOptTab] = useState<keyof WordOptions>("general");
+  const [optTab, setOptTab] = useState<OptTabId>("general");
   const [draftOpts, setDraftOpts] = useState<WordOptions>(() => JSON.parse(JSON.stringify(a.options)));
+  const lang = draftOpts.language.uiLang;
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") a.onClose(); };
@@ -215,30 +220,30 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
             onClick={a.onClose}
             style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "none", borderLeft: "3px solid transparent", background: "transparent", color: "var(--ink)", cursor: "pointer", marginBottom: 6, borderRadius: "0 4px 4px 0" }}
           >
-            <Icon name="undo" size={16} color="var(--accent)" /> <span style={{ fontWeight: 600 }}>Назад</span>
+            <Icon name="undo" size={16} color="var(--accent)" /> <span style={{ fontWeight: 600 }}>{t(lang, "bsBack")}</span>
           </button>
-          {navBtn("info", "Сведения", "info")}
-          {navBtn("new", "Создать", "newDoc")}
-          {navBtn("open", "Открыть", "open")}
-          {navBtn("save", "Сохранить как", "save")}
-          {navBtn("print", "Печать", "print")}
+          {navBtn("info", t(lang, "bsInfo"), "info")}
+          {navBtn("new", t(lang, "bsNew"), "newDoc")}
+          {navBtn("open", t(lang, "bsOpen"), "open")}
+          {navBtn("save", t(lang, "bsSave"), "save")}
+          {navBtn("print", t(lang, "bsPrint"), "print")}
           <div style={{ flex: 1 }} />
           <div style={{ borderTop: "1px solid var(--line)", margin: "6px 8px 6px 12px" }} />
-          {navBtn("options", "Параметры", "settings")}
+          {navBtn("options", t(lang, "bsOptions"), "settings")}
         </div>
 
         {/* Right Content Area */}
         <div style={{ flex: 1, background: "var(--chrome)", display: "flex", flexDirection: "column", minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "13px 20px", borderBottom: "1px solid var(--line)", background: "#fff" }}>
             <h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, color: "var(--ink)" }}>
-              {tab === "new" && "Создание документа и шаблоны"}
-              {tab === "open" && "Открытие и восстановление"}
-              {tab === "save" && "Сохранить как и экспорт"}
-              {tab === "print" && "Печать и предпросмотр"}
-              {tab === "info" && "Сведения о документе"}
-              {tab === "options" && "Параметры AuraWord"}
+              {tab === "new" && t(lang, "bsTitleNew")}
+              {tab === "open" && t(lang, "bsTitleOpen")}
+              {tab === "save" && t(lang, "bsTitleSave")}
+              {tab === "print" && t(lang, "bsTitlePrint")}
+              {tab === "info" && t(lang, "bsTitleInfo")}
+              {tab === "options" && t(lang, "bsTitleOptions")}
             </h2>
-            <button className="ib" onClick={a.onClose} aria-label="Закрыть"><Icon name="close" size={16} /></button>
+            <button className="ib" onClick={a.onClose} aria-label={t(lang, "bsClose")}><Icon name="close" size={16} /></button>
           </div>
 
           <div style={{ flex: 1, overflowY: "auto", padding: 20 }}>
@@ -435,12 +440,34 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 <div style={{ background: "#e5e8ec", borderRadius: 6, padding: 14, display: "flex", flexDirection: "column", alignItems: "center", overflow: "auto" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, fontSize: 12 }}>
                     <button className="btn" disabled={printPagePreview <= 1} onClick={() => setPrintPagePreview((p) => Math.max(1, p - 1))}>◀</button>
-                    <span>Страница {printPagePreview} из {c.pages}</span>
+                    <span>{t(lang, "pageWord")} {Math.min(printPagePreview, c.pages)} {t(lang, "ofWord")} {c.pages}</span>
                     <button className="btn" disabled={printPagePreview >= c.pages} onClick={() => setPrintPagePreview((p) => Math.min(c.pages, p + 1))}>▶</button>
                   </div>
-                  <div style={{ width: 420 * (printScale / 100), minHeight: 580 * (printScale / 100), background: "#fff", boxShadow: "0 2px 12px rgba(0,0,0,0.18)", padding: 28, fontSize: `${Math.max(8, 10 * (printScale / 100))}px`, overflow: "hidden", color: "#222" }}>
-                    <div dangerouslySetInnerHTML={{ __html: c.ed.ref.current?.innerHTML.slice(0, 6000) || "<p>(Пустой документ)</p>" }} />
-                  </div>
+                  {(() => {
+                    const sheetW = 420 * (printScale / 100);
+                    const aspect = c.pageDims.h / Math.max(1, c.pageDims.w);
+                    const sheetH = Math.round(sheetW * aspect);
+                    const contentScale = sheetW / Math.max(1, c.pageDims.w);
+                    const curIdx = Math.max(0, Math.min(c.pages - 1, printPagePreview - 1));
+                    return (
+                      <div style={{ width: sheetW, height: sheetH, background: "#fff", boxShadow: "0 2px 12px rgba(0,0,0,0.18)", overflow: "hidden", position: "relative", color: "#222" }}>
+                        <div
+                          style={{
+                            position: "absolute",
+                            top: -curIdx * sheetH,
+                            left: 0,
+                            width: c.pageDims.w,
+                            padding: `${c.page.margins.t * 37.7953}px ${c.page.margins.r * 37.7953}px ${c.page.margins.b * 37.7953}px ${c.page.margins.l * 37.7953}px`,
+                            boxSizing: "border-box",
+                            transformOrigin: "top left",
+                            transform: `scale(${contentScale})`,
+                            pointerEvents: "none",
+                          }}
+                          dangerouslySetInnerHTML={{ __html: c.ed.ref.current?.innerHTML || "<p><br></p>" }}
+                        />
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -567,7 +594,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                 <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 6, display: "flex", flexDirection: "column", gap: 2 }}>
                   {OPT_TABS.map((ot) => (
                     <button key={ot.id} type="button" onClick={() => setOptTab(ot.id)} style={{ textAlign: "left", padding: "7px 10px", fontSize: 12, border: "none", borderLeft: optTab === ot.id ? "2px solid var(--accent)" : "2px solid transparent", borderRadius: 4, cursor: "pointer", background: optTab === ot.id ? "#ebebeb" : "transparent", color: "var(--ink)", fontWeight: optTab === ot.id ? 600 : 400 }}>
-                      {ot.label}
+                      {t(lang, ot.labelKey)}
                     </button>
                   ))}
                 </div>
@@ -603,10 +630,90 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                     </>
                   )}
                   {optTab === "language" && (
-                    <>
-                      <label>Язык документа: <select className="sel" value={draftOpts.language.docLang} onChange={(e) => setDraftOpts({ ...draftOpts, language: { ...draftOpts.language, docLang: e.target.value as WordOptions["language"]["docLang"] } })}><option value="ru-RU">Русский</option><option value="en-US">English (US)</option><option value="de-DE">Deutsch</option></select></label>
-                    </>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span>{t(lang, "uiLanguage")}:</span>
+                        <select
+                          className="sel"
+                          value={draftOpts.language.uiLang}
+                          onChange={(e) => {
+                            const nextLang = e.target.value as WordOptions["language"]["uiLang"];
+                            const next = { ...draftOpts, language: { ...draftOpts.language, uiLang: nextLang } };
+                            setDraftOpts(next);
+                            a.onUpdateOptions(next);
+                          }}
+                        >
+                          {UI_LANG_OPTIONS.map((o) => (
+                            <option key={o.code} value={o.code}>{o.label} ({o.short})</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span>{t(lang, "docLanguage")}:</span>
+                        <select
+                          className="sel"
+                          value={draftOpts.language.docLang}
+                          onChange={(e) => setDraftOpts({ ...draftOpts, language: { ...draftOpts.language, docLang: e.target.value as WordOptions["language"]["docLang"] } })}
+                        >
+                          <option value="ru-RU">Русский</option>
+                          <option value="en-US">English (US)</option>
+                          <option value="de-DE">Deutsch</option>
+                        </select>
+                      </label>
+                    </div>
                   )}
+                  {optTab === "tools" && (() => {
+                    const toggleRibbonTab = (tabId: string, show: boolean) => {
+                      const nextHidden = show
+                        ? draftOpts.ribbon.hiddenTabs.filter((x) => x !== tabId)
+                        : Array.from(new Set([...draftOpts.ribbon.hiddenTabs, tabId]));
+                      const next = { ...draftOpts, ribbon: { hiddenTabs: nextHidden } };
+                      setDraftOpts(next);
+                      a.onUpdateOptions(next);
+                    };
+                    const launch = (fn: () => void) => { a.onClose(); fn(); };
+                    const mailVisible = !draftOpts.ribbon.hiddenTabs.includes("Рассылки");
+                    const devVisible = !draftOpts.ribbon.hiddenTabs.includes("Разработчик");
+                    return (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                        <div style={{ fontSize: 12, color: "#616161", lineHeight: 1.45 }}>{t(lang, "toolsIntro")}</div>
+                        <div style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                            <strong style={{ fontSize: 13 }}>{t(lang, "mailingsHeading")}</strong>
+                            <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                              <input type="checkbox" checked={mailVisible} onChange={(e) => toggleRibbonTab("Рассылки", e.target.checked)} />
+                              {t(lang, "showOnRibbon")}
+                            </label>
+                          </div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 6 }}>
+                            <button type="button" className="btn" onClick={() => launch(() => c.openEnvelopesModal("envelope"))}>{t(lang, "toolEnvelopes")}</button>
+                            <button type="button" className="btn" onClick={() => launch(() => c.openEnvelopesModal("label"))}>{t(lang, "toolLabels")}</button>
+                            <button type="button" className="btn" onClick={() => launch(c.openMailRecipientsModal)}>{t(lang, "toolRecipients")}</button>
+                            <button type="button" className="btn" onClick={() => launch(c.openMailRulesModal)}>{t(lang, "toolRules")}</button>
+                            <button type="button" className="btn" onClick={() => launch(() => c.setMailPreview(!c.mailPreview))}>{t(lang, "toolPreview")}{c.mailPreview ? " ✓" : ""}</button>
+                            <button type="button" className="btn" onClick={() => launch(c.openMailFinishModal)}>{t(lang, "toolFinishMerge")}</button>
+                          </div>
+                        </div>
+                        <div style={{ border: "1px solid var(--line)", borderRadius: 6, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                            <strong style={{ fontSize: 13 }}>{t(lang, "developerHeading")}</strong>
+                            <label style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                              <input type="checkbox" checked={devVisible} onChange={(e) => toggleRibbonTab("Разработчик", e.target.checked)} />
+                              {t(lang, "showOnRibbon")}
+                            </label>
+                          </div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 6 }}>
+                            <button type="button" className="btn" onClick={() => launch(c.openMacrosModal)}>{t(lang, "toolMacros")}</button>
+                            <button type="button" className="btn" onClick={() => launch(c.openAddinsModal)}>{t(lang, "toolAddins")}</button>
+                            <button type="button" className="btn" onClick={() => launch(() => c.setDesignMode(!c.designMode))}>{t(lang, "toolDesignMode")}{c.designMode ? " ✓" : ""}</button>
+                            <button type="button" className="btn" onClick={() => launch(c.openControlPropsModal)}>{t(lang, "toolControlProps")}</button>
+                            <button type="button" className="btn" onClick={() => launch(() => c.setXmlPane(!c.xmlPane))}>{t(lang, "toolXmlPane")}{c.xmlPane ? " ✓" : ""}</button>
+                            <button type="button" className="btn" onClick={() => launch(c.openOrganizerModal)}>{t(lang, "toolOrganizer")}</button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {optTab === "advanced" && (
                     <>
                       <label><input type="checkbox" checked={draftOpts.advanced.typingReplacesSelection} onChange={(e) => setDraftOpts({ ...draftOpts, advanced: { ...draftOpts.advanced, typingReplacesSelection: e.target.checked } })} /> Заменять выделенный фрагмент при вводе</label>
@@ -616,15 +723,15 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                   )}
                   {optTab === "ribbon" && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      <div style={{ fontSize: 12, color: "#666" }}>Видимые вкладки ленты:</div>
-                      {a.allTabs.filter((t) => t !== "Файл" && t !== "Главная").map((t) => {
-                        const hidden = draftOpts.ribbon.hiddenTabs.includes(t);
+                      <div style={{ fontSize: 12, color: "#666" }}>{t(lang, "optRibbon")}:</div>
+                      {a.allTabs.filter((tb) => tb !== "Файл" && tb !== "Главная").map((tb) => {
+                        const hidden = draftOpts.ribbon.hiddenTabs.includes(tb);
                         return (
-                          <label key={t}>
+                          <label key={tb}>
                             <input type="checkbox" checked={!hidden} onChange={(e) => {
-                              const next = e.target.checked ? draftOpts.ribbon.hiddenTabs.filter((x) => x !== t) : [...draftOpts.ribbon.hiddenTabs, t];
+                              const next = e.target.checked ? draftOpts.ribbon.hiddenTabs.filter((x) => x !== tb) : [...draftOpts.ribbon.hiddenTabs, tb];
                               setDraftOpts({ ...draftOpts, ribbon: { hiddenTabs: next } });
-                            }} /> {t}
+                            }} /> {tabLabel(lang, tb)}
                           </label>
                         );
                       })}
@@ -660,8 +767,8 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                   )}
                   <div style={{ flex: 1 }} />
                   <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", borderTop: "1px solid #eee", paddingTop: 10 }}>
-                    <button className="btn primary" onClick={() => { a.onUpdateOptions(draftOpts); c.toast("Параметры сохранены"); a.onClose(); }}>ОК</button>
-                    <button className="btn" onClick={a.onClose}>Отмена</button>
+                    <button className="btn primary" onClick={() => { a.onUpdateOptions(draftOpts); c.toast(t(lang, "bsSavedToast")); a.onClose(); }}>{t(lang, "bsOk")}</button>
+                    <button className="btn" onClick={a.onClose}>{t(lang, "bsCancel")}</button>
                   </div>
                 </div>
               </div>

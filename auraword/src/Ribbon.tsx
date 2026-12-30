@@ -15,6 +15,7 @@ import { buildCellGrid, deleteLogicalColumns, deleteLogicalRows, insertLogicalCo
 import { STYLE_SETS, designStore } from "./designThemes";
 import { COLOR_THEMES } from "./fonts";
 import { CONTROL_META } from "./developer";
+import { t } from "./i18n";
 export { openParagraphDialog };
 
 /* ============ helpers ============ */
@@ -469,9 +470,10 @@ function Home({ c }: { c: AppCtx }) {
   const [hiliteC, setHiliteC] = useLastColor("hilite");
   const [fontC, setFontC] = useLastColor("font");
   const [shadeC, setShadeC] = useLastColor("shade");
+  const L = c.uiLang;
   return (
     <>
-      <Group label="Отменить">
+      <Group label={t(L, "rbUndo")}>
         <div className="rb-stack">
           <div style={{ display: "flex", alignItems: "center" }}>
             <Sq icon="undo" iconSize={16} title="Отменить (Ctrl+Z)" disabled={!ed.hist.undo || ro} onClick={() => ed.exec("undo")} />
@@ -491,28 +493,28 @@ function Home({ c }: { c: AppCtx }) {
           <Sq icon="redo" iconSize={16} title="Повторить (Ctrl+Y) / F4 — повтор действия" disabled={!ed.hist.redo || ro} onClick={() => ed.exec("redo")} />
         </div>
       </Group>
-      <Group label="Буфер обмена" launcher onLauncher={() => c.setClipboardPane(!c.clipboardPane)}>
-        <BigSplit icon="paste" label="Вставить" title="Вставить (Ctrl+V)" menuTitle="Параметры вставки" disabled={ro} onMain={() => ed.paste()}
+      <Group label={t(L, "rbClipboard")} launcher onLauncher={() => c.setClipboardPane(!c.clipboardPane)}>
+        <BigSplit icon="paste" label={t(L, "rbPaste")} title={`${t(L, "rbPaste")} (Ctrl+V)`} menuTitle={t(L, "pasteOptions")} disabled={ro} onMain={() => ed.paste()}
           menu={(close) => (
             <div style={{ width: 250 }}>
-              <MenuItem icon="paste" label="Вставить" hint="Ctrl+V" onClick={() => { ed.paste(); close(); }} />
-              <MenuItem icon="paste" label="Сохранить исходное форматирование" onClick={() => { ed.paste("keep"); close(); }} />
-              <MenuItem icon="paste" label="Объединить форматирование" onClick={() => { ed.paste("merge"); close(); }} />
-              <MenuItem icon="list" label="Сохранить только текст" hint="Ctrl+Shift+V" onClick={() => { ed.paste("text"); close(); }} />
+              <MenuItem icon="paste" label={t(L, "rbPaste")} hint="Ctrl+V" onClick={() => { ed.paste(); close(); }} />
+              <MenuItem icon="paste" label={t(L, "pasteKeep")} onClick={() => { ed.paste("keep"); close(); }} />
+              <MenuItem icon="paste" label={t(L, "pasteMerge")} onClick={() => { ed.paste("merge"); close(); }} />
+              <MenuItem icon="list" label={t(L, "pasteText")} hint="Ctrl+Shift+V" onClick={() => { ed.paste("text"); close(); }} />
               <MenuSep />
               <MenuItem icon="settings" label="Специальная вставка…" hint="Ctrl+Alt+V" onClick={() => { c.openPasteSpecialModal(); close(); }} />
               <MenuItem icon="copy" label="Буфер обмена (история)" onClick={() => { c.setClipboardPane(!c.clipboardPane); close(); }} />
             </div>
           )} />
         <div className="rb-col">
-          <SmallRow icon="cut" label="Вырезать" disabled={noSel || ro} onClick={ed.cut} />
-          <SmallRow icon="copy" label="Копировать" disabled={noSel} onClick={ed.copy} />
+          <SmallRow icon="cut" label={t(L, "rbCut")} disabled={noSel || ro} onClick={ed.cut} />
+          <SmallRow icon="copy" label={t(L, "rbCopy")} disabled={noSel} onClick={ed.copy} />
           <div onDoubleClick={() => !ro && ed.startPainter(true)} title="Одинарный клик — один раз; двойной — липкий режим (Esc — выход)">
-            <SmallRow icon="painter" label={ed.painterSticky ? "Образец (липкий)" : "Форматирование по образцу"} open={ed.painterOn} onClick={() => ed.startPainter(false)} disabled={ro} />
+            <SmallRow icon="painter" label={ed.painterSticky ? "Образец (липкий)" : t(L, "rbPainter")} open={ed.painterOn} onClick={() => ed.startPainter(false)} disabled={ro} />
           </div>
         </div>
       </Group>
-      <Group label="Шрифт" launcher onLauncher={() => fontDialog(c)}>
+      <Group label={t(L, "rbFont")} launcher onLauncher={() => fontDialog(c)}>
         <div className="rb-2rows">
           <div className="rb-line">
             <FontCombo c={c} />
@@ -615,7 +617,7 @@ function Home({ c }: { c: AppCtx }) {
           </div>
         </div>
       </Group>
-      <Group label="Стили" launcher onLauncher={() => c.setStylesPane(!c.stylesPane)}>
+      <Group label={t(L, "rbStyles")} launcher onLauncher={() => c.setStylesPane(!c.stylesPane)}>
         <div className="rb-styles">
           {STYLES.slice(0, 3).map((s) => (
             <button key={s.id} className={"style-card" + (f.style === s.id ? " sel" : "")} onClick={() => ed.applyStyle(s.id)} title={s.label}>
@@ -651,19 +653,19 @@ function Home({ c }: { c: AppCtx }) {
           </Pop>
         </div>
       </Group>
-      <Group label="Редактирование">
+      <Group label={t(L, "rbEditing")}>
         <div className="rb-col">
-          <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="find" label="Найти" chev onClick={toggle} />}>
+          <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="find" label={t(L, "rbFind")} chev onClick={toggle} />}>
             {(close) => (
               <div style={{ width: 220 }}>
-                <MenuItem icon="find" label="Найти" hint="Ctrl+F" onClick={() => { c.openFind(false); close(); }} />
+                <MenuItem icon="find" label={t(L, "rbFind")} hint="Ctrl+F" onClick={() => { c.openFind(false); close(); }} />
                 <MenuItem icon="find" label="Расширенный поиск…" onClick={() => { c.openAdvFindModal(false); close(); }} />
                 <MenuItem icon="navigation" label="Перейти…" hint="Ctrl+G" onClick={() => { c.openGoToModal(); close(); }} />
               </div>
             )}
           </Pop>
-          <SmallRow icon="replace" label="Заменить" onClick={() => c.openAdvFindModal(true)} />
-          <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="select" label="Выделить" chev onClick={toggle} />}>
+          <SmallRow icon="replace" label={t(L, "rbReplace")} onClick={() => c.openAdvFindModal(true)} />
+          <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="select" label={t(L, "rbSelect")} chev onClick={toggle} />}>
             {(close) => (
               <div style={{ width: 230 }}>
                 <MenuItem label="Выделить все" hint="Ctrl+A" onClick={() => { ed.exec("selectAll"); close(); }} />
@@ -674,8 +676,8 @@ function Home({ c }: { c: AppCtx }) {
           </Pop>
         </div>
       </Group>
-      <Group label="Голос">
-        <BigSplit icon="mic" label="Диктовать" title="Диктовать" menuTitle="Параметры диктовки" active={c.dict.state === "listening"} onMain={c.dict.toggle}
+      <Group label={t(L, "rbVoice")}>
+        <BigSplit icon="mic" label={t(L, "rbDictate")} title={t(L, "rbDictate")} menuTitle="Параметры диктовки" active={c.dict.state === "listening"} onMain={c.dict.toggle}
           menu={(close) => (
             <div style={{ width: 250 }}>
               <div className="menu-head">Состояние: {({ ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" } as const)[c.dict.state]}</div>
@@ -689,15 +691,15 @@ function Home({ c }: { c: AppCtx }) {
             </div>
           )} />
       </Group>
-      <Group label="Проверка правописания">
-        <Big icon="editor" label="Редактор" onClick={() => statsInfo(c)} />
+      <Group label={t(L, "rbProofing")}>
+        <Big icon="editor" label={t(L, "rbEditor")} onClick={c.openEditorPane} />
       </Group>
-      <Group label="Надстройки">
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="addins" label="Надстройки" chev onClick={toggle} />}>
+      <Group label={t(L, "rbAddins")}>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="addins" label={t(L, "rbAddins")} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 240 }}>
-              <MenuItem icon="addins" label="Получить надстройки" onClick={() => { c.toast("Магазин надстроек недоступен в офлайн-версии"); close(); }} />
-              <MenuItem icon="settings" label="Мои надстройки" onClick={() => { c.toast("Установленных надстроек нет"); close(); }} />
+              <MenuItem icon="addins" label="Получить надстройки" onClick={() => { c.openAddinsModal(); close(); }} />
+              <MenuItem icon="settings" label="Мои надстройки" onClick={() => { c.openAddinsModal(); close(); }} />
             </div>
           )}
         </Pop>
@@ -771,13 +773,14 @@ function Insert({ c }: { c: AppCtx }) {
     r.readAsDataURL(f);
   };
   const pageBreak = () => ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>');
+  const L = c.uiLang;
   return (
     <>
-      <Group label="Страницы"><Big icon="pageBreak" label={"Разрыв\nстраницы"} onClick={pageBreak} /></Group>
-      <Group label="Таблицы">
+      <Group label={t(L, "rbPages")}><Big icon="pageBreak" label={"Разрыв\nстраницы"} onClick={pageBreak} /></Group>
+      <Group label={t(L, "rbTables")}>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="table" label="Таблица" chev onClick={toggle} />}>{(close) => <TablePicker c={c} close={close} />}</Pop>
       </Group>
-      <Group label="Иллюстрации">
+      <Group label={t(L, "rbIllustrations")}>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="picture" label="Рисунки" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 230 }}>
@@ -1048,9 +1051,10 @@ function References({ c }: { c: AppCtx }) {
   const hasFn = !!ed.ref.current?.querySelector(".fn-area");
   const hasEn = !!ed.ref.current?.querySelector(".en-area");
   void ed.version;
+  const L = c.uiLang;
   return (
     <>
-      <Group label="Оглавление">
+      <Group label={t(L, "rbToc")}>
         <Big icon="toc" label={"Вставить\nоглавление"} onClick={() => insertToc(c)} />
         <div className="rb-col">
           <SmallRow icon="settings" label="Параметры оглавления…" onClick={c.openTocOptionsModal} />
@@ -1058,7 +1062,7 @@ function References({ c }: { c: AppCtx }) {
           <SmallRow icon="trash" label="Удалить оглавление" disabled={!hasToc} onClick={() => { ed.ref.current?.querySelector("[data-toc]")?.remove(); ed.bump(); }} />
         </div>
       </Group>
-      <Group label="Сноски">
+      <Group label={t(L, "rbFootnotes")}>
         <Big icon="footnote" label={"Вставить\nсноску"} onClick={() => addNote(c, "fn")} />
         <div className="rb-col">
           <SmallRow icon="endnote" label="Вставить концевую сноску" onClick={() => addNote(c, "en")} />
@@ -1066,14 +1070,14 @@ function References({ c }: { c: AppCtx }) {
           <SmallRow icon="showFn" label="Перейти к сноскам" disabled={!hasFn && !hasEn} onClick={() => (ed.ref.current?.querySelector(".fn-area") || ed.ref.current?.querySelector(".en-area"))?.scrollIntoView({ block: "center" })} />
         </div>
       </Group>
-      <Group label="Ссылки и источники">
+      <Group label={t(L, "rbCitations")}>
         <Big icon="cite" label={"Диспетчер\nисточников"} onClick={c.openSourceManagerModal} />
         <div className="rb-col">
           <SmallRow icon="bookmark" label="Закладки…" onClick={c.openBookmarksModal} />
           <SmallRow icon="field" label="Вставить поле…" onClick={c.openInsertFieldModal} />
         </div>
       </Group>
-      <Group label="Названия и указатели">
+      <Group label={t(L, "rbCaptions")}>
         <Big icon="info" label={"Вставить\nподпись"} onClick={c.openCaptionModal} />
         <Big icon="link" label={"Перекрёстная\nссылка"} onClick={c.openCrossRefModal} />
         <div className="rb-col">
@@ -1133,20 +1137,21 @@ function Review({ c }: { c: AppCtx }) {
   void ed.version;
   const nChanges = ed.ref.current?.querySelectorAll("ins.tc, del.tc").length ?? 0;
   const nUnread = ed.ref.current?.querySelectorAll("ins.tc:not([data-read]), del.tc:not([data-read])").length ?? 0;
+  const L = c.uiLang;
   return (
     <>
-      <Group label="Проверка правописания">
-        <Big icon="editor" label="Редактор" onClick={c.openEditorPane} />
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="spell" label="Правописание" chev onClick={toggle} />}>
+      <Group label={t(L, "rbProofing")}>
+        <Big icon="editor" label={t(L, "rbEditor")} onClick={c.openEditorPane} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="spell" label={t(L, "optProofing")} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 280 }}>
-              <MenuItem label="Проверка орфографии при вводе" checked={c.spell} onClick={() => { c.setSpell(!c.spell); close(); }} />
+              <MenuItem label={t(L, "spellCheckTyping")} checked={c.spell} onClick={() => { c.setSpell(!c.spell); close(); }} />
               <MenuItem label="Открыть панель «Редактор» и словарь…" onClick={() => { c.openEditorPane(); close(); }} />
             </div>
           )}
         </Pop>
-        <Big icon="thesaurus" label="Тезаурус" onClick={c.openThesaurusModal} />
-        <Pop trigger={({ toggle, open }) => <Big open={open} icon="stats" label="Статистика" chev onClick={toggle} />}>
+        <Big icon="thesaurus" label={t(L, "rbThesaurus")} onClick={c.openThesaurusModal} />
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="stats" label={t(L, "rbWordCount")} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 240 }}>
               <MenuItem icon="stats" label="Показать статистику документа" onClick={() => { statsInfo(c); close(); }} />
@@ -1156,9 +1161,9 @@ function Review({ c }: { c: AppCtx }) {
         </Pop>
       </Group>
       <Group label="Речь и доступность">
-        <Big icon="readAloud" label={"Прочесть\nвслух"} active={c.readAloudActive} onClick={c.toggleReadAloud} />
-        <Big icon="access" label={"Проверка\nдоступности"} onClick={c.openAccessibilityModal} />
-        <Big icon="readability" label="Читаемость" onClick={() => readabilityCheck(c)} />
+        <Big icon="readAloud" label={t(L, "rbReadAloud")} active={c.readAloudActive} onClick={c.toggleReadAloud} />
+        <Big icon="access" label={t(L, "rbAccessibility")} onClick={c.openAccessibilityModal} />
+        <Big icon="readability" label={t(L, "readability")} onClick={() => readabilityCheck(c)} />
       </Group>
       <Group label="Перевод">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="translate" label="Перевод" chev onClick={toggle} />}>
@@ -1372,11 +1377,11 @@ function Mailings({ c }: { c: AppCtx }) {
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="mailings" label={"Начать\nслияние"} chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 240 }}>
-              <MenuItem icon="page" label="Письма" onClick={() => { c.toast("Режим слияния: Письма"); close(); }} />
-              <MenuItem icon="mailings" label="Сообщения эл. почты" onClick={() => { c.toast("Режим слияния: Email"); close(); }} />
+              <MenuItem icon="page" label="Письма" checked={c.mailMode === "letters"} onClick={() => { c.setMailMode("letters"); c.toast("Режим слияния: Письма"); close(); }} />
+              <MenuItem icon="mailings" label="Сообщения эл. почты" checked={c.mailMode === "email"} onClick={() => { c.setMailMode("email"); c.toast("Режим слияния: Email"); close(); }} />
               <MenuItem icon="envelope" label="Конверты…" onClick={() => { close(); c.openEnvelopesModal("envelope"); }} />
               <MenuItem icon="labelTag" label="Наклейки…" onClick={() => { close(); c.openEnvelopesModal("label"); }} />
-              <MenuItem icon="list" label="Каталог / справочник" onClick={() => { c.toast("Режим слияния: Каталог"); close(); }} />
+              <MenuItem icon="list" label="Каталог / справочник" checked={c.mailMode === "catalog"} onClick={() => { c.setMailMode("catalog"); c.toast("Режим слияния: Каталог"); close(); }} />
             </div>
           )}
         </Pop>
@@ -1464,9 +1469,10 @@ function View({ c }: { c: AppCtx }) {
   const hasFn = !!c.ed.ref.current?.querySelector(".fn-area");
   const hasEn = !!c.ed.ref.current?.querySelector(".en-area");
   const vm = c.view.viewMode || "print";
+  const L = c.uiLang;
   return (
     <>
-      <Group label="Режимы просмотра">
+      <Group label={t(L, "rbViews")}>
         <Big icon="readMode" label={"Режим\nчтения"} active={c.view.immersive} onClick={() => c.toggleView("immersive")} />
         <Big icon="singlePage" label={"Разметка\nстраницы"} active={vm === "print"} onClick={() => c.setViewMode("print")} />
         <Big icon="webLayout" label={"Веб-\nдокумент"} active={vm === "web"} onClick={() => c.setViewMode("web")} />
@@ -1476,9 +1482,9 @@ function View({ c }: { c: AppCtx }) {
       <Group label="Перемещение страниц">
         <Big icon="sideToSide" label={"Рядом\n(книгой)"} active={!!c.view.sideToSide} onClick={() => c.toggleView("sideToSide")} />
       </Group>
-      <Group label="Масштаб">
+      <Group label={t(L, "rbZoom")}>
         <div className="rb-fields">
-          <div className="rb-selrow"><Icon name="zoomSearch" size={16} /><span>Масштаб:</span></div>
+          <div className="rb-selrow"><Icon name="zoomSearch" size={16} /><span>{t(L, "rbZoom")}:</span></div>
           <select className="rb-select" style={{ width: 74 }} value={sel} onChange={(e) => c.setZoom(+e.target.value)}>
             {sel === "custom" && <option value="custom">{c.zoom}%</option>}
             {zooms.map((z) => <option key={z} value={z}>{z}%</option>)}
@@ -1487,19 +1493,19 @@ function View({ c }: { c: AppCtx }) {
         <Big icon="zoomSearch" label="Диалог" onClick={c.openZoomModal} />
         <Big icon="zoom100" label="100%" onClick={() => c.setZoom(100)} />
       </Group>
-      <Group label="Показать">
+      <Group label={t(L, "rbShow")}>
         <div className="rb-col">
-          <SmallRow icon="ruler" label="Горизонтальная линейка" open={c.view.ruler} onClick={() => c.toggleView("ruler")} />
-          <SmallRow icon="ruler" label="Вертикальная линейка" open={!!c.view.vRuler} onClick={() => c.toggleView("vRuler")} />
-          <SmallRow icon="gridlines" label="Сетка выравнивания" open={!!c.view.gridlines} onClick={() => c.toggleView("gridlines")} />
+          <SmallRow icon="ruler" label={t(L, "rbShowRuler")} open={c.view.ruler} onClick={() => c.toggleView("ruler")} />
+          <SmallRow icon="ruler" label={t(L, "rbShowVRuler")} open={!!c.view.vRuler} onClick={() => c.toggleView("vRuler")} />
+          <SmallRow icon="gridlines" label={t(L, "rbGridlines")} open={!!c.view.gridlines} onClick={() => c.toggleView("gridlines")} />
         </div>
-        <Big icon="navigation" label="Навигация" active={c.view.nav} onClick={() => c.toggleView("nav")} />
+        <Big icon="navigation" label={t(L, "navigation")} active={c.view.nav} onClick={() => c.toggleView("nav")} />
         <Big icon="header" label="Колонтитулы" active={c.view.headers} onClick={() => c.toggleView("headers")} />
         <Big icon="layers" label={"Область\nвыделения"} active={c.selectionPane} onClick={() => c.setSelectionPane(!c.selectionPane)} />
         <Big icon="footnote" label="Сноски" disabled={!hasFn} onClick={() => c.ed.ref.current?.querySelector(".fn-area")?.scrollIntoView({ block: "center" })} />
         <Big icon="endnote" label={"Концевые\nсноски"} disabled={!hasEn} onClick={() => c.ed.ref.current?.querySelector(".en-area")?.scrollIntoView({ block: "center" })} />
       </Group>
-      <Group label="Окно">
+      <Group label={t(L, "rbWindow")}>
         <Big icon="newDoc" label={"Новое\nокно"} onClick={c.newWindowTab} />
         <div className="rb-col">
           <SmallRow icon="breaks" label="Разделить окно" open={c.splitView} onClick={() => c.setSplitView(!c.splitView)} />
@@ -1515,7 +1521,7 @@ function View({ c }: { c: AppCtx }) {
 /* ============ HELP ============ */
 function Help({ c }: { c: AppCtx }) {
   return (
-    <Group label="Справка">
+    <Group label={t(c.uiLang, "rbHelp")}>
       <Big icon="help" label={"Справка\nи поиск"} onClick={c.openHelpModal} />
       <Big icon="tellMe" label={"Найти\nкоманду"} onClick={c.openTellMe} />
       <Big icon="support" label={"Справка и\nдиагностика"} onClick={() => c.info("Сведения о приложении", <p>AuraWord работает локально и не отправляет документы на удалённые серверы. Для диагностики используйте локальный журнал и экспорт DOCX.</p>)} />
@@ -1566,7 +1572,7 @@ function TableTab({ c }: { c: AppCtx }) {
       <Group label="Размер и автоподбор">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="size" label={"Авто-\nподбор"} chev onClick={toggle} />}>
           {(close) => (
-            <div className="pop-menu">
+            <div style={{ width: 224 }}>
               <MenuItem label="По содержимому" onClick={() => { op("autofitContent")(); close(); }} />
               <MenuItem label="По ширине окна" onClick={() => { op("autofitWindow")(); close(); }} />
               <MenuItem label="Фиксированная ширина" onClick={() => { op("autofitFixed")(); close(); }} />
@@ -1595,7 +1601,7 @@ function TableTab({ c }: { c: AppCtx }) {
         </div>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="orientation" label={"Направле-\nние текста"} chev onClick={toggle} />}>
           {(close) => (
-            <div className="pop-menu">
+            <div style={{ width: 224 }}>
               <MenuItem label="Горизонтально" onClick={() => { op("dirH")(); close(); }} />
               <MenuItem label="Повернуть на 90°" onClick={() => { op("dir90")(); close(); }} />
               <MenuItem label="Повернуть на 270°" onClick={() => { op("dir270")(); close(); }} />
@@ -1643,7 +1649,7 @@ function TableTab({ c }: { c: AppCtx }) {
         </div>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="borders" label="Границы" chev onClick={toggle} />}>
           {(close) => (
-            <div className="pop-menu">
+            <div style={{ width: 224 }}>
               <MenuItem label="Все границы" onClick={() => { op("borderAll")(); close(); }} />
               <MenuItem label="Внешние границы" onClick={() => { op("borderBox")(); close(); }} />
               <MenuItem label="Нижняя граница ячейки" onClick={() => { op("borderBottom")(); close(); }} />

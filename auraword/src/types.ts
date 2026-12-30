@@ -302,6 +302,11 @@ export interface AppCtx {
   applyStyleSet: (setId: string) => void;
   openThemeEditorModal: (tab?: "colors" | "fonts" | "effects") => void;
   setDefaultTheme: () => void;
+  // Section 13: Localization & Mail merge mode
+  uiLang: import("./i18n").UiLang;
+  setUiLang: (lang: import("./i18n").UiLang) => void;
+  mailMode: "letters" | "email" | "catalog";
+  setMailMode: (m: "letters" | "email" | "catalog") => void;
 }
 export type DocxSmartArtMode = "office" | "compat" | "visual";
 

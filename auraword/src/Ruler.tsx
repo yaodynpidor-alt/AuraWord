@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { CM, type AppCtx } from "./types";
 import { parseTabsAttr, type TabStop } from "./modals/ParagraphModal";
+import { t, unitSuffix, type UiLang } from "./i18n";
 
 const TAB_TYPES: TabStop["align"][] = ["left", "center", "right", "decimal", "bar"];
 const TAB_LABELS: Record<TabStop["align"], string> = {
@@ -70,18 +71,34 @@ function MarkerRect() {
   );
 }
 
-const fmtVal = (px: number, unit: Unit) => {
+const fmtVal = (px: number, unit: Unit, lang: UiLang) => {
   const v = unit === "cm" ? px / CM : px / 96;
-  return `${v.toFixed(2).replace(".", ",")} ${unit === "cm" ? "см" : "дюйм"}`;
+  const num = lang === "en" ? v.toFixed(2) : v.toFixed(2).replace(".", ",");
+  return `${num} ${unitSuffix(lang, unit)}`;
 };
 
 const H = 20;
 
+let sharedRulerUnit: Unit = "cm";
+const unitListeners = new Set<(u: Unit) => void>();
+function setSharedRulerUnit(u: Unit) {
+  sharedRulerUnit = u;
+  unitListeners.forEach((fn) => fn(u));
+}
+function useRulerUnit(): [Unit, (u: Unit) => void] {
+  const [unit, setUnit] = useState<Unit>(sharedRulerUnit);
+  useEffect(() => {
+    unitListeners.add(setUnit);
+    return () => { unitListeners.delete(setUnit); };
+  }, []);
+  return [unit, setSharedRulerUnit];
+}
+
 export function Ruler({ c, width }: { c: AppCtx; width: number }) {
-  const { ed, page, setPage, zoom, pageDims } = c;
+  const { ed, page, setPage, zoom, pageDims, uiLang } = c;
   const z = zoom / 100;
   const m = page.margins;
-  const [unit, setUnit] = useState<Unit>("cm");
+  const [unit, setUnit] = useRulerUnit();
   const [tabType, setTabType] = useState<TabStop["align"]>("left");
   const [guide, setGuide] = useState<null | { x: number; label: string }>(null);
   const [, force] = useState(0);
@@ -123,7 +140,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     drag.current = { kind, blocks, L, F, R, w: contentW };
     const startPx = kind === "first" ? L + F : kind === "right" ? contentW - R : L;
-    setGuide({ x: x0 + startPx * z, label: fmtVal(kind === "right" ? R : startPx, unit) });
+    setGuide({ x: x0 + startPx * z, label: fmtVal(kind === "right" ? R : startPx, unit, uiLang) });
   };
   const move = (e: ReactPointerEvent) => {
     const d = drag.current;
@@ -144,7 +161,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
       }
     });
     const shownVal = d.kind === "right" ? Math.max(0, d.w - px) : d.kind === "first" ? px : Math.max(0, px);
-    setGuide({ x: Math.max(0, Math.min(width, x0 + px * z)), label: fmtVal(shownVal, unit) });
+    setGuide({ x: Math.max(0, Math.min(width, x0 + px * z)), label: fmtVal(shownVal, unit, uiLang) });
     force((n) => n + 1);
   };
   const end = () => {
@@ -165,7 +182,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
       const v = Math.max(0.5, Math.min(8, Math.round(cm * 10) / 10));
       setPage({ margins: { ...m, [side]: v } });
       const gx = side === "l" ? v * CM * z : (pageDims.w - v * CM) * z;
-      setGuide({ x: gx, label: fmtVal(v * CM, unit) });
+      setGuide({ x: gx, label: fmtVal(v * CM, unit, uiLang) });
     };
     const up = () => {
       window.removeEventListener("pointermove", mv);
@@ -188,14 +205,14 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
     const mv = (ev: PointerEvent) => {
       const dy = ev.clientY - rect.bottom;
       if (dy > 24) {
-        setGuide({ x: ev.clientX - rect.left, label: "Удалить табуляцию" });
+        setGuide({ x: ev.clientX - rect.left, label: t(uiLang, "removeTabStop") });
         return;
       }
       const px = Math.max(0, Math.min(contentW, snap((ev.clientX - rect.left) / z - m.l * CM)));
       const cm = +(px / CM).toFixed(2);
       curTabs = curTabs.map((t, i) => (i === idx ? { ...t, pos: cm } : t));
       for (const b of targetBlocks) b.setAttribute("data-tabs", JSON.stringify(curTabs));
-      setGuide({ x: x0 + px * z, label: `${TAB_GLYPHS[curTabs[idx].align]} ${fmtVal(px, unit)}` });
+      setGuide({ x: x0 + px * z, label: `${TAB_GLYPHS[curTabs[idx].align]} ${fmtVal(px, unit, uiLang)}` });
       force((n) => n + 1);
     };
     const up = (ev: PointerEvent) => {
@@ -278,7 +295,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
         style={{ width }}
         onClick={onRulerClick}
         onDoubleClick={() => setUnit(unit === "cm" ? "in" : "cm")}
-        title={`Линейка (${unit === "cm" ? "см" : "дюймы"}) — клик ставит табуляцию, двойной клик меняет единицы`}
+        title={`${t(uiLang, "rulerHint")} (${unitSuffix(uiLang, unit)})`}
       >
         <svg className="ruler-svg" width={width} height={H} viewBox={`0 0 ${width} ${H}`} aria-hidden>
           <rect x="0.5" y="0.5" width={Math.max(0, width - 1)} height={H - 1} rx="1.5" fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" shapeRendering="crispEdges" />
@@ -310,19 +327,19 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
           </div>
         ))}
 
-        <div className="ru-edge" style={{ left: leftM - 3 }} onPointerDown={dragMargin("l")} title="Левое поле" />
-        <div className="ru-edge" style={{ left: rightSeam - 3 }} onPointerDown={dragMargin("r")} title="Правое поле" />
+        <div className="ru-edge" style={{ left: leftM - 3 }} onPointerDown={dragMargin("l")} title={t(uiLang, "leftMargin")} />
+        <div className="ru-edge" style={{ left: rightSeam - 3 }} onPointerDown={dragMargin("r")} title={t(uiLang, "rightMargin")} />
 
-        <div className={"ru-m ru-first" + mCls} style={{ left: firstLeft }} onPointerDown={begin("first")} onPointerMove={move} onPointerUp={end} title="Отступ первой строки">
+        <div className={"ru-m ru-first" + mCls} style={{ left: firstLeft }} onPointerDown={begin("first")} onPointerMove={move} onPointerUp={end} title={t(uiLang, "firstLineIndent")}>
           <MarkerFirst />
         </div>
-        <div className={"ru-m ru-hang" + mCls} style={{ left: hangLeft }} onPointerDown={begin("hang")} onPointerMove={move} onPointerUp={end} title="Выступ">
+        <div className={"ru-m ru-hang" + mCls} style={{ left: hangLeft }} onPointerDown={begin("hang")} onPointerMove={move} onPointerUp={end} title={t(uiLang, "hangingIndent")}>
           <MarkerUp />
         </div>
-        <div className={"ru-m ru-left" + mCls} style={{ left: hangLeft }} onPointerDown={begin("left")} onPointerMove={move} onPointerUp={end} title="Отступ слева">
+        <div className={"ru-m ru-left" + mCls} style={{ left: hangLeft }} onPointerDown={begin("left")} onPointerMove={move} onPointerUp={end} title={t(uiLang, "leftIndent")}>
           <MarkerRect />
         </div>
-        <div className={"ru-m ru-right" + mCls} style={{ left: rightLeft }} onPointerDown={begin("right")} onPointerMove={move} onPointerUp={end} title="Отступ справа">
+        <div className={"ru-m ru-right" + mCls} style={{ left: rightLeft }} onPointerDown={begin("right")} onPointerMove={move} onPointerUp={end} title={t(uiLang, "rightIndent")}>
           <MarkerUp />
         </div>
 
@@ -340,13 +357,39 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
 }
 
 export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
-  const { page, zoom, pageDims, pages } = c;
+  const { ed, page, setPage, zoom, pageDims, pages, uiLang } = c;
   const z = zoom / 100;
   const ph = pageDims.h * z;
   const m = page.margins;
-  const maxCm = Math.floor(pageDims.h / CM);
+  const [unit, setUnit] = useRulerUnit();
+  const [guide, setGuide] = useState<null | { y: number; label: string }>(null);
   const pageCount = Math.max(1, pages || 1);
-  const stepCm = CM * z < 26 ? 2 : 1;
+  const unitPx = unit === "cm" ? CM : 96;
+  const subDiv = unit === "cm" ? 4 : 8;
+
+  const dragMarginV = (side: "t" | "b", baseY: number) => (e: ReactPointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const rect = (e.currentTarget as HTMLElement).closest(".vruler")!.getBoundingClientRect();
+    const mv = (ev: PointerEvent) => {
+      const y = (ev.clientY - rect.top - baseY) / z;
+      const cm = side === "t" ? y / CM : (pageDims.h - y) / CM;
+      const v = Math.max(0.5, Math.min(8, Math.round(cm * 10) / 10));
+      setPage({ margins: { ...m, [side]: v } });
+      const gy = baseY + (side === "t" ? v * CM * z : (pageDims.h - v * CM) * z);
+      setGuide({ y: Math.max(0, Math.min(height, gy)), label: fmtVal(v * CM, unit, uiLang) });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+      setGuide(null);
+      ed.bump();
+    };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+  };
+
   const elems: ReactNode[] = [];
   for (let p = 0; p < pageCount; p++) {
     const baseY = p * ph;
@@ -355,42 +398,89 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
     const botSeam = Math.max(topM, ph - botM);
     if (baseY >= height) break;
     const seamT = Math.round(baseY + topM) + 0.5;
-    const seamB = Math.round(baseY + botSeam) + 0.5;
+    const seamB = Math.round(baseY + botSeam) - 0.5;
+    const originY = m.t * CM;
+    const minK = -Math.floor((originY / unitPx) * subDiv);
+    const maxK = Math.floor(((pageDims.h - originY) / unitPx) * subDiv);
+
+    const ticks: ReactNode[] = [];
+    for (let k = minK; k <= maxK; k++) {
+      const localY = (originY + (k / subDiv) * unitPx) * z;
+      const rawY = baseY + localY;
+      if (localY < 4 || localY > ph - 4 || rawY > height - 4) continue;
+      const isMajor = k % subDiv === 0;
+      const isHalf = !isMajor && k % (subDiv / 2) === 0;
+      const isQuarter = !isMajor && !isHalf && (subDiv === 4 || k % 2 === 0);
+      const snapY = Math.round(rawY) + 0.5;
+      if (isMajor) {
+        const num = Math.abs(k / subDiv);
+        if (num === 0) continue;
+        if (Math.abs(localY - topM) < 8 || Math.abs(localY - botSeam) < 8) continue;
+        ticks.push(
+          <text key={`n-${p}-${k}`} x={H / 2} y={rawY + 0.5} className="ru-svg-num">
+            {num}
+          </text>
+        );
+      } else if (isHalf) {
+        ticks.push(
+          <line key={`h-${p}-${k}`} x1={6.5} y1={snapY} x2={13.5} y2={snapY} stroke="#727272" strokeWidth="1" shapeRendering="crispEdges" />
+        );
+      } else if (isQuarter) {
+        ticks.push(
+          <line key={`q-${p}-${k}`} x1={8.5} y1={snapY} x2={11.5} y2={snapY} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />
+        );
+      } else {
+        ticks.push(
+          <line key={`e-${p}-${k}`} x1={9.5} y1={snapY} x2={10.5} y2={snapY} stroke="#bdbdbd" strokeWidth="1" shapeRendering="crispEdges" />
+        );
+      }
+    }
+
     elems.push(
       <g key={`p-${p}`}>
-        <rect x="1" y={baseY + topM} width="22" height={Math.max(0, botSeam - topM)} fill="#ffffff" />
-        {topM > 1 && <line x1="1" y1={seamT} x2="23" y2={seamT} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
-        {botM > 1 && <line x1="1" y1={seamB} x2="23" y2={seamB} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
-        {p > 0 && <line x1="0" y1={Math.round(baseY) + 0.5} x2="24" y2={Math.round(baseY) + 0.5} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />}
-        {Array.from({ length: (maxCm - 1) * 2 + 1 }, (_, i) => {
-          const half = i + 1;
-          const cm = half / 2;
-          const y = baseY + cm * CM * z;
-          if (y > baseY + ph - 6 || y > height - 4) return null;
-          const sy = Math.round(y) + 0.5;
-          if (half % 2 === 1) {
-            return <line key={`${p}-h-${half}`} x1={18} y1={sy} x2={23} y2={sy} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />;
-          }
-          const num = half / 2;
-          const showLbl = num % stepCm === 0;
-          return (
-            <g key={`${p}-c-${num}`}>
-              <line x1={16} y1={sy} x2={23} y2={sy} stroke="#727272" strokeWidth="1" shapeRendering="crispEdges" />
-              {showLbl && (
-                <text x={8.5} y={sy + 2.8} fontSize="8" fill="#505050" textAnchor="middle" fontFamily='"Segoe UI", system-ui, sans-serif' style={{ fontVariantNumeric: "tabular-nums" }}>{num}</text>
-              )}
-            </g>
-          );
-        })}
+        <rect x="1" y={baseY + topM} width={H - 2} height={Math.max(0, botSeam - topM)} fill="#ffffff" />
+        {topM > 1 && <line x1="1" y1={seamT} x2={H - 1} y2={seamT} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
+        {botM > 1 && <line x1="1" y1={seamB} x2={H - 1} y2={seamB} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
+        {p > 0 && <line x1="0" y1={Math.round(baseY) + 0.5} x2={H} y2={Math.round(baseY) + 0.5} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />}
+        {ticks}
       </g>
     );
   }
+
   return (
-    <div className="vruler no-print" style={{ width: 24, height, position: "absolute", left: -30, top: 0 }} aria-hidden>
-      <svg width={24} height={height} viewBox={`0 0 24 ${height}`}>
-        <rect x="0.5" y="0.5" width="23" height={Math.max(0, height - 1)} rx="1.5" fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" shapeRendering="crispEdges" />
+    <div
+      className="vruler no-print"
+      style={{ width: H, height, position: "absolute", left: -26, top: 0 }}
+      onDoubleClick={() => setUnit(unit === "cm" ? "in" : "cm")}
+      title={`${t(uiLang, "vrulerHint")} (${unitSuffix(uiLang, unit)})`}
+    >
+      <svg className="ruler-svg" width={H} height={height} viewBox={`0 0 ${H} ${height}`} aria-hidden>
+        <rect x="0.5" y="0.5" width={H - 1} height={Math.max(0, height - 1)} rx="1.5" fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" shapeRendering="crispEdges" />
         {elems}
       </svg>
+
+      {Array.from({ length: pageCount }, (_, p) => {
+        const baseY = p * ph;
+        if (baseY >= height) return null;
+        const topM = Math.max(0, Math.min(ph, m.t * CM * z));
+        const botM = Math.max(0, Math.min(ph, m.b * CM * z));
+        const botSeam = Math.max(topM, ph - botM);
+        return (
+          <div key={`ve-${p}`}>
+            <div className="ru-edge-v" style={{ top: baseY + topM - 3 }} onPointerDown={dragMarginV("t", baseY)} title={t(uiLang, "topMargin")} />
+            <div className="ru-edge-v" style={{ top: baseY + botSeam - 3 }} onPointerDown={dragMarginV("b", baseY)} title={t(uiLang, "bottomMargin")} />
+          </div>
+        );
+      })}
+
+      {guide && (
+        <>
+          <div className="ru-guide-v" style={{ top: Math.round(guide.y) }} />
+          <div className="ru-tip-v" style={{ top: Math.max(12, Math.min(height - 12, guide.y)) }}>
+            {guide.label}
+          </div>
+        </>
+      )}
     </div>
   );
 }

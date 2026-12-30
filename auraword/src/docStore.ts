@@ -127,16 +127,18 @@ export interface WordOptions {
   display: { showMarks: boolean; units: "cm" | "in" | "pt"; showRuler: boolean; showTooltips: boolean };
   proofing: { spellCheck: boolean; autoCorrect: boolean; ignoreAllCaps: boolean; ignoreWithNumbers: boolean };
   save: { autoRecoverEnabled: boolean; autoRecoverMin: number; defaultFormat: "docx" | "odt" | "rtf" | "html" | "txt"; keepVersions: boolean };
-  language: { uiLang: "ru" | "en"; docLang: "ru-RU" | "en-US" | "de-DE" };
+  language: { uiLang: "ru" | "en" | "de"; docLang: "ru-RU" | "en-US" | "de-DE" };
   advanced: { typingReplacesSelection: boolean; smartCutPaste: boolean; maxUndoSteps: number; confirmOverwrite: boolean; dragDropText: boolean };
   ribbon: { hiddenTabs: string[] };
   qat: { buttons: string[] };
   addins: { markdownShortcuts: boolean; autoTypography: boolean; mathLatexMode: boolean };
   trust: { protectedViewExternal: boolean; blockExternalImages: boolean; disableActiveContent: boolean; warnBeforeSaveLoss: boolean };
   statusBar?: { showPage: boolean; showWords: boolean; showChars: boolean; showLines: boolean; showLang: boolean; showSpell: boolean; showViewMode: boolean; showReadability: boolean };
+  _v008MovedTabs?: boolean;
 }
 
 const LS_OPTS = "auraword.options.v1";
+const MOVED_TABS_V008 = ["Рассылки", "Разработчик"];
 
 export const DEFAULT_OPTIONS: WordOptions = {
   general: { userName: "Автор", initials: "А", defaultFont: "Calibri", defaultSizePt: 11, startupBlank: true },
@@ -145,11 +147,12 @@ export const DEFAULT_OPTIONS: WordOptions = {
   save: { autoRecoverEnabled: true, autoRecoverMin: 3, defaultFormat: "docx", keepVersions: true },
   language: { uiLang: "ru", docLang: "ru-RU" },
   advanced: { typingReplacesSelection: true, smartCutPaste: true, maxUndoSteps: 100, confirmOverwrite: true, dragDropText: true },
-  ribbon: { hiddenTabs: [] },
+  ribbon: { hiddenTabs: [...MOVED_TABS_V008] },
   qat: { buttons: ["save", "undo", "redo", "print"] },
   addins: { markdownShortcuts: true, autoTypography: true, mathLatexMode: true },
   trust: { protectedViewExternal: true, blockExternalImages: true, disableActiveContent: true, warnBeforeSaveLoss: true },
   statusBar: { showPage: true, showWords: true, showChars: false, showLines: false, showLang: true, showSpell: true, showViewMode: true, showReadability: false },
+  _v008MovedTabs: true,
 };
 
 export const optionsStore = {
@@ -157,22 +160,29 @@ export const optionsStore = {
     try {
       const o = JSON.parse(localStorage.getItem(LS_OPTS) || "null");
       if (!o || typeof o !== "object") return DEFAULT_OPTIONS;
+      const savedHidden: string[] = Array.isArray(o.ribbon?.hiddenTabs) ? o.ribbon.hiddenTabs : [];
+      const hiddenTabs = o._v008MovedTabs
+        ? savedHidden
+        : Array.from(new Set([...savedHidden, ...MOVED_TABS_V008]));
+      const rawLang = o.language?.uiLang;
+      const uiLang: "ru" | "en" | "de" = rawLang === "en" || rawLang === "de" ? rawLang : "ru";
       return {
         general: { ...DEFAULT_OPTIONS.general, ...(o.general ?? {}) },
         display: { ...DEFAULT_OPTIONS.display, ...(o.display ?? {}) },
         proofing: { ...DEFAULT_OPTIONS.proofing, ...(o.proofing ?? {}) },
         save: { ...DEFAULT_OPTIONS.save, ...(o.save ?? {}) },
-        language: { ...DEFAULT_OPTIONS.language, ...(o.language ?? {}) },
+        language: { ...DEFAULT_OPTIONS.language, ...(o.language ?? {}), uiLang },
         advanced: { ...DEFAULT_OPTIONS.advanced, ...(o.advanced ?? {}) },
-        ribbon: { ...DEFAULT_OPTIONS.ribbon, ...(o.ribbon ?? {}) },
+        ribbon: { hiddenTabs },
         qat: { ...DEFAULT_OPTIONS.qat, ...(o.qat ?? {}) },
         addins: { ...DEFAULT_OPTIONS.addins, ...(o.addins ?? {}) },
         trust: { ...DEFAULT_OPTIONS.trust, ...(o.trust ?? {}) },
         statusBar: { ...DEFAULT_OPTIONS.statusBar!, ...(o.statusBar ?? {}) },
+        _v008MovedTabs: true,
       };
     } catch { return DEFAULT_OPTIONS; }
   },
-  save(opts: WordOptions) { try { localStorage.setItem(LS_OPTS, JSON.stringify(opts)); } catch { /* ignore */ } },
+  save(opts: WordOptions) { try { localStorage.setItem(LS_OPTS, JSON.stringify({ ...opts, _v008MovedTabs: true })); } catch { /* ignore */ } },
   reset(): WordOptions { try { localStorage.removeItem(LS_OPTS); } catch { /* ignore */ } return DEFAULT_OPTIONS; },
 };
 
