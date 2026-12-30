@@ -78,6 +78,13 @@ const fmtVal = (px: number, unit: Unit, lang: UiLang) => {
 };
 
 const H = 20;
+const GUTTER = 8;
+const R_BG = "#d9d9d9";
+const R_BORDER = "#c0c0c0";
+const R_SEAM = "#b3b3b3";
+const R_HALF = "#727272";
+const R_QUARTER = "#a6a6a6";
+const R_MINOR = "#bdbdbd";
 
 let sharedRulerUnit: Unit = "cm";
 const unitListeners = new Set<(u: Unit) => void>();
@@ -92,6 +99,85 @@ function useRulerUnit(): [Unit, (u: Unit) => void] {
     return () => { unitListeners.delete(setUnit); };
   }, []);
   return [unit, setSharedRulerUnit];
+}
+
+function RulerTrack({
+  length,
+  marginStart,
+  marginEnd,
+  dimLength,
+  zoom,
+  unit,
+  vertical,
+}: {
+  length: number;
+  marginStart: number;
+  marginEnd: number;
+  dimLength: number;
+  zoom: number;
+  unit: Unit;
+  vertical?: boolean;
+}) {
+  const z = zoom / 100;
+  const startM = Math.max(0, Math.min(length, marginStart * CM * z));
+  const endM = Math.max(0, Math.min(length, marginEnd * CM * z));
+  const endSeam = Math.max(startM, length - endM);
+  const seamS = Math.round(startM) + 0.5;
+  const seamE = Math.round(endSeam) - 0.5;
+
+  const unitPx = unit === "cm" ? CM : 96;
+  const subDiv = unit === "cm" ? 4 : 8;
+  const origin = marginStart * CM;
+  const minK = -Math.floor((origin / unitPx) * subDiv);
+  const maxK = Math.floor(((dimLength - origin) / unitPx) * subDiv);
+
+  const svgTicks: ReactNode[] = [];
+  for (let k = minK; k <= maxK; k++) {
+    const rawX = (origin + (k / subDiv) * unitPx) * z;
+    if (rawX < 4 || rawX > length - 4) continue;
+    const isMajor = k % subDiv === 0;
+    const isHalf = !isMajor && k % (subDiv / 2) === 0;
+    const isQuarter = !isMajor && !isHalf && (subDiv === 4 || k % 2 === 0);
+    const snapX = Math.round(rawX) + 0.5;
+    if (isMajor) {
+      const num = Math.abs(k / subDiv);
+      if (num === 0) continue;
+      if (Math.abs(rawX - startM) < 8 || Math.abs(rawX - endSeam) < 8) continue;
+      svgTicks.push(
+        <text
+          key={`n${k}`}
+          x={rawX}
+          y={H / 2}
+          className="ru-svg-num"
+          transform={vertical ? `rotate(-90 ${rawX} ${H / 2})` : undefined}
+        >
+          {num}
+        </text>
+      );
+    } else if (isHalf) {
+      svgTicks.push(
+        <line key={`h${k}`} x1={snapX} y1={6.5} x2={snapX} y2={13.5} stroke={R_HALF} strokeWidth="1" shapeRendering="crispEdges" />
+      );
+    } else if (isQuarter) {
+      svgTicks.push(
+        <line key={`q${k}`} x1={snapX} y1={8.5} x2={snapX} y2={11.5} stroke={R_QUARTER} strokeWidth="1" shapeRendering="crispEdges" />
+      );
+    } else {
+      svgTicks.push(
+        <line key={`e${k}`} x1={snapX} y1={9.5} x2={snapX} y2={10.5} stroke={R_MINOR} strokeWidth="1" shapeRendering="crispEdges" />
+      );
+    }
+  }
+
+  return (
+    <svg className="ruler-svg" width={length} height={H} viewBox={`0 0 ${length} ${H}`} aria-hidden>
+      <rect x="0.5" y="0.5" width={Math.max(0, length - 1)} height={H - 1} rx="1.5" fill={R_BG} stroke={R_BORDER} strokeWidth="1" />
+      <rect x={startM} y="1" width={Math.max(0, endSeam - startM)} height={H - 2} fill="#ffffff" />
+      {startM > 1 && <line x1={seamS} y1="1" x2={seamS} y2={H - 1} stroke={R_SEAM} strokeWidth="1" shapeRendering="crispEdges" />}
+      {endM > 1 && <line x1={seamE} y1="1" x2={seamE} y2={H - 1} stroke={R_SEAM} strokeWidth="1" shapeRendering="crispEdges" />}
+      {svgTicks}
+    </svg>
+  );
 }
 
 export function Ruler({ c, width }: { c: AppCtx; width: number }) {
@@ -242,47 +328,6 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   const leftM = Math.max(0, Math.min(width, m.l * CM * z));
   const rightM = Math.max(0, Math.min(width, m.r * CM * z));
   const rightSeam = width - rightM;
-  const seamL = Math.round(leftM) + 0.5;
-  const seamR = Math.round(rightSeam) - 0.5;
-
-  const unitPx = unit === "cm" ? CM : 96;
-  const subDiv = unit === "cm" ? 4 : 8;
-  const originX = m.l * CM;
-  const minK = -Math.floor((originX / unitPx) * subDiv);
-  const maxK = Math.floor(((pageDims.w - originX) / unitPx) * subDiv);
-
-  const svgTicks: ReactNode[] = [];
-  for (let k = minK; k <= maxK; k++) {
-    const rawX = (originX + (k / subDiv) * unitPx) * z;
-    if (rawX < 4 || rawX > width - 4) continue;
-    const isMajor = k % subDiv === 0;
-    const isHalf = !isMajor && k % (subDiv / 2) === 0;
-    const isQuarter = !isMajor && !isHalf && (subDiv === 4 || k % 2 === 0);
-    const snapX = Math.round(rawX) + 0.5;
-    if (isMajor) {
-      const num = Math.abs(k / subDiv);
-      if (num === 0) continue;
-      if (Math.abs(rawX - leftM) < 8 || Math.abs(rawX - rightSeam) < 8) continue;
-      svgTicks.push(
-        <text key={`n${k}`} x={rawX} y={H / 2 + 0.5} className="ru-svg-num">
-          {num}
-        </text>
-      );
-    } else if (isHalf) {
-      svgTicks.push(
-        <line key={`h${k}`} x1={snapX} y1={6.5} x2={snapX} y2={13.5} stroke="#727272" strokeWidth="1" shapeRendering="crispEdges" />
-      );
-    } else if (isQuarter) {
-      svgTicks.push(
-        <line key={`q${k}`} x1={snapX} y1={8.5} x2={snapX} y2={11.5} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />
-      );
-    } else {
-      svgTicks.push(
-        <line key={`e${k}`} x1={snapX} y1={9.5} x2={snapX} y2={10.5} stroke="#bdbdbd" strokeWidth="1" shapeRendering="crispEdges" />
-      );
-    }
-  }
-
   const mCls = first ? "" : " muted";
   const firstLeft = x0 + (L + F) * z - 5.5;
   const hangLeft = x0 + L * z - 5.5;
@@ -297,18 +342,16 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
         onDoubleClick={() => setUnit(unit === "cm" ? "in" : "cm")}
         title={`${t(uiLang, "rulerHint")} (${unitSuffix(uiLang, unit)})`}
       >
-        <svg className="ruler-svg" width={width} height={H} viewBox={`0 0 ${width} ${H}`} aria-hidden>
-          <rect x="0.5" y="0.5" width={Math.max(0, width - 1)} height={H - 1} rx="1.5" fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" shapeRendering="crispEdges" />
-          <rect x={leftM} y="1" width={Math.max(0, rightSeam - leftM)} height={H - 2} fill="#ffffff" />
-          {leftM > 1 && <line x1={seamL} y1="1" x2={seamL} y2={H - 1} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
-          {rightM > 1 && <line x1={seamR} y1="1" x2={seamR} y2={H - 1} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
-          {svgTicks}
-        </svg>
+        <RulerTrack length={width} marginStart={m.l} marginEnd={m.r} dimLength={pageDims.w} zoom={zoom} unit={unit} />
 
         <button
           type="button"
           className="ru-tab-btn"
-          style={{ position: "absolute", left: 2, top: 1, width: 18, height: 18, padding: 0, border: "1px solid #b5b5b5", borderRadius: 2, background: "#f5f5f5", fontSize: 11, fontWeight: 700, cursor: "pointer", display: "grid", placeItems: "center", zIndex: 6 }}
+          style={
+            c.view.vRuler
+              ? { position: "absolute", left: -(H + GUTTER), top: 0, width: H, height: H }
+              : { position: "absolute", left: 2, top: 1, width: 18, height: 18 }
+          }
           onClick={(e) => { e.stopPropagation(); setTabType(TAB_TYPES[(TAB_TYPES.indexOf(tabType) + 1) % TAB_TYPES.length]); }}
           title={`Тип табуляции: ${TAB_LABELS[tabType]} (клик меняет)`}
         >
@@ -356,6 +399,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   );
 }
 
+/** Exact vertical copy of the horizontal .ruler bar (rotated 90deg clockwise, 8px left of the page). */
 export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
   const { ed, page, setPage, zoom, pageDims, pages, uiLang } = c;
   const z = zoom / 100;
@@ -364,8 +408,6 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
   const [unit, setUnit] = useRulerUnit();
   const [guide, setGuide] = useState<null | { y: number; label: string }>(null);
   const pageCount = Math.max(1, pages || 1);
-  const unitPx = unit === "cm" ? CM : 96;
-  const subDiv = unit === "cm" ? 4 : 8;
 
   const dragMarginV = (side: "t" | "b", baseY: number) => (e: ReactPointerEvent) => {
     e.preventDefault();
@@ -390,92 +432,43 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
     window.addEventListener("pointerup", up);
   };
 
-  const elems: ReactNode[] = [];
-  for (let p = 0; p < pageCount; p++) {
-    const baseY = p * ph;
-    const topM = Math.max(0, Math.min(ph, m.t * CM * z));
-    const botM = Math.max(0, Math.min(ph, m.b * CM * z));
-    const botSeam = Math.max(topM, ph - botM);
-    if (baseY >= height) break;
-    const seamT = Math.round(baseY + topM) + 0.5;
-    const seamB = Math.round(baseY + botSeam) - 0.5;
-    const originY = m.t * CM;
-    const minK = -Math.floor((originY / unitPx) * subDiv);
-    const maxK = Math.floor(((pageDims.h - originY) / unitPx) * subDiv);
-
-    const ticks: ReactNode[] = [];
-    for (let k = minK; k <= maxK; k++) {
-      const localY = (originY + (k / subDiv) * unitPx) * z;
-      const rawY = baseY + localY;
-      if (localY < 4 || localY > ph - 4 || rawY > height - 4) continue;
-      const isMajor = k % subDiv === 0;
-      const isHalf = !isMajor && k % (subDiv / 2) === 0;
-      const isQuarter = !isMajor && !isHalf && (subDiv === 4 || k % 2 === 0);
-      const snapY = Math.round(rawY) + 0.5;
-      if (isMajor) {
-        const num = Math.abs(k / subDiv);
-        if (num === 0) continue;
-        if (Math.abs(localY - topM) < 8 || Math.abs(localY - botSeam) < 8) continue;
-        ticks.push(
-          <text key={`n-${p}-${k}`} x={H / 2} y={rawY + 0.5} className="ru-svg-num">
-            {num}
-          </text>
-        );
-      } else if (isHalf) {
-        ticks.push(
-          <line key={`h-${p}-${k}`} x1={6.5} y1={snapY} x2={13.5} y2={snapY} stroke="#727272" strokeWidth="1" shapeRendering="crispEdges" />
-        );
-      } else if (isQuarter) {
-        ticks.push(
-          <line key={`q-${p}-${k}`} x1={8.5} y1={snapY} x2={11.5} y2={snapY} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />
-        );
-      } else {
-        ticks.push(
-          <line key={`e-${p}-${k}`} x1={9.5} y1={snapY} x2={10.5} y2={snapY} stroke="#bdbdbd" strokeWidth="1" shapeRendering="crispEdges" />
-        );
-      }
-    }
-
-    elems.push(
-      <g key={`p-${p}`}>
-        <rect x="1" y={baseY + topM} width={H - 2} height={Math.max(0, botSeam - topM)} fill="#ffffff" />
-        {topM > 1 && <line x1="1" y1={seamT} x2={H - 1} y2={seamT} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
-        {botM > 1 && <line x1="1" y1={seamB} x2={H - 1} y2={seamB} stroke="#b3b3b3" strokeWidth="1" shapeRendering="crispEdges" />}
-        {p > 0 && <line x1="0" y1={Math.round(baseY) + 0.5} x2={H} y2={Math.round(baseY) + 0.5} stroke="#a6a6a6" strokeWidth="1" shapeRendering="crispEdges" />}
-        {ticks}
-      </g>
-    );
-  }
-
   return (
     <div
       className="vruler no-print"
-      style={{ width: H, height, position: "absolute", left: -26, top: 0 }}
+      style={{ width: H, height, position: "absolute", left: -(H + GUTTER), top: 0 }}
       onDoubleClick={() => setUnit(unit === "cm" ? "in" : "cm")}
       title={`${t(uiLang, "vrulerHint")} (${unitSuffix(uiLang, unit)})`}
     >
-      <svg className="ruler-svg" width={H} height={height} viewBox={`0 0 ${H} ${height}`} aria-hidden>
-        <rect x="0.5" y="0.5" width={H - 1} height={Math.max(0, height - 1)} rx="1.5" fill="#d9d9d9" stroke="#c0c0c0" strokeWidth="1" shapeRendering="crispEdges" />
-        {elems}
-      </svg>
-
       {Array.from({ length: pageCount }, (_, p) => {
         const baseY = p * ph;
         if (baseY >= height) return null;
-        const topM = Math.max(0, Math.min(ph, m.t * CM * z));
-        const botM = Math.max(0, Math.min(ph, m.b * CM * z));
-        const botSeam = Math.max(topM, ph - botM);
+        const barH = Math.min(ph, height - baseY);
+        const topM = Math.max(0, Math.min(barH, m.t * CM * z));
+        const botM = Math.max(0, Math.min(barH, m.b * CM * z));
+        const botSeam = Math.max(topM, barH - botM);
         return (
-          <div key={`ve-${p}`}>
-            <div className="ru-edge-v" style={{ top: baseY + topM - 3 }} onPointerDown={dragMarginV("t", baseY)} title={t(uiLang, "topMargin")} />
-            <div className="ru-edge-v" style={{ top: baseY + botSeam - 3 }} onPointerDown={dragMarginV("b", baseY)} title={t(uiLang, "bottomMargin")} />
+          <div
+            key={`vp-${p}`}
+            className="ruler"
+            style={{
+              width: barH,
+              position: "absolute",
+              left: H,
+              top: baseY,
+              transformOrigin: "0 0",
+              transform: "rotate(90deg)",
+            }}
+          >
+            <RulerTrack length={barH} marginStart={m.t} marginEnd={m.b} dimLength={pageDims.h} zoom={zoom} unit={unit} vertical />
+            <div className="ru-edge" style={{ left: topM - 3 }} onPointerDown={dragMarginV("t", baseY)} title={t(uiLang, "topMargin")} />
+            <div className="ru-edge" style={{ left: botSeam - 3 }} onPointerDown={dragMarginV("b", baseY)} title={t(uiLang, "bottomMargin")} />
           </div>
         );
       })}
 
       {guide && (
         <>
-          <div className="ru-guide-v" style={{ top: Math.round(guide.y) }} />
+          <div className="ru-guide-v" style={{ top: Math.round(guide.y), left: H + GUTTER, width: Math.round(pageDims.w * z) }} />
           <div className="ru-tip-v" style={{ top: Math.max(12, Math.min(height - 12, guide.y)) }}>
             {guide.label}
           </div>
@@ -484,4 +477,5 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
     </div>
   );
 }
+
 

@@ -149,8 +149,8 @@ export interface Field {
 export type DictState = "ready" | "listening" | "processing" | "paused" | "error";
 export interface Dictation {
   state: DictState;
-  lang: "ru-RU" | "de-DE" | "en-US";
-  setLang: (l: "ru-RU" | "de-DE" | "en-US") => void;
+  lang: string;
+  setLang: (l: string) => void;
   toggle: () => void;
   pause: () => void;
   interim: string;

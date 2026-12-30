@@ -632,13 +632,21 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                   {optTab === "language" && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                       <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span>{t(lang, "uiLanguage")}:</span>
+                        <span style={{ minWidth: 160 }}>{t(lang, "uiLanguage")}:</span>
                         <select
-                          className="sel"
+                          className="rb-select"
+                          style={{ minWidth: 220 }}
                           value={draftOpts.language.uiLang}
                           onChange={(e) => {
                             const nextLang = e.target.value as WordOptions["language"]["uiLang"];
-                            const next = { ...draftOpts, language: { ...draftOpts.language, uiLang: nextLang } };
+                            const matched = UI_LANG_OPTIONS.find((o) => o.code === nextLang);
+                            const next = {
+                              ...draftOpts,
+                              language: {
+                                uiLang: nextLang,
+                                docLang: matched?.docLang ?? draftOpts.language.docLang,
+                              },
+                            };
                             setDraftOpts(next);
                             a.onUpdateOptions(next);
                           }}
@@ -649,15 +657,16 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                         </select>
                       </label>
                       <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span>{t(lang, "docLanguage")}:</span>
+                        <span style={{ minWidth: 160 }}>{t(lang, "docLanguage")}:</span>
                         <select
-                          className="sel"
+                          className="rb-select"
+                          style={{ minWidth: 220 }}
                           value={draftOpts.language.docLang}
-                          onChange={(e) => setDraftOpts({ ...draftOpts, language: { ...draftOpts.language, docLang: e.target.value as WordOptions["language"]["docLang"] } })}
+                          onChange={(e) => setDraftOpts({ ...draftOpts, language: { ...draftOpts.language, docLang: e.target.value } })}
                         >
-                          <option value="ru-RU">Русский</option>
-                          <option value="en-US">English (US)</option>
-                          <option value="de-DE">Deutsch</option>
+                          {UI_LANG_OPTIONS.map((o) => (
+                            <option key={o.docLang} value={o.docLang}>{o.label} ({o.docLang})</option>
+                          ))}
                         </select>
                       </label>
                     </div>

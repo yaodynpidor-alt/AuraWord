@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { tr, useUiLang } from "./i18n";
 
 /* ---------------- Popover / dropdown ---------------- */
 export function Pop({
@@ -91,11 +92,14 @@ export function MenuItem({
   iconColor?: string;
   hint?: string;
 }) {
+  const lang = useUiLang();
+  const shownLabel = typeof label === "string" ? tr(lang, label) : label;
+  const shownHint = hint ? tr(lang, hint) : undefined;
   return (
     <button className={"menu-item" + (danger ? " danger" : "")} disabled={disabled} onClick={onClick}>
       <span className="mi-ic">{icon ? <Icon name={icon} size={20} color={danger ? "#c4314b" : iconColor} /> : checked ? <Icon name="check" size={16} /> : null}</span>
-      <span className="mi-label">{label}</span>
-      {hint && <span className="mi-hint">{hint}</span>}
+      <span className="mi-label">{shownLabel}</span>
+      {shownHint && <span className="mi-hint">{shownHint}</span>}
       {chevron && <Icon name="chevR" size={14} color="#616161" className="mi-chev" />}
     </button>
   );
@@ -117,13 +121,16 @@ export const MenuSep = () => <div className="menu-sep" />;
  *   statusbar-control   .sb-btn / .sb-view / .sb-zoom
  */
 export function Group({ label, children, launcher, onLauncher, align = "center" }: { label: string; children: ReactNode; launcher?: boolean; onLauncher?: () => void; /** "center" (default): free space left by a wider label is split evenly; "start": content is pinned left */ align?: "center" | "start" }) {
+  const lang = useUiLang();
+  const shownLabel = tr(lang, label);
+  const groupOptsLabel = tr(lang, "Параметры группы");
   return (
-    <div className="rb-group" role="group" aria-label={label} data-align={align}>
+    <div className="rb-group" role="group" aria-label={shownLabel} data-align={align}>
       <div className="rb-group-body">{children}</div>
       <div className="rb-group-label">
-        <span>{label}</span>
+        <span>{shownLabel}</span>
         {launcher && (
-          <button className="rb-launcher" onClick={onLauncher} title="Параметры группы" aria-label={"Параметры группы: " + label}>
+          <button className="rb-launcher" onClick={onLauncher} title={groupOptsLabel} aria-label={`${groupOptsLabel}: ${shownLabel}`}>
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#616161" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M1.5 1.5h3.5M1.5 1.5v3.5M8.5 5v3.5H5M8.5 8.5 4.8 4.8" />
             </svg>
@@ -160,14 +167,17 @@ export function Big({
   minW?: number;
   title?: string;
 }) {
-  const lines = label.split("\n");
+  const lang = useUiLang();
+  const shownLabel = tr(lang, label);
+  const shownTitle = tr(lang, title ?? label.replace("\n", " "));
+  const lines = shownLabel.split("\n");
   const inline = chev && lines.length > 1; // chevron sits at the end of the last line of a 2-line label
   return (
     <button
       className={"rb-big" + (active ? " is-active" : "") + (open ? " is-open" : "")}
       disabled={disabled}
       onClick={onClick}
-      title={title ?? label.replace("\n", " ")}
+      title={shownTitle}
       aria-expanded={chev ? !!open : undefined}
       aria-pressed={active === undefined ? undefined : !!active}
     >
@@ -213,10 +223,14 @@ export function BigSplit({
   menu: (close: () => void) => ReactNode;
   menuTitle?: string;
 }) {
-  const lines = label.split("\n");
+  const lang = useUiLang();
+  const shownLabel = tr(lang, label);
+  const shownTitle = tr(lang, title ?? label.replace("\n", " "));
+  const shownMenuTitle = tr(lang, menuTitle);
+  const lines = shownLabel.split("\n");
   return (
     <span className="rb-bigsplit">
-      <button className={"rb-bigsplit-main" + (active ? " is-active" : "")} disabled={disabled} onClick={onMain} title={title ?? label.replace("\n", " ")} aria-pressed={active === undefined ? undefined : !!active}>
+      <button className={"rb-bigsplit-main" + (active ? " is-active" : "")} disabled={disabled} onClick={onMain} title={shownTitle} aria-pressed={active === undefined ? undefined : !!active}>
         <span className="rb-big-ic">
           <Icon name={icon} size={28} color={color} />
         </span>
@@ -227,7 +241,7 @@ export function BigSplit({
         </span>
       </button>
       <Pop trigger={({ toggle, open }) => (
-        <button className={"rb-bigsplit-chev" + (open ? " is-open" : "")} onClick={toggle} title={menuTitle} aria-label={menuTitle} aria-expanded={open} disabled={disabled}>
+        <button className={"rb-bigsplit-chev" + (open ? " is-open" : "")} onClick={toggle} title={shownMenuTitle} aria-label={shownMenuTitle} aria-expanded={open} disabled={disabled}>
           <ChevIcon />
         </button>
       )}>{menu}</Pop>
@@ -270,7 +284,7 @@ export function Sq({
   iconSize?: number;
 }) {
   return (
-    <button className={"rb-sq" + (active ? " is-active" : "")} disabled={disabled} onClick={onClick} title={title} aria-label={title} aria-pressed={active === undefined ? undefined : !!active}>
+    <button className={"rb-sq" + (active ? " is-active" : "")} disabled={disabled} onClick={onClick} title={tr(useUiLang(), title)} aria-label={tr(useUiLang(), title)} aria-pressed={active === undefined ? undefined : !!active}>
       {icon && <Icon name={icon} size={iconSize} color={color} />}
       {children}
     </button>
@@ -279,8 +293,9 @@ export function Sq({
 
 /** ribbon-drop: single button with inline chevron (e.g. «Ab ⌄» change case) */
 export function DropSq({ title, open, onClick, children }: { title: string; open?: boolean; onClick?: () => void; children: ReactNode }) {
+  const shown = tr(useUiLang(), title);
   return (
-    <button className={"rb-sq rb-drop" + (open ? " is-open" : "")} onClick={onClick} title={title} aria-label={title} aria-expanded={!!open}>
+    <button className={"rb-sq rb-drop" + (open ? " is-open" : "")} onClick={onClick} title={shown} aria-label={shown} aria-expanded={!!open}>
       {children}
       <ChevIcon />
     </button>
@@ -288,8 +303,10 @@ export function DropSq({ title, open, onClick, children }: { title: string; open
 }
 
 export function Chev({ title = "Больше параметров", onClick, open }: { title?: string; onClick?: () => void; open?: boolean }) {
+  const lang = useUiLang();
+  const shownTitle = tr(lang, title);
   return (
-    <button className={"rb-chev" + (open ? " is-open" : "")} onClick={onClick} title={title} aria-label={title} aria-expanded={!!open}>
+    <button className={"rb-chev" + (open ? " is-open" : "")} onClick={onClick} title={shownTitle} aria-label={shownTitle} aria-expanded={!!open}>
       <ChevIcon />
     </button>
   );
@@ -316,23 +333,28 @@ export function Split({
   narrow?: boolean;
   menu: (close: () => void) => ReactNode;
 }) {
+  const lang = useUiLang();
+  const shown = tr(lang, title);
   return (
     <span className={"rb-split" + (narrow ? " narrow" : "")}>
-      <button className={"rb-sq rb-split-main" + (active ? " is-active" : "")} onClick={onMain} title={title} aria-label={title} aria-pressed={active === undefined ? undefined : !!active}>
+      <button className={"rb-sq rb-split-main" + (active ? " is-active" : "")} onClick={onMain} title={shown} aria-label={shown} aria-pressed={active === undefined ? undefined : !!active}>
         <Icon name={icon} size={20} color={color} />
         {barColor && <span className="color-bar" style={{ background: barColor }} />}
       </button>
-      <Pop trigger={({ toggle, open }) => <Chev title={title + " — параметры"} onClick={toggle} open={open} />}>{menu}</Pop>
+      <Pop trigger={({ toggle, open }) => <Chev title={`${shown} — ${tr(lang, "Параметры")}`} onClick={toggle} open={open} />}>{menu}</Pop>
     </span>
   );
 }
 
 /** ribbon-row */
 export function SmallRow({ icon, label, onClick, disabled, color, chev, open, title }: { icon: string; label: string; onClick?: () => void; disabled?: boolean; color?: string; chev?: boolean; open?: boolean; title?: string }) {
+  const lang = useUiLang();
+  const shownLabel = tr(lang, label);
+  const shownTitle = tr(lang, title ?? label);
   return (
-    <button className={"rb-row" + (open ? " is-open" : "")} onClick={onClick} disabled={disabled} title={title ?? label} aria-expanded={chev ? !!open : undefined}>
+    <button className={"rb-row" + (open ? " is-open" : "")} onClick={onClick} disabled={disabled} title={shownTitle} aria-expanded={chev ? !!open : undefined}>
       <span className="rb-row-ic"><Icon name={icon} size={18} color={color} /></span>
-      <span className="rb-row-lbl">{label}</span>
+      <span className="rb-row-lbl">{shownLabel}</span>
       {chev && <ChevIcon className="rb-row-chev" />}
     </button>
   );
@@ -348,6 +370,7 @@ export const PALETTE = [
 ];
 
 export function ColorGrid({ onPick, noneLabel, close }: { onPick: (c: string | null) => void; noneLabel?: string; close: () => void }) {
+  const lang = useUiLang();
   return (
     <div className="p-2" style={{ width: 188 }}>
       <div className="grid grid-cols-12 gap-[3px]">
@@ -372,7 +395,7 @@ export function ColorGrid({ onPick, noneLabel, close }: { onPick: (c: string | n
             close();
           }}
         >
-          <span className="mi-label">{noneLabel}</span>
+          <span className="mi-label">{tr(lang, noneLabel)}</span>
         </button>
       )}
     </div>
@@ -380,8 +403,11 @@ export function ColorGrid({ onPick, noneLabel, close }: { onPick: (c: string | n
 }
 
 export function Spin({ label, icon, value, unit, onChange, step, min = 0, max = 999 }: { label: string; icon: string; value: number; unit: string; onChange: (v: number) => void; step: number; min?: number; max?: number }) {
+  const lang = useUiLang();
+  const shownUnit = tr(lang, unit);
+  const dec = lang === "en" ? "." : ",";
   const [text, setText] = useState<string | null>(null);
-  const shown = text ?? `${String(Math.round(value * 100) / 100).replace(".", ",")} ${unit}`;
+  const shown = text ?? `${String(Math.round(value * 100) / 100).replace(".", dec)} ${shownUnit}`;
   const commit = (raw: string) => {
     const n = parseFloat(raw.replace(",", ".").replace(/[^\d.\-]/g, ""));
     if (!isNaN(n)) onChange(Math.min(max, Math.max(min, n)));
@@ -391,12 +417,12 @@ export function Spin({ label, icon, value, unit, onChange, step, min = 0, max = 
   return (
     <label className="rb-spin-row">
       <Icon name={icon} size={18} color="#444" />
-      <span className="rb-spin-label">{label}</span>
+      <span className="rb-spin-label">{tr(lang, label)}</span>
       <span className="rb-spin">
         <input
           value={shown}
           onFocus={(e) => {
-            setText(String(value).replace(".", ","));
+            setText(String(value).replace(".", dec));
             e.target.select();
           }}
           onChange={(e) => setText(e.target.value)}
@@ -408,10 +434,10 @@ export function Spin({ label, icon, value, unit, onChange, step, min = 0, max = 
           }}
         />
         <span className="rb-spin-btns">
-          <button tabIndex={-1} aria-label="Больше" onClick={() => bump(step)}>
+          <button tabIndex={-1} aria-label={tr(lang, "Больше")} onClick={() => bump(step)}>
             <Icon name="spinUp" size={14} sw={1} />
           </button>
-          <button tabIndex={-1} aria-label="Меньше" onClick={() => bump(-step)}>
+          <button tabIndex={-1} aria-label={tr(lang, "Меньше")} onClick={() => bump(-step)}>
             <Icon name="spinDown" size={14} sw={1} />
           </button>
         </span>

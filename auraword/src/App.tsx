@@ -55,7 +55,7 @@ import { injectStyleSheet, type DocStyle } from "./stylesStore";
 import { FormattingMarks } from "./FormattingMarks";
 import { TableTools } from "./TableTools";
 import { CM, matchPageSize, pageCmOf, type DocViewMode, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
-import { UI_LANG_OPTIONS, dictStateLabel, t, tabLabel, type UiLang } from "./i18n";
+import { UI_LANG_OPTIONS, UiLangContext, dictStateLabel, t, tabLabel, type UiLang } from "./i18n";
 
 const LS_DOC = "auraword.doc";
 const DEFAULT_PAGE: PageSettings = { size: "A4", landscape: false, margins: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, columns: 1, color: "#ffffff", borders: false, lineNumbers: false };
@@ -755,7 +755,7 @@ export default function App() {
       } catch {
         ed.insertHTML(`<span class="cm" data-cid="${id}">${esc(quote)}</span>`);
       }
-      setComments((l) => [...l, { id, text: r.t, quote, author: wordOptions.general.userName || props.author || "Автор", initials: wordOptions.general.initials || "А", iso: new Date().toISOString().replace(/\.\d+Z$/, "Z"), time: new Date().toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }), replies: [] }]);
+      setComments((l) => [...l, { id, text: r.t, quote, author: wordOptions.general.userName || props.author || "Автор", initials: wordOptions.general.initials || "А", iso: new Date().toISOString().replace(/\.\d+Z$/, "Z"), time: new Date().toLocaleString(wordOptions.language.docLang || wordOptions.language.uiLang, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }), replies: [] }]);
       setView((v) => ({ ...v, comments: true }));
       setActiveComment(id);
       ed.bump();
@@ -1295,7 +1295,7 @@ export default function App() {
   }, []);
 
   const effectiveView: ViewState = { ...view, nav: leftPane === "nav" };
-  const replyNow = () => new Date().toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const replyNow = () => new Date().toLocaleString(wordOptions.language.docLang || wordOptions.language.uiLang, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const ctx: AppCtx = {
     ed, page, setPage, pageDims, pages, view: effectiveView, toggleView, toast, ask, info, tracking, setTracking, markup, setMarkup,
     comments, addComment, deleteComment, stepComment, zoom, setZoom, fitWidth, dict, openFind, ctxKind, selImg,
@@ -1507,9 +1507,14 @@ export default function App() {
     },
     uiLang: wordOptions.language.uiLang,
     setUiLang: (nextLang: UiLang) => {
-      const next: WordOptions = { ...wordOptions, language: { ...wordOptions.language, uiLang: nextLang } };
+      const matchedDocLang = UI_LANG_OPTIONS.find((o) => o.code === nextLang)?.docLang ?? wordOptions.language.docLang;
+      const next: WordOptions = {
+        ...wordOptions,
+        language: { ...wordOptions.language, uiLang: nextLang, docLang: matchedDocLang },
+      };
       optionsStore.save(next);
       setWordOptions(next);
+      dict.setLang(matchedDocLang);
     },
     mailMode,
     setMailMode,
@@ -1634,9 +1639,19 @@ export default function App() {
   }, [ed.ref]);
 
   const uiLang: UiLang = wordOptions.language.uiLang;
+  const docLang = wordOptions.language.docLang;
   useEffect(() => {
     document.documentElement.lang = uiLang;
+    document.documentElement.dir = "ltr";
   }, [uiLang]);
+  const prevDocLangRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (docLang && prevDocLangRef.current !== docLang) {
+      prevDocLangRef.current = docLang;
+      dict.setLang(docLang);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docLang]);
 
   const hiddenTabs = new Set(wordOptions.ribbon.hiddenTabs ?? []);
   useEffect(() => {
@@ -1647,9 +1662,10 @@ export default function App() {
 
   const tabsToShow = [...TABS.filter((tb) => tb === "Файл" || !hiddenTabs.has(tb)), ...(view.headers ? ["Колонтитулы"] : []), ...(ctxKind === "table" ? ["Таблица"] : []), ...(selImg ? ["Рисунок"] : []), ...(sa.el ? ["Конструктор SmartArt", "Формат"] : []), ...(sh.sel.length ? ["Формат фигуры"] : [])];
   const KEYTIP_LABELS: Record<string, string> = { "Файл": "F", "Главная": "H", "Вставка": "N", "Конструктор": "G", "Макет": "P", "Ссылки": "S", "Рассылки": "M", "Рецензирование": "R", "Вид": "W", "Разработчик": "L", "Справка": "Y" };
-  const langLabel = { "ru-RU": "Русский", "de-DE": "Deutsch", "en-US": "English" }[dict.lang];
+  const langLabel = UI_LANG_OPTIONS.find((o) => o.docLang === docLang)?.label ?? docLang;
 
   return (
+    <UiLangContext.Provider value={uiLang}>
     <div className="app" onContextMenu={(e) => { const t = e.target as HTMLElement; if (t.closest("input,textarea,select")) return; e.preventDefault(); if (t.closest(".ctx-menu,.mini-tb")) return; showCtx(e.clientX, e.clientY, t, e.nativeEvent); }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,[contenteditable='true']")) e.preventDefault(); }}>
       {/* ===== title bar ===== */}
       <header className={"topbar no-print" + (isDesktop() ? " desktop" : "")} data-tauri-drag-region>
@@ -1709,20 +1725,22 @@ export default function App() {
         <div className="flex-1 self-stretch" data-tauri-drag-region />
         <Pop align="right" trigger={({ toggle }) => <button className="top-icon" onClick={toggle} title={t(uiLang, "settings")}><Icon name="settings" size={20} color="#424242" /></button>}>
           {(close) => (
-            <div style={{ width: 290 }}>
+            <div style={{ width: 238 }}>
               <div className="menu-head">{t(uiLang, "uiLanguage")}</div>
-              <div style={{ display: "flex", gap: 4, padding: "2px 10px 6px" }}>
-                {UI_LANG_OPTIONS.map((o) => (
-                  <button
-                    key={o.code}
-                    type="button"
-                    className={"btn" + (uiLang === o.code ? " primary" : "")}
-                    style={{ flex: 1, padding: "3px 6px", fontSize: 12 }}
-                    onClick={() => ctx.setUiLang(o.code)}
-                  >
-                    {o.short}
-                  </button>
-                ))}
+              <div style={{ padding: "2px 8px 6px" }}>
+                <select
+                  className="rb-select"
+                  style={{ width: "100%" }}
+                  value={uiLang}
+                  onChange={(e) => ctx.setUiLang(e.target.value as UiLang)}
+                  aria-label={t(uiLang, "uiLanguage")}
+                >
+                  {UI_LANG_OPTIONS.map((o) => (
+                    <option key={o.code} value={o.code}>
+                      {o.label} ({o.short})
+                    </option>
+                  ))}
+                </select>
               </div>
               <MenuSep />
               <div className="menu-head">{t(uiLang, "settings")}</div>
@@ -1764,7 +1782,7 @@ export default function App() {
           <button className={"pill" + (view.comments ? " on" : "")} onClick={() => toggleView("comments")}><Icon name="comment" size={14} color="#242424" />{t(uiLang, "comments")}</button>
           <Pop align="right" trigger={({ toggle }) => <button className="pill" onClick={toggle}><Icon name={mode === "view" ? "immersive" : "pencil"} size={14} color="#242424" />{{ edit: t(uiLang, "modeEdit"), review: t(uiLang, "modeReview"), view: t(uiLang, "modeView") }[mode]}<Icon name="chevD" size={10} /></button>}>
             {(close) => (
-              <div style={{ width: 290 }}>
+              <div style={{ width: 238 }}>
                 <MenuItem icon="pencil" label={<span><b>{t(uiLang, "modeEdit")}</b><br /><span className="text-[11px] text-[#616161]">{t(uiLang, "modeEditDesc")}</span></span>} checked={false} onClick={() => { applyMode("edit"); close(); }} />
                 <MenuItem icon="track" label={<span><b>{t(uiLang, "modeReview")}</b><br /><span className="text-[11px] text-[#616161]">{t(uiLang, "modeReviewDesc")}</span></span>} onClick={() => { applyMode("review"); close(); }} />
                 <MenuItem icon="immersive" label={<span><b>{t(uiLang, "modeView")}</b><br /><span className="text-[11px] text-[#616161]">{t(uiLang, "modeViewDesc")}</span></span>} onClick={() => { applyMode("view"); close(); }} />
@@ -1773,7 +1791,7 @@ export default function App() {
           </Pop>
           <Pop align="right" trigger={({ toggle }) => <button className="pill primary" onClick={toggle}><Icon name="share" size={14} color="#fff" />{t(uiLang, "share")}<Icon name="chevD" size={10} color="#fff" /></button>}>
             {(close) => (
-              <div style={{ width: 250 }}>
+              <div style={{ width: 238 }}>
                 <MenuItem icon="exportDoc" label={t(uiLang, "downloadDocx")} onClick={() => { saveDocx(); close(); }} />
                 <MenuItem icon="exportDoc" label={t(uiLang, "downloadHtml")} onClick={() => { saveHtml(); close(); }} />
                 <MenuItem icon="copy" label={t(uiLang, "copyText")} onClick={() => { navigator.clipboard?.writeText(ed.getText()); toast(t(uiLang, "textCopied")); close(); }} />
@@ -1856,13 +1874,13 @@ export default function App() {
                       }
                       return (
                         <div className="mt-2 flex flex-col gap-1">
-                          <div className="text-[11px] text-[#616161]">Найдено: {ed.countMatches(navQuery, false)}</div>
+                          <div className="text-[11px] text-[#616161]">{t(uiLang, "foundCount")}: {ed.countMatches(navQuery, false)}</div>
                           {hits.map((sn, idx) => (
                             <button key={idx} type="button" className="nav-item" style={{ fontSize: 11, textAlign: "left" }} onClick={() => ed.findNext(navQuery, false)}>{sn}</button>
                           ))}
                         </div>
                       );
-                    })() : <p className="text-[12px] text-[#616161] mt-2">Введите текст для быстрого перехода по результатам.</p>}
+                    })() : <p className="text-[12px] text-[#616161] mt-2">{t(uiLang, "navEmptyResults")}</p>}
                   </div>
                 )}
               </div>
@@ -1949,6 +1967,7 @@ export default function App() {
                     return (
                       <div
                         className="editor"
+                        dir={docLang.startsWith("ar") ? "rtl" : "ltr"}
                         style={{
                           position: "absolute",
                           inset: 0,
@@ -1980,7 +1999,8 @@ export default function App() {
                     onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); setMini({ x: b.left, y: Math.max(64, b.top - 70) }); } }, 15); }}
                     onKeyUp={() => undefined}
                     data-placeholder={ed.empty ? "Начните вводить текст…" : ""}
-                    lang={wordOptions.language.docLang.slice(0, 2)}
+                    lang={docLang.slice(0, 2)}
+                    dir={docLang.startsWith("ar") ? "rtl" : "ltr"}
                   />
                 </div>
                 {(hf.header) && <div className="hf-print hf-print-h" dangerouslySetInnerHTML={{ __html: fillPage(hf.header, 0) }} />}
@@ -2118,7 +2138,11 @@ export default function App() {
           {wordOptions.statusBar?.showWords !== false && <span>{t(uiLang, "wordsLabel")}: {ed.stats.words}</span>}
           {wordOptions.statusBar?.showChars && <span>{t(uiLang, "charsLabel")}: {ed.stats.chars}</span>}
           {wordOptions.statusBar?.showLines && <span>{t(uiLang, "parasLabel")}: {ed.stats.paras}</span>}
-          {wordOptions.statusBar?.showLang !== false && <span>{langLabel}</span>}
+          {wordOptions.statusBar?.showLang !== false && (
+            <span style={{ cursor: "pointer" }} onClick={() => setBackstageTab("options")} title={t(uiLang, "uiLanguage")}>
+              {langLabel}
+            </span>
+          )}
           {wordOptions.statusBar?.showSpell !== false && <span>{spell ? t(uiLang, "spellOn") : t(uiLang, "spellOff")}</span>}
           {wordOptions.statusBar?.showReadability && <span>{t(uiLang, "readability")}: {ed.stats.words ? Math.max(10, Math.min(100, Math.round(100 - ed.stats.charsNoSpace / Math.max(1, ed.stats.words) * 6))) : 100}%</span>}
           <Pop trigger={({ toggle }) => <button type="button" className="sb-btn" title={t(uiLang, "sbCustomize")} onClick={toggle} style={{ padding: "0 4px", fontSize: 11 }}>⋯</button>}>
@@ -2130,7 +2154,7 @@ export default function App() {
                 setWordOptions(next);
               };
               return (
-                <div style={{ width: 220 }}>
+                <div style={{ width: 238 }}>
                   <div className="menu-head">{t(uiLang, "statusBarMenu")}</div>
                   <MenuItem label={t(uiLang, "sbPage")} checked={sb.showPage} onClick={() => flip("showPage")} />
                   <MenuItem label={t(uiLang, "sbWords")} checked={sb.showWords} onClick={() => flip("showWords")} />
@@ -2273,7 +2297,7 @@ export default function App() {
             <div className="modal-b" style={{ maxHeight: 340, overflowY: "auto" }}>
               <p className="text-[13px] mb-2">AuraWord был закрыт без сохранения. Найдены копии автовосстановления:</p>
               {recoverList.map((m) => (
-                <div key={m.id} className="ver-row"><span title={m.path ?? ""}><b>{m.title}</b> · {new Date(m.saved_at * 1000).toLocaleString("ru-RU")}{m.path ? " · " + m.path.split(/[\\/]/).pop() : ""}</span>
+                <div key={m.id} className="ver-row"><span title={m.path ?? ""}><b>{m.title}</b> · {new Date(m.saved_at * 1000).toLocaleString(docLang || uiLang)}{m.path ? " · " + m.path.split(/[\\/]/).pop() : ""}</span>
                   <span className="flex gap-2"><button className="btn" onClick={() => void restoreRecovery(m)}>Восстановить</button><button className="btn" onClick={() => void dropRecovery(m.id)}>Удалить</button></span></div>
               ))}
             </div>
@@ -2292,7 +2316,7 @@ export default function App() {
                 if (!list.length) return <p className="text-[13px] text-[#616161]">Для этого документа версий пока нет. Версия создаётся изолированно при каждом сохранении в DOCX.</p>;
                 return list.map((v, i) => (
                   <div key={i} className="ver-row">
-                    <span>{new Date(v.t).toLocaleString("ru-RU")} · слов: {v.words} · «{v.title}»</span>
+                    <span>{new Date(v.t).toLocaleString(docLang || uiLang)} · слов: {v.words} · «{v.title}»</span>
                     <button className="btn" onClick={() => {
                       snapshot();
                       resetTo({
@@ -2409,6 +2433,7 @@ export default function App() {
       {zoomOpen && <ZoomModal c={ctx} onClose={() => setZoomOpen(false)} />}
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
     </div>
+    </UiLangContext.Provider>
   );
 }
 
@@ -2528,7 +2553,7 @@ function PasteOptionsPopover({
   ];
   const curDef = opts.internal ? prefs.withinDoc : prefs.fromOtherApps;
   const activeItem = items.find((i) => i.mode === (hoverMode ?? opts.mode)) ?? items[0];
-  const maxLeft = Math.max(8, window.innerWidth - (open ? 240 : 56));
+  const maxLeft = Math.max(8, window.innerWidth - (open ? 256 : 56));
   const maxTop = Math.max(8, window.innerHeight - (open ? 180 : 46));
   return (
     <div

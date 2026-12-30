@@ -15,7 +15,7 @@ import { buildCellGrid, deleteLogicalColumns, deleteLogicalRows, insertLogicalCo
 import { STYLE_SETS, designStore } from "./designThemes";
 import { COLOR_THEMES } from "./fonts";
 import { CONTROL_META } from "./developer";
-import { t } from "./i18n";
+import { UI_LANG_OPTIONS, dictStateLabel, t, tr } from "./i18n";
 export { openParagraphDialog };
 
 /* ============ helpers ============ */
@@ -381,7 +381,7 @@ function FontCombo({ c }: { c: AppCtx }) {
       </button>
     )}>
       {(close) => (
-        <div style={{ width: 230, maxHeight: 320, overflowY: "auto" }}>
+        <div style={{ width: 238, maxHeight: 320, overflowY: "auto" }}>
           {FONTS.map((f) => (
             <button key={f.label} className="menu-item" onClick={() => { ed.setFont(f.stack); close(); }}>
               <span className="mi-ic">{ed.fmt.font === f.label && <Icon name="check" size={14} />}</span>
@@ -481,8 +481,8 @@ function Home({ c }: { c: AppCtx }) {
               <button type="button" className="rb-combo-chev" style={{ width: 12, padding: 0 }} disabled={!ed.hist.undo || ro} onClick={toggle} title="Журнал отмены"><ChevIcon /></button>
             )}>
               {(close) => (
-                <div style={{ width: 220, maxHeight: 240, overflowY: "auto" }}>
-                  <div className="menu-head">История действий</div>
+                <div style={{ width: 238, maxHeight: 240, overflowY: "auto" }}>
+                  <div className="menu-head">{tr(L, "История действий")}</div>
                   {ed.histLabels.map((h) => (
                     <MenuItem key={h.idx} label={h.label} onClick={() => { ed.undoTo(Math.max(0, h.idx - 1)); close(); }} />
                   ))}
@@ -496,7 +496,7 @@ function Home({ c }: { c: AppCtx }) {
       <Group label={t(L, "rbClipboard")} launcher onLauncher={() => c.setClipboardPane(!c.clipboardPane)}>
         <BigSplit icon="paste" label={t(L, "rbPaste")} title={`${t(L, "rbPaste")} (Ctrl+V)`} menuTitle={t(L, "pasteOptions")} disabled={ro} onMain={() => ed.paste()}
           menu={(close) => (
-            <div style={{ width: 250 }}>
+            <div style={{ width: 238 }}>
               <MenuItem icon="paste" label={t(L, "rbPaste")} hint="Ctrl+V" onClick={() => { ed.paste(); close(); }} />
               <MenuItem icon="paste" label={t(L, "pasteKeep")} onClick={() => { ed.paste("keep"); close(); }} />
               <MenuItem icon="paste" label={t(L, "pasteMerge")} onClick={() => { ed.paste("merge"); close(); }} />
@@ -535,7 +535,7 @@ function Home({ c }: { c: AppCtx }) {
                 <DropSq title="Изменить регистр" open={open} onClick={toggle}><TextIcon kind="case" /></DropSq>
               )}>
                 {(close) => (
-                  <div style={{ width: 230 }}>
+                  <div style={{ width: 238 }}>
                     {([["sentence", "Как в предложениях."], ["lower", "все строчные"], ["upper", "ВСЕ ПРОПИСНЫЕ"], ["title", "Начинать С Прописных"], ["toggle", "иЗМЕНИТЬ рЕГИСТР"]] as const).map(([m, l]) => (
                       <MenuItem key={m} label={l} onClick={() => { ed.changeCase(m); close(); }} />
                     ))}
@@ -554,7 +554,7 @@ function Home({ c }: { c: AppCtx }) {
         <div className="rb-2rows">
           <div className="rb-line">
             <Split icon="bullets" title="Маркеры" active={f.ul} onMain={() => ed.exec("insertUnorderedList")}
-              menu={(close) => (<div style={{ width: 190 }}>
+              menu={(close) => (<div style={{ width: 238 }}>
                 {[["disc", "●  Круглый"], ["circle", "○  Окружность"], ["square", "■  Квадрат"]].map(([t, l]) => (
                   <MenuItem key={t} label={l} onClick={() => { ed.exec("insertUnorderedList"); ed.applyBlock((el) => { (el.closest("ul") as HTMLElement | null)?.style.setProperty("list-style-type", t); }); close(); }} />
                 ))}
@@ -563,7 +563,7 @@ function Home({ c }: { c: AppCtx }) {
                 <MenuItem label="Нет" onClick={() => { if (f.ul) ed.exec("insertUnorderedList"); close(); }} />
               </div>)} />
             <Split icon="numbering" title="Нумерация" active={f.ol} onMain={() => ed.exec("insertOrderedList")}
-              menu={(close) => (<div style={{ width: 225 }}>
+              menu={(close) => (<div style={{ width: 238 }}>
                 {[["decimal", "1. 2. 3."], ["lower-alpha", "a) b) c)"], ["upper-alpha", "A. B. C."], ["lower-roman", "i. ii. iii."], ["upper-roman", "I. II. III."]].map(([t, l]) => (
                   <MenuItem key={t} label={l} onClick={() => { ed.exec("insertOrderedList"); ed.applyBlock((el) => { (el.closest("ol") as HTMLElement | null)?.style.setProperty("list-style-type", t); }); close(); }} />
                 ))}
@@ -572,7 +572,7 @@ function Home({ c }: { c: AppCtx }) {
                 <MenuItem label="Нет" onClick={() => { if (f.ol) ed.exec("insertOrderedList"); close(); }} />
               </div>)} />
             <Split icon="multilevel" title="Многоуровневый список" narrow onMain={() => ed.exec("insertOrderedList")}
-              menu={(close) => (<div style={{ width: 250 }}>
+              menu={(close) => (<div style={{ width: 238 }}>
                 <MenuItem label="Увеличить уровень (Tab)" onClick={() => { ed.exec("indent"); close(); }} />
                 <MenuItem label="Уменьшить уровень (Shift+Tab)" onClick={() => { ed.exec("outdent"); close(); }} />
                 <MenuSep />
@@ -591,14 +591,14 @@ function Home({ c }: { c: AppCtx }) {
             <Sq icon="alignRight" title="По правому краю (Ctrl+R)" active={f.align === "right"} onClick={() => ed.exec("justifyRight")} />
             <Sq icon="justify" title="По ширине (Ctrl+J)" active={f.align === "justify"} onClick={() => ed.exec("justifyFull")} />
             <Split icon="lineSpacing" title="Междустрочный интервал" narrow
-              menu={(close) => (<div style={{ width: 170 }}>
+              menu={(close) => (<div style={{ width: 238 }}>
                 {[1, 1.15, 1.5, 2, 2.5, 3].map((v) => (
                   <MenuItem key={v} checked={Math.abs((f.lineH ?? 0) - v) < 0.01} label={String(v).replace(".", ",")} onClick={() => { ed.applyBlock((el) => { el.style.lineHeight = String(v); el.removeAttribute("data-lh-rule"); }); close(); }} />
                 ))}
                 <MenuSep /><MenuItem label="Другие варианты междустрочных интервалов…" onClick={() => { close(); openParagraphDialog(c); }} />
               </div>)} />
             <Split icon="paraSpacing" title="Интервал между абзацами" narrow
-              menu={(close) => (<div style={{ width: 260 }}>
+              menu={(close) => (<div style={{ width: 238 }}>
                 <MenuItem label="Добавить интервал перед абзацем" onClick={() => { ed.applyBlock((el) => { el.style.marginTop = "12pt"; }); close(); }} />
                 <MenuItem label="Добавить интервал после абзаца" onClick={() => { ed.applyBlock((el) => { el.style.marginBottom = "12pt"; }); close(); }} />
                 <MenuItem label="Удалить интервал перед абзацем" onClick={() => { ed.applyBlock((el) => { el.style.marginTop = "0"; }); close(); }} />
@@ -606,7 +606,7 @@ function Home({ c }: { c: AppCtx }) {
                 <MenuSep /><MenuItem label="Параметры интервала между абзацами…" onClick={() => { close(); openParagraphDialog(c); }} />
               </div>)} />
             <Split icon="borders" title="Границы"
-              menu={(close) => (<div style={{ width: 200 }}>
+              menu={(close) => (<div style={{ width: 238 }}>
                 {[["borderBottom", "Нижняя граница"], ["borderTop", "Верхняя граница"], ["borderLeft", "Левая граница"], ["borderRight", "Правая граница"], ["border", "Все границы"], ["none", "Нет границы"]].map(([k, l]) => (
                   <MenuItem key={k} label={l} onClick={() => { ed.applyBlock((el) => { if (k === "none") { el.style.border = "none"; el.style.padding = ""; } else { (el.style as unknown as Record<string, string>)[k] = "1px solid #000"; } }); close(); }} />
                 ))}
@@ -626,7 +626,7 @@ function Home({ c }: { c: AppCtx }) {
             </button>
           ))}
           <Pop align="right" menuClass="styles-menu" trigger={({ toggle }) => (
-            <button className="style-more" onClick={toggle} title="Больше"><ChevIcon /></button>
+            <button className="style-more" onClick={toggle} title={tr(L, "Больше")}><ChevIcon /></button>
           )}>
             {(close) => (
               <div className="styles-gallery">
@@ -657,7 +657,7 @@ function Home({ c }: { c: AppCtx }) {
         <div className="rb-col">
           <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="find" label={t(L, "rbFind")} chev onClick={toggle} />}>
             {(close) => (
-              <div style={{ width: 220 }}>
+              <div style={{ width: 238 }}>
                 <MenuItem icon="find" label={t(L, "rbFind")} hint="Ctrl+F" onClick={() => { c.openFind(false); close(); }} />
                 <MenuItem icon="find" label="Расширенный поиск…" onClick={() => { c.openAdvFindModal(false); close(); }} />
                 <MenuItem icon="navigation" label="Перейти…" hint="Ctrl+G" onClick={() => { c.openGoToModal(); close(); }} />
@@ -667,7 +667,7 @@ function Home({ c }: { c: AppCtx }) {
           <SmallRow icon="replace" label={t(L, "rbReplace")} onClick={() => c.openAdvFindModal(true)} />
           <Pop trigger={({ toggle, open }) => <SmallRow open={open} icon="select" label={t(L, "rbSelect")} chev onClick={toggle} />}>
             {(close) => (
-              <div style={{ width: 230 }}>
+              <div style={{ width: 238 }}>
                 <MenuItem label="Выделить все" hint="Ctrl+A" onClick={() => { ed.exec("selectAll"); close(); }} />
                 <MenuItem label="Выделить текст с похожим форматом" onClick={() => { ed.selectSimilarFormatting(); close(); }} />
                 <MenuItem label="Выбрать все объекты" onClick={() => { ed.selectAllObjects(); close(); }} />
@@ -679,14 +679,14 @@ function Home({ c }: { c: AppCtx }) {
       <Group label={t(L, "rbVoice")}>
         <BigSplit icon="mic" label={t(L, "rbDictate")} title={t(L, "rbDictate")} menuTitle="Параметры диктовки" active={c.dict.state === "listening"} onMain={c.dict.toggle}
           menu={(close) => (
-            <div style={{ width: 250 }}>
-              <div className="menu-head">Состояние: {({ ready: "Готово", listening: "Слушаю…", processing: "Обработка…", paused: "Пауза", error: "Ошибка" } as const)[c.dict.state]}</div>
-              <MenuItem icon="mic" label={c.dict.state === "listening" ? "Остановить" : "Начать диктовку"} onClick={() => { c.dict.toggle(); close(); }} />
-              <MenuItem icon="minus" label={c.dict.state === "paused" ? "Продолжить" : "Пауза"} disabled={c.dict.state !== "listening" && c.dict.state !== "paused"} onClick={() => { c.dict.pause(); close(); }} />
+            <div style={{ width: 238, maxHeight: 320, overflowY: "auto" }}>
+              <div className="menu-head">{dictStateLabel(L, c.dict.state)}</div>
+              <MenuItem icon="mic" label={c.dict.state === "listening" ? t(L, "dictStop") : t(L, "rbDictate")} onClick={() => { c.dict.toggle(); close(); }} />
+              <MenuItem icon="minus" label={c.dict.state === "paused" ? t(L, "dictResume") : t(L, "dictPause")} disabled={c.dict.state !== "listening" && c.dict.state !== "paused"} onClick={() => { c.dict.pause(); close(); }} />
               <MenuSep />
-              <div className="menu-head">Язык диктовки</div>
-              {([["ru-RU", "Русский"], ["de-DE", "Deutsch"], ["en-US", "English"]] as const).map(([k, l]) => (
-                <MenuItem key={k} label={l} checked={c.dict.lang === k} onClick={() => { c.dict.setLang(k); close(); }} />
+              <div className="menu-head">{t(L, "uiLanguage")}</div>
+              {UI_LANG_OPTIONS.map((o) => (
+                <MenuItem key={o.docLang} label={o.label} checked={c.dict.lang === o.docLang} onClick={() => { c.dict.setLang(o.docLang); close(); }} />
               ))}
             </div>
           )} />
@@ -697,7 +697,7 @@ function Home({ c }: { c: AppCtx }) {
       <Group label={t(L, "rbAddins")}>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="addins" label={t(L, "rbAddins")} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 240 }}>
+            <div style={{ width: 238 }}>
               <MenuItem icon="addins" label="Получить надстройки" onClick={() => { c.openAddinsModal(); close(); }} />
               <MenuItem icon="settings" label="Мои надстройки" onClick={() => { c.openAddinsModal(); close(); }} />
             </div>
@@ -783,7 +783,7 @@ function Insert({ c }: { c: AppCtx }) {
       <Group label={t(L, "rbIllustrations")}>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="picture" label="Рисунки" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 230 }}>
+            <div style={{ width: 238 }}>
               <MenuItem icon="picture" label="Это устройство…" onClick={() => { close(); pickFile("image/*", insertImageFile); }} />
               <MenuItem icon="link" label="По URL-адресу…" onClick={() => { close(); c.ask("Рисунок по URL", [{ key: "u", label: "Адрес изображения" }]).then((r) => r?.u && ed.insertHTML(`<img src="${esc(r.u)}" style="max-width:100%">`)); }} />
             </div>
@@ -813,7 +813,7 @@ function Insert({ c }: { c: AppCtx }) {
       <Group label="Ссылки">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="link" label="Ссылка" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 220 }}>
+            <div style={{ width: 238 }}>
               <MenuItem icon="link" label="Вставить ссылку…" hint="Ctrl+K" onClick={() => { close(); c.ask("Гиперссылка", [{ key: "t", label: "Отображаемый текст", value: window.getSelection()?.toString() || "" }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { c.toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); }); }} />
               <MenuItem icon="close" label="Удалить ссылку" onClick={() => { ed.exec("unlink"); close(); }} />
             </div>
@@ -826,7 +826,7 @@ function Insert({ c }: { c: AppCtx }) {
           {(close) => {
             const bms = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("a[data-bm]:not([data-bm-hidden])") ?? []);
             return (
-              <div style={{ width: 250 }}>
+              <div style={{ width: 238 }}>
                 <MenuItem icon="plus" label="Добавить закладку…" onClick={() => { close(); c.ask("Закладка", [{ key: "n", label: "Имя закладки" }]).then((r) => r?.n && ed.insertHTML(`<a data-bm="${esc(r.n)}" id="bm-${esc(r.n)}" class="bm">\u200b</a>`)); }} />
                 {bms.length > 0 && <MenuSep />}
                 {bms.map((b) => (
@@ -871,7 +871,7 @@ function Insert({ c }: { c: AppCtx }) {
         <Big icon="header" label="Колонтитулы" active={c.view.headers} onClick={() => c.toggleView("headers")} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageNum" label={"Номера\nстраниц"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 230 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Вверху страницы (справа)" chevron onClick={() => { c.setHF({ header: `<p style="text-align:right">${fieldSpan("page")}</p>` }); close(); }} />
               <MenuItem label="Внизу страницы (по центру)" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">${fieldSpan("page")}</p>` }); close(); }} />
               <MenuItem label="Внизу: «Страница X из Y»" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">Страница ${fieldSpan("page")} из ${fieldSpan("numpages")}</p>` }); close(); }} />
@@ -882,7 +882,7 @@ function Insert({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="field" label={"Поле"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 260 }}>
+            <div style={{ width: 238 }}>
               {(["Нумерация", "Дата и время", "Сведения о документе"] as const).map((g) => (
                 <div key={g}>
                   <div className="field-group" style={{ padding: "4px 12px", fontWeight: 600, fontSize: 12 }}>{g}</div>
@@ -966,7 +966,7 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="orientation" label="Ориентация" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 170 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Книжная" checked={!page.landscape} onClick={() => { c.setPage({ landscape: false }); close(); }} />
               <MenuItem label="Альбомная" checked={page.landscape} onClick={() => { c.setPage({ landscape: true }); close(); }} />
             </div>
@@ -974,7 +974,7 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="size" label="Размер" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 250 }}>
+            <div style={{ width: 238 }}>
               {(Object.keys(PAGE_CM) as PageSize[]).map((k) => (
                 <MenuItem key={k} label={<span><b>{k}</b> <span className="text-[11px] text-[#616161]">{PAGE_CM[k][0]} × {PAGE_CM[k][1]} см</span></span>} checked={!page.customCm && page.size === k} onClick={() => { c.setPage({ size: k, customCm: undefined }); close(); }} />
               ))}
@@ -988,7 +988,7 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="columns" label="Колонки" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 210 }}>
+            <div style={{ width: 238 }}>
               {([1, 2, 3] as const).map((n) => <MenuItem key={n} label={["Одна", "Две", "Три"][n - 1]} checked={page.columns === n} onClick={() => { c.setPage({ columns: n, colWidthsCm: undefined }); close(); }} />)}
               <MenuSep />
               <MenuItem icon="settings" label="Другие колонки…" onClick={() => { close(); c.openColumnsModal(); }} />
@@ -997,7 +997,7 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="breaks" label="Разрывы" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 260 }}>
+            <div style={{ width: 238 }}>
               <MenuItem icon="pageBreak" label="Страница" onClick={() => { ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>'); close(); }} />
               <MenuItem icon="columns" label="Столбец" onClick={() => { ed.insertHTML('<div class="colbrk" contenteditable="false" style="break-after:column"><span>Разрыв столбца</span></div><p><br></p>'); close(); }} />
               <MenuSep />
@@ -1010,7 +1010,7 @@ function Layout({ c }: { c: AppCtx }) {
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="lineNumbers" label={"Нумерация\nстрок"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 230 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Нет" checked={!page.lineNumbers} onClick={() => { c.setPage({ lineNumbers: false }); close(); }} />
               <MenuItem label="Непрерывная" checked={page.lineNumbers && (!page.lineNumRestart || page.lineNumRestart === "continuous")} onClick={() => { c.setPage({ lineNumbers: true, lineNumRestart: "continuous" }); close(); }} />
               <MenuItem label="На каждой странице" checked={page.lineNumbers && page.lineNumRestart === "newPage"} onClick={() => { c.setPage({ lineNumbers: true, lineNumRestart: "newPage" }); close(); }} />
@@ -1024,12 +1024,12 @@ function Layout({ c }: { c: AppCtx }) {
       <Group label="Абзац" launcher onLauncher={() => openParagraphDialog(c)}>
         <div className="rb-spins">
           <div>
-            <div className="rb-spin-head">Отступ</div>
+            <div className="rb-spin-head">{tr(c.uiLang, "Отступ")}</div>
             <Spin label="Слева:" icon="indentL" unit="см" value={ed.block.left} step={0.25} onChange={(v) => ed.applyBlock((el) => { el.style.marginLeft = v + "cm"; })} />
             <Spin label="Справа:" icon="indentR" unit="см" value={ed.block.right} step={0.25} onChange={(v) => ed.applyBlock((el) => { el.style.marginRight = v + "cm"; })} />
           </div>
           <div>
-            <div className="rb-spin-head">Интервал</div>
+            <div className="rb-spin-head">{tr(c.uiLang, "Интервал")}</div>
             <Spin label="Перед:" icon="spaceBefore" unit="пт" value={ed.block.before} step={6} onChange={(v) => ed.applyBlock((el) => { el.style.marginTop = v + "pt"; })} />
             <Spin label="После:" icon="spaceAfter" unit="пт" value={ed.block.after} step={6} onChange={(v) => ed.applyBlock((el) => { el.style.marginBottom = v + "pt"; })} />
           </div>
@@ -1144,7 +1144,7 @@ function Review({ c }: { c: AppCtx }) {
         <Big icon="editor" label={t(L, "rbEditor")} onClick={c.openEditorPane} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="spell" label={t(L, "optProofing")} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 280 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label={t(L, "spellCheckTyping")} checked={c.spell} onClick={() => { c.setSpell(!c.spell); close(); }} />
               <MenuItem label="Открыть панель «Редактор» и словарь…" onClick={() => { c.openEditorPane(); close(); }} />
             </div>
@@ -1153,7 +1153,7 @@ function Review({ c }: { c: AppCtx }) {
         <Big icon="thesaurus" label={t(L, "rbThesaurus")} onClick={c.openThesaurusModal} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="stats" label={t(L, "rbWordCount")} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 240 }}>
+            <div style={{ width: 238 }}>
               <MenuItem icon="stats" label="Показать статистику документа" onClick={() => { statsInfo(c); close(); }} />
               <MenuItem icon="readability" label="Проверка читаемости" onClick={() => { close(); readabilityCheck(c); }} />
             </div>
@@ -1168,7 +1168,7 @@ function Review({ c }: { c: AppCtx }) {
       <Group label="Перевод">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="translate" label="Перевод" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 260 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Перевести выделенный фрагмент…" onClick={() => { close(); openTranslate(c, window.getSelection()?.toString() || ""); }} />
               <MenuItem label="Перевести документ…" onClick={() => { close(); openTranslate(c, ed.getText()); }} />
             </div>
@@ -1181,7 +1181,7 @@ function Review({ c }: { c: AppCtx }) {
         <Big icon="comment" label="Следующее" disabled={!hasCm} onClick={() => c.stepComment(1)} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="commentDel" label="Удалить" chev disabled={!hasCm} onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 230 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Удалить последнее" onClick={() => { c.deleteComment(c.comments[c.comments.length - 1].id); close(); }} />
               <MenuItem label="Удалить все примечания" onClick={() => { c.deleteComment("all"); close(); }} />
             </div>
@@ -1191,22 +1191,22 @@ function Review({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Отслеживание">
         <div className="rb-fields">
-          <div className="rb-selrow"><Icon name="track" size={16} /><span>Отслеживать изменения:</span></div>
+          <div className="rb-selrow"><Icon name="track" size={16} /><span>{tr(L, "Отслеживать изменения:")}</span></div>
           <select className="rb-select" value={c.tracking ? "on" : "off"} onChange={(e) => {
             if (c.trackingLocked) { c.toast("Отслеживание заблокировано паролем"); c.openLockTrackingModal(); return; }
             c.setTracking(e.target.value === "on");
           }} style={{ width: 120 }}>
-            <option value="off">Отключено</option>
-            <option value="on">Включено</option>
+            <option value="off">{tr(L, "Отключено")}</option>
+            <option value="on">{tr(L, "Включено")}</option>
           </select>
         </div>
         <div className="rb-fields">
-          <div className="rb-selrow"><Icon name="filter" size={16} /><span>Разметка:</span></div>
+          <div className="rb-selrow"><Icon name="filter" size={16} /><span>{tr(L, "Разметка:")}</span></div>
           <select className="rb-select" value={c.markup} onChange={(e) => c.setMarkup(e.target.value)} style={{ width: 120 }}>
-            <option value="all">Все исправления</option>
-            <option value="simple">Простая разметка</option>
-            <option value="none">Без исправлений</option>
-            <option value="orig">Исходный документ</option>
+            <option value="all">{tr(L, "Все исправления")}</option>
+            <option value="simple">{tr(L, "Простая разметка")}</option>
+            <option value="none">{tr(L, "Без исправлений")}</option>
+            <option value="orig">{tr(L, "Исходный документ")}</option>
           </select>
         </div>
         <Big icon="reviewPane" label={"Область\nрецензии"} active={c.reviewPane} onClick={() => c.setReviewPane(!c.reviewPane)} />
@@ -1214,14 +1214,14 @@ function Review({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Изменения">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="accept" label="Принять" chev onClick={toggle} />}>
-          {(close) => (<div style={{ width: 230 }}>
+          {(close) => (<div style={{ width: 238 }}>
             <MenuItem label="Принять и перейти к следующему" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(true, false); ed.goChange(1); close(); }} />
             <MenuItem label="Принять это изменение" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(true, false); close(); }} />
             <MenuItem label="Принять все изменения" disabled={!nChanges} onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(true, true); close(); }} />
           </div>)}
         </Pop>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="reject" label="Отклонить" chev onClick={toggle} />}>
-          {(close) => (<div style={{ width: 230 }}>
+          {(close) => (<div style={{ width: 238 }}>
             <MenuItem label="Отклонить и перейти к следующему" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(false, false); ed.goChange(1); close(); }} />
             <MenuItem label="Отклонить это изменение" onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(false, false); close(); }} />
             <MenuItem label="Отклонить все изменения" disabled={!nChanges} onClick={() => { if (c.trackingLocked) { c.openLockTrackingModal(); close(); return; } ed.resolve(false, true); close(); }} />
@@ -1269,7 +1269,7 @@ function Design({ c }: { c: AppCtx }) {
         <Pop menuClass="styles-menu" trigger={({ toggle, open }) => <Big open={open} icon="theme" label="Темы" chev onClick={toggle} />}>
           {(close) => (
             <div className="styles-gallery" style={{ width: 390 }}>
-              <div className="sg-title">Встроенные и пользовательские темы</div>
+              <div className="sg-title">{tr(c.uiLang, "Встроенные и пользовательские темы")}</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, marginBottom: 6 }}>
                 {allThemes.map((t) => {
                   const ct = COLOR_THEMES.find((x) => x.id === t.colorThemeId) || COLOR_THEMES[0];
@@ -1311,11 +1311,11 @@ function Design({ c }: { c: AppCtx }) {
             </button>
           ))}
           <Pop align="right" menuClass="styles-menu" trigger={({ toggle }) => (
-            <button type="button" className="style-more" onClick={toggle} title="Больше наборов стилей"><ChevIcon /></button>
+            <button type="button" className="style-more" onClick={toggle} title={tr(c.uiLang, "Больше наборов стилей")}><ChevIcon /></button>
           )}>
             {(close) => (
               <div className="styles-gallery">
-                <div className="sg-title">Наборы стилей документа</div>
+                <div className="sg-title">{tr(c.uiLang, "Наборы стилей документа")}</div>
                 <div className="sg-grid">
                   {STYLE_SETS.map((s) => (
                     <button
@@ -1348,7 +1348,7 @@ function Design({ c }: { c: AppCtx }) {
       <Group label="Фон страницы">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="watermark" label="Подложка" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 230 }}>
+            <div style={{ width: 238 }}>
               {wmPresets.map(([txt, diag]) => (
                 <MenuItem key={txt} label={txt} onClick={() => { c.setPage({ watermark: { kind: "text", text: txt, diagonal: diag, opacity: 0.25, color: "#808080", sizePt: 64 } }); c.toast(`Подложка: ${txt}`); close(); }} />
               ))}
@@ -1376,7 +1376,7 @@ function Mailings({ c }: { c: AppCtx }) {
       <Group label="Начать слияние">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="mailings" label={"Начать\nслияние"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 240 }}>
+            <div style={{ width: 238 }}>
               <MenuItem icon="page" label="Письма" checked={c.mailMode === "letters"} onClick={() => { c.setMailMode("letters"); c.toast("Режим слияния: Письма"); close(); }} />
               <MenuItem icon="mailings" label="Сообщения эл. почты" checked={c.mailMode === "email"} onClick={() => { c.setMailMode("email"); c.toast("Режим слияния: Email"); close(); }} />
               <MenuItem icon="envelope" label="Конверты…" onClick={() => { close(); c.openEnvelopesModal("envelope"); }} />
@@ -1392,7 +1392,7 @@ function Mailings({ c }: { c: AppCtx }) {
         <Big icon="greeting" label={"Строка\nприветствия"} onClick={() => c.insertMailField("greeting")} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="mergeField" label={"Поле\nслияния"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 220 }}>
+            <div style={{ width: 238 }}>
               {c.mailFields.length ? c.mailFields.map((f) => (
                 <MenuItem key={f} label={`«${f}»`} onClick={() => { c.insertMailField("field", f); close(); }} />
               )) : <MenuItem label="(нет колонок)" disabled />}
@@ -1404,7 +1404,7 @@ function Mailings({ c }: { c: AppCtx }) {
       <Group label="Просмотр результатов">
         <Big icon="preview" label={"Просмотр\nрезультатов"} active={c.mailPreview} onClick={() => c.setMailPreview(!c.mailPreview)} />
         <div className="rb-fields">
-          <div className="rb-selrow"><Icon name="users" size={16} /><span>Запись:</span></div>
+          <div className="rb-selrow"><Icon name="users" size={16} /><span>{tr(c.uiLang, "Запись:")}</span></div>
           <div className="rb-mail-nav">
             <Sq title="Предыдущая запись" disabled={!c.mailCount || c.mailIndex <= 0} onClick={() => c.setMailIndex(Math.max(0, c.mailIndex - 1))}><Icon name="chevR" size={14} className="rot180" /></Sq>
             <span className="rb-mail-count">{c.mailCount ? `${c.mailIndex + 1} / ${c.mailCount}` : "0 / 0"}</span>
@@ -1435,12 +1435,12 @@ function Developer({ c }: { c: AppCtx }) {
         <Big icon="dateCtrl" label={"Выбор\nдаты"} onClick={() => c.insertContentControl("datePicker")} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="list" label={"Ещё\nэлементы"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 260 }}>
+            <div style={{ width: 238 }}>
               {(["comboBox", "dropDown", "picture", "buildingBlock", "repeating"] as const).map((k) => (
                 <MenuItem key={k} label={CONTROL_META[k].label} onClick={() => { c.insertContentControl(k); close(); }} />
               ))}
               <MenuSep />
-              <div className="menu-head">Устаревшие формы (Legacy)</div>
+              <div className="menu-head">{tr(c.uiLang, "Устаревшие формы (Legacy)")}</div>
               {(["legacyText", "legacyCheck", "legacyDrop"] as const).map((k) => (
                 <MenuItem key={k} label={CONTROL_META[k].label} onClick={() => { c.insertContentControl(k); close(); }} />
               ))}
@@ -1572,7 +1572,7 @@ function TableTab({ c }: { c: AppCtx }) {
       <Group label="Размер и автоподбор">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="size" label={"Авто-\nподбор"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 224 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="По содержимому" onClick={() => { op("autofitContent")(); close(); }} />
               <MenuItem label="По ширине окна" onClick={() => { op("autofitWindow")(); close(); }} />
               <MenuItem label="Фиксированная ширина" onClick={() => { op("autofitFixed")(); close(); }} />
@@ -1601,7 +1601,7 @@ function TableTab({ c }: { c: AppCtx }) {
         </div>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="orientation" label={"Направле-\nние текста"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 224 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Горизонтально" onClick={() => { op("dirH")(); close(); }} />
               <MenuItem label="Повернуть на 90°" onClick={() => { op("dir90")(); close(); }} />
               <MenuItem label="Повернуть на 270°" onClick={() => { op("dir270")(); close(); }} />
@@ -1611,18 +1611,18 @@ function TableTab({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Параметры стиля">
         <div className="rb-col text-[11.5px] gap-[1px] px-1">
-          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-hdr")} onChange={op("opt-hdr")} />Заголовков</label>
-          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-brows") || has("banded")} onChange={op("opt-brows")} />Черед. строки</label>
-          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-total")} onChange={op("opt-total")} />Итогов</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-hdr")} onChange={op("opt-hdr")} />{tr(c.uiLang, "Заголовков")}</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-brows") || has("banded")} onChange={op("opt-brows")} />{tr(c.uiLang, "Черед. строки")}</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-total")} onChange={op("opt-total")} />{tr(c.uiLang, "Итогов")}</label>
         </div>
         <div className="rb-col text-[11.5px] gap-[1px] px-1">
-          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-first")} onChange={op("opt-first")} />Первый столбец</label>
-          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-last")} onChange={op("opt-last")} />Последний</label>
-          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-bcols")} onChange={op("opt-bcols")} />Черед. столбцы</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-first")} onChange={op("opt-first")} />{tr(c.uiLang, "Первый столбец")}</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-last")} onChange={op("opt-last")} />{tr(c.uiLang, "Последний")}</label>
+          <label className="flex items-center gap-1.5 cursor-pointer whitespace-nowrap"><input type="checkbox" checked={has("opt-bcols")} onChange={op("opt-bcols")} />{tr(c.uiLang, "Черед. столбцы")}</label>
         </div>
       </Group>
       <Group label="Стили и границы">
-        <div className="tbl-presets" aria-label="Цветовые шаблоны таблиц">
+        <div className="tbl-presets" aria-label={tr(c.uiLang, "Цветовые шаблоны таблиц")}>
           {[
             { id: "grid", name: "Сетка (стандарт)", hdr: "#e8e8e8", band: "#ffffff", bd: "#8c8c8c" },
             { id: "none", name: "Без границ", hdr: "#f8fafc", band: "#f8fafc", bd: "#e2e8f0" },
@@ -1649,7 +1649,7 @@ function TableTab({ c }: { c: AppCtx }) {
         </div>
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="borders" label="Границы" chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 224 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Все границы" onClick={() => { op("borderAll")(); close(); }} />
               <MenuItem label="Внешние границы" onClick={() => { op("borderBox")(); close(); }} />
               <MenuItem label="Нижняя граница ячейки" onClick={() => { op("borderBottom")(); close(); }} />
@@ -1744,7 +1744,7 @@ function HeaderFooterTab({ c }: { c: AppCtx }) {
       <Group label="Колонтитулы">
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="pageNum" label={"Номер\nстраницы"} chev onClick={toggle} />}>
           {(close) => (
-            <div style={{ width: 230 }}>
+            <div style={{ width: 238 }}>
               <MenuItem label="Вверху страницы (справа)" onClick={() => { c.setHF({ header: `<p style="text-align:right">${fieldSpan("page")}</p>` }); close(); }} />
               <MenuItem label="Внизу страницы (по центру)" onClick={() => { c.setHF({ footer: `<p style="text-align:center">${fieldSpan("page")}</p>` }); close(); }} />
               <MenuItem label="Внизу: «Страница X из Y»" onClick={() => { c.setHF({ footer: `<p style="text-align:center">Страница ${fieldSpan("page")} из ${fieldSpan("numpages")}</p>` }); close(); }} />

@@ -1,5 +1,6 @@
 /* Templates, Normal.dotm defaults, Word Options (10 tabs), and local protection helpers. */
 import type { HFState, PageSettings } from "./types";
+import { normalizeUiLang, type UiLang } from "./i18n";
 
 export interface DocTemplate {
   id: string;
@@ -127,7 +128,7 @@ export interface WordOptions {
   display: { showMarks: boolean; units: "cm" | "in" | "pt"; showRuler: boolean; showTooltips: boolean };
   proofing: { spellCheck: boolean; autoCorrect: boolean; ignoreAllCaps: boolean; ignoreWithNumbers: boolean };
   save: { autoRecoverEnabled: boolean; autoRecoverMin: number; defaultFormat: "docx" | "odt" | "rtf" | "html" | "txt"; keepVersions: boolean };
-  language: { uiLang: "ru" | "en" | "de"; docLang: "ru-RU" | "en-US" | "de-DE" };
+  language: { uiLang: UiLang; docLang: string };
   advanced: { typingReplacesSelection: boolean; smartCutPaste: boolean; maxUndoSteps: number; confirmOverwrite: boolean; dragDropText: boolean };
   ribbon: { hiddenTabs: string[] };
   qat: { buttons: string[] };
@@ -164,8 +165,7 @@ export const optionsStore = {
       const hiddenTabs = o._v008MovedTabs
         ? savedHidden
         : Array.from(new Set([...savedHidden, ...MOVED_TABS_V008]));
-      const rawLang = o.language?.uiLang;
-      const uiLang: "ru" | "en" | "de" = rawLang === "en" || rawLang === "de" ? rawLang : "ru";
+      const uiLang: UiLang = normalizeUiLang(o.language?.uiLang);
       return {
         general: { ...DEFAULT_OPTIONS.general, ...(o.general ?? {}) },
         display: { ...DEFAULT_OPTIONS.display, ...(o.display ?? {}) },

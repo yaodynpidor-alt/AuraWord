@@ -150,6 +150,7 @@ export function useEditor(toast: (m: string) => void) {
   pastePrefsRef.current = pastePrefs;
   const [pasteOptions, setPasteOptions] = useState<PasteOptionsState | null>(null);
   const lastPasteBeforeRef = useRef<string | null>(null);
+  const pasteGuardUntilRef = useRef<number>(0);
   const setPastePrefs = useCallback((next: Partial<PastePrefs>) => {
     setPastePrefsState((prev) => {
       const merged = { ...prev, ...next };
@@ -159,6 +160,7 @@ export function useEditor(toast: (m: string) => void) {
     });
   }, []);
   const dismissPasteOptions = useCallback(() => {
+    pasteGuardUntilRef.current = 0;
     setPasteOptions(null);
     lastPasteBeforeRef.current = null;
   }, []);
@@ -568,10 +570,42 @@ export function useEditor(toast: (m: string) => void) {
    *  HTML that was copied inside AuraWord (SmartArt, shapes, equations …) is recognised by its plain-text twin and re-inserted with the internal allowlist;
    *  everything else is sanitized with the strict external allowlist BEFORE it reaches the DOM. */
   const computePasteAnchor = () => {
+    const root = ref.current;
+    const isZero = (r: DOMRect | undefined) => !r || (r.top === 0 && r.bottom === 0 && r.left === 0 && r.right === 0);
     const sel = window.getSelection();
-    if (!sel || !sel.rangeCount) return { top: 0, left: 0 };
-    const r = sel.getRangeAt(0).getBoundingClientRect();
-    return { top: Math.max(8, r.bottom + 6), left: Math.max(8, r.right + 4) };
+    if (sel && sel.rangeCount) {
+      const range = sel.getRangeAt(0);
+      const rects = range.getClientRects();
+      const lastRect = rects.length ? rects[rects.length - 1] : undefined;
+      if (lastRect && !isZero(lastRect)) {
+        return { top: Math.max(8, lastRect.bottom + 6), left: Math.max(8, lastRect.right + 4) };
+      }
+      const br = range.getBoundingClientRect();
+      if (!isZero(br)) {
+        return { top: Math.max(8, br.bottom + 6), left: Math.max(8, br.right + 4) };
+      }
+      // Fallback for collapsed multi-line / empty-block carets where browsers report (0,0,0,0).
+      let node: Node | null = range.endContainer;
+      if (node.nodeType === 1 && range.endOffset > 0) {
+        const el = node as Element;
+        node = el.childNodes[Math.min(el.childNodes.length - 1, range.endOffset - 1)] ?? el;
+      }
+      while (node && node !== root) {
+        const el = node.nodeType === 1 ? (node as HTMLElement) : node.parentElement;
+        if (el) {
+          const er = el.getBoundingClientRect();
+          if (!isZero(er)) {
+            return { top: Math.max(8, er.bottom + 6), left: Math.max(8, Math.min(er.right, er.left + 120) + 4) };
+          }
+        }
+        node = node.parentNode;
+      }
+    }
+    if (root) {
+      const rr = root.getBoundingClientRect();
+      if (!isZero(rr)) return { top: Math.max(8, Math.min(window.innerHeight - 80, rr.top + 48)), left: Math.max(8, rr.left + 24) };
+    }
+    return { top: 120, left: 120 };
   };
   const executePasteInsert = (d: { html?: string; text?: string; image?: string }, mode: PasteMode, internal: boolean) => {
     if (d.image && !d.html && !(d.text ?? "").trim()) { exec("insertHTML", `<img src="${d.image}" alt="">`); return; }
@@ -588,22 +622,32 @@ export function useEditor(toast: (m: string) => void) {
     const internal = !!(internalClip && d.html && internalClip.text === text);
     const effectiveMode: PasteMode = mode ?? (internal ? pastePrefsRef.current.withinDoc : pastePrefsRef.current.fromOtherApps);
     const beforeHtml = ref.current ? ref.current.innerHTML : null;
+    pasteGuardUntilRef.current = performance.now() + 400;
     executePasteInsert(d, effectiveMode, internal);
     if (pastePrefsRef.current.showPasteOptionsButton && (d.html || d.text || d.image)) {
       lastPasteBeforeRef.current = beforeHtml;
       const pos = computePasteAnchor();
       setPasteOptions({ mode: effectiveMode, internal, top: pos.top, left: pos.left, data: d });
+      requestAnimationFrame(() => {
+        const nextPos = computePasteAnchor();
+        setPasteOptions((prev) => (prev ? { ...prev, top: nextPos.top, left: nextPos.left } : null));
+      });
     } else {
       dismissPasteOptions();
     }
   };
   const applyPasteMode = (mode: PasteMode) => {
     if (!pasteOptions || !ref.current || lastPasteBeforeRef.current === null) return;
+    pasteGuardUntilRef.current = performance.now() + 400;
     ref.current.innerHTML = lastPasteBeforeRef.current;
     restore();
     executePasteInsert(pasteOptions.data, mode, pasteOptions.internal);
     const pos = computePasteAnchor();
     setPasteOptions((prev) => (prev ? { ...prev, mode, top: pos.top, left: pos.left } : null));
+    requestAnimationFrame(() => {
+      const nextPos = computePasteAnchor();
+      setPasteOptions((prev) => (prev ? { ...prev, top: nextPos.top, left: nextPos.left } : null));
+    });
     touch();
   };
   const paste = async (m?: boolean | PasteMode) => {
@@ -1044,7 +1088,7 @@ export function useEditor(toast: (m: string) => void) {
       }
     };
     const onInput = () => {
-      dismissPasteOptions();
+      if (performance.now() > pasteGuardUntilRef.current) dismissPasteOptions();
       fixSizes();
       computeStats();
       refresh();
@@ -1230,7 +1274,11 @@ export function useEditor(toast: (m: string) => void) {
       const dt = e.clipboardData;
       if (!dt) return;
       const img = Array.from(dt.files).find((f) => /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type));
-      const go = (image = "") => pasteData({ html: dt.getData("text/html"), text: dt.getData("text/plain"), image }, plainNext ? "text" : undefined);
+      const go = (image = "") => {
+        const usePlain = plainNext;
+        plainNext = false;
+        pasteData({ html: dt.getData("text/html"), text: dt.getData("text/plain"), image }, usePlain ? "text" : undefined);
+      };
       if (img && !dt.getData("text/html")) { const fr = new FileReader(); fr.onload = () => go(String(fr.result)); fr.readAsDataURL(img); } else go();
     };
     root.addEventListener("copy", onCopy);
