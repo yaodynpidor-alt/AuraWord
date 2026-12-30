@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { tr, useUiLang } from "./i18n";
+import { tr, useUiLang, type UiLang } from "./i18n";
 
 /* ---------------- Popover / dropdown ---------------- */
 export function Pop({
@@ -249,12 +249,36 @@ export function BigSplit({
   );
 }
 
-/** Glyphs for text-based commands, drawn in one box so that baseline, cap-height and weight are identical across Ж К Ч abc x₂ x² Ab */
+/** Authentic Word formatting glyphs localized per interface language (e.g., Ж/К/Ч in RU/UK, B/I/U in EN, F/K/U in DE, G/I/S in FR). */
+export function formatGlyphs(lang: UiLang): { bold: string; italic: string; underline: string } {
+  switch (lang) {
+    case "ru":
+    case "uk":
+      return { bold: "Ж", italic: "К", underline: "Ч" };
+    case "de":
+      return { bold: "F", italic: "K", underline: "U" };
+    case "fr":
+      return { bold: "G", italic: "I", underline: "S" };
+    case "es":
+      return { bold: "N", italic: "K", underline: "S" };
+    case "it":
+      return { bold: "G", italic: "C", underline: "S" };
+    case "pt":
+      return { bold: "N", italic: "I", underline: "S" };
+    case "tr":
+      return { bold: "K", italic: "T", underline: "A" };
+    default:
+      return { bold: "B", italic: "I", underline: "U" };
+  }
+}
+
+/** Glyphs for text-based commands, drawn in one box so that baseline, cap-height and weight are identical */
 export function TextIcon({ kind }: { kind: "bold" | "italic" | "underline" | "strike" | "sub" | "sup" | "case" }) {
+  const g = formatGlyphs(useUiLang());
   switch (kind) {
-    case "bold": return <span className="ti ti-b" aria-hidden>Ж</span>;
-    case "italic": return <span className="ti ti-i" aria-hidden>К</span>;
-    case "underline": return <span className="ti ti-u" aria-hidden>Ч</span>;
+    case "bold": return <span className="ti ti-b" aria-hidden>{g.bold}</span>;
+    case "italic": return <span className="ti ti-i" aria-hidden>{g.italic}</span>;
+    case "underline": return <span className="ti ti-u" aria-hidden>{g.underline}</span>;
     case "strike": return <span className="ti ti-s" aria-hidden>abc</span>;
     case "sub": return <span className="ti" aria-hidden>x<sub>2</sub></span>;
     case "sup": return <span className="ti" aria-hidden>x<sup>2</sup></span>;
@@ -452,7 +476,7 @@ export function saveFeedbackLocally(text: string): string {
     const list = JSON.parse(localStorage.getItem("aura.feedback") || "[]");
     list.push({ t: Date.now(), text });
     localStorage.setItem("aura.feedback", JSON.stringify(list));
-    return "Отзыв сохранён только на этом устройстве — отправка в Майкрософт недоступна в офлайн-версии";
+    return "Отзыв сохранён локально на этом устройстве (офлайн-режим)";
   } catch {
     return "Не удалось сохранить отзыв";
   }

@@ -47,7 +47,7 @@ import { mailStore, renderMergeHtml, type MailDataset } from "./mailings";
 import { buildControlHtml, syncXmlToEditor, xmlStore, type ControlKind } from "./developer";
 import { applyFullTheme, designStore, injectDocStyleSet } from "./designThemes";
 import { normalStore, optionsStore, encryptDocumentJson, decryptDocumentJson, type DocTemplate, type ProtectionState, type WordOptions } from "./docStore";
-import { exportHtmlBlob, exportTxtBlob, htmlToRtf, rtfToHtml, htmlToOdtBlob, odtToHtml, docBufferToHtml, pdfBufferToHtml, exportNativePdf, type TextEncoding } from "./converters";
+import { exportHtmlBlob, exportTxtBlob, htmlToRtf, rtfToHtml, htmlToOdtBlob, odtToHtml, docBufferToHtml, pdfBufferToHtml, exportVisualPdf, type TextEncoding } from "./converters";
 import { DEFAULT_NOTE_OPTS, updateAllDocumentFields, type CiteStyle, type NoteOptions } from "./references";
 import { AutoCorrectModal } from "./autocorrect";
 import { applyDocTheme, applyThemeFontsCss, loadDocThemeId } from "./fonts";
@@ -55,7 +55,8 @@ import { injectStyleSheet, type DocStyle } from "./stylesStore";
 import { FormattingMarks } from "./FormattingMarks";
 import { TableTools } from "./TableTools";
 import { CM, matchPageSize, pageCmOf, type DocViewMode, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
-import { UI_LANG_OPTIONS, UiLangContext, dictStateLabel, t, tabLabel, type UiLang } from "./i18n";
+import { UI_LANG_OPTIONS, UiLangContext, dictStateLabel, t, tabLabel, tr, useUiLang, type UiLang } from "./i18n";
+import { installDomI18n } from "./i18nDom";
 
 const LS_DOC = "auraword.doc";
 const DEFAULT_PAGE: PageSettings = { size: "A4", landscape: false, margins: { t: 2.54, r: 2.54, b: 2.54, l: 2.54 }, columns: 1, color: "#ffffff", borders: false, lineNumbers: false };
@@ -209,20 +210,30 @@ function useDictation(insert: (t: string) => void, charBefore: () => string, toa
   };
 }
 
-/* ---------------- Waffle apps ---------------- */
-const APPS: [string, string, string][] = [
-  ["Copilot", "#7a5cf0", "✦"], ["Outlook", "#0f6cbd", "O"], ["OneDrive", "#2d9cdb", "☁"], ["Clipchamp", "#7b3fb5", "▶"], ["Designer", "#d9405b", "D"],
-  ["Word", "#185abd", "W"], ["Excel", "#107c41", "X"], ["PowerPoint", "#d24726", "P"], ["OneNote", "#7719aa", "N"], ["Forms", "#0f8a7c", "F"],
-  ["Календарь", "#1677c9", "▦"], ["To Do", "#2564cf", "✔"], ["Teams", "#5059c9", "T"],
-];
+/* ---------------- Waffle quick actions ---------------- */
+const WAFFLE_ACTIONS = [
+  { id: "new", label: "Новый документ", color: "#185abd", glyph: "W" },
+  { id: "open", label: "Открыть файл", color: "#0f6cbd", glyph: "↗" },
+  { id: "save", label: "Сохранить DOCX", color: "#107c41", glyph: "↓" },
+  { id: "print", label: "Печать / PDF", color: "#424242", glyph: "⎙" },
+  { id: "find", label: "Найти и заменить", color: "#7a5cf0", glyph: "⌕" },
+  { id: "table", label: "Вставить таблицу", color: "#0f8a7c", glyph: "▦" },
+  { id: "equation", label: "Уравнение", color: "#7719aa", glyph: "π" },
+  { id: "templates", label: "Шаблоны", color: "#d24726", glyph: "◫" },
+  { id: "versions", label: "Журнал версий", color: "#2564cf", glyph: "↺" },
+  { id: "autocorrect", label: "Автозамена", color: "#5059c9", glyph: "Aa" },
+  { id: "settings", label: "Параметры", color: "#1677c9", glyph: "⚙" },
+  { id: "help", label: "Справка", color: "#2b7cd3", glyph: "?" },
+] as const;
 
 export default function App() {
   const [tab, setTabRaw] = useState("Главная");
   const [collapsed, setCollapsed] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastT = useRef<number | undefined>(undefined);
+  const uiLangRef = useRef<UiLang>("ru");
   const toast = useCallback((m: string) => {
-    setToastMsg(m);
+    setToastMsg(tr(uiLangRef.current, m));
     window.clearTimeout(toastT.current);
     toastT.current = window.setTimeout(() => setToastMsg(null), 3200);
   }, []);
@@ -318,9 +329,22 @@ export default function App() {
   /* ---- modals ---- */
   const [askState, setAskState] = useState<null | { title: string; fields: Field[]; ok: string; resolve: (v: Record<string, string> | null) => void; values: Record<string, string> }>(null);
   const ask = useCallback(
-    (t: string, fields: Field[], ok = "ОК") =>
+    (titleText: string, fields: Field[], ok = "ОК") =>
       new Promise<Record<string, string> | null>((resolve) => {
-        setAskState({ title: t, fields, ok, resolve, values: Object.fromEntries(fields.map((f) => [f.key, f.value ?? ""])) });
+        const lang = uiLangRef.current;
+        const localizedFields = fields.map((f) => ({
+          ...f,
+          label: tr(lang, f.label),
+          unit: f.unit ? tr(lang, f.unit) : f.unit,
+          options: f.options?.map((o) => ({ ...o, l: tr(lang, o.l) })),
+        }));
+        setAskState({
+          title: tr(lang, titleText),
+          fields: localizedFields,
+          ok: tr(lang, ok),
+          resolve,
+          values: Object.fromEntries(fields.map((f) => [f.key, f.value ?? ""])),
+        });
       }),
     []
   );
@@ -332,7 +356,10 @@ export default function App() {
     return () => window.removeEventListener("keydown", k, true);
   }, [askState]);
   const [infoState, setInfoState] = useState<null | { title: string; body: ReactNode }>(null);
-  const info = useCallback((t: string, body: ReactNode) => setInfoState({ title: t, body }), []);
+  const info = useCallback((titleText: string, body: ReactNode) => {
+    const lang = uiLangRef.current;
+    setInfoState({ title: tr(lang, titleText), body: typeof body === "string" ? tr(lang, body) : body });
+  }, []);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [stylesPane, setStylesPane] = useState(false);
   const [fontModalOpen, setFontModalOpen] = useState(false);
@@ -868,6 +895,8 @@ export default function App() {
       pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait",
       margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) },
       smartArtMode: docxMode,
+      docLang: wordOptions.language.docLang,
+      trackRevisions: tracking,
     });
     return { ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()), imagesFailed: emb.failed };
   };
@@ -1550,7 +1579,7 @@ export default function App() {
       else if (fmt === "html") blob = exportHtmlBlob(body, title, { encoding: o.encoding });
       else if (fmt === "html-filtered") blob = exportHtmlBlob(body, title, { filtered: true, encoding: o.encoding });
       else if (fmt === "txt") blob = exportTxtBlob(ed.getText(), { encoding: o.encoding, crlf: o.crlf });
-      else blob = exportNativePdf(body, { title, page, props, range: o.pdfRange, currentPage: pageNum, customRange: o.pdfCustom, bookmarks: o.pdfBookmarks, tagged: o.pdfTagged, pageNumbers: o.pdfPageNums });
+      else blob = await exportVisualPdf(pageRef.current, body, { title, page, props, docLang: wordOptions.language.docLang, totalPages: pages, range: o.pdfRange, currentPage: pageNum, customRange: o.pdfCustom, bookmarks: o.pdfBookmarks, tagged: o.pdfTagged, pageNumbers: o.pdfPageNums });
       download(blob, `${base}.${ext}`);
       toast(`Экспортировано: ${base}.${ext}`);
     } catch (e) { toast("Ошибка экспорта: " + String(e)); }
@@ -1603,6 +1632,9 @@ export default function App() {
   /* ---- command search ---- */
   const [cmdQ, setCmdQ] = useState("");
   const [cmdOpen, setCmdOpen] = useState(false);
+  const uiLang: UiLang = wordOptions.language.uiLang;
+  uiLangRef.current = uiLang;
+
   const commands: [string, () => void][] = [
     ["Полужирный", () => ed.exec("bold")], ["Курсив", () => ed.exec("italic")], ["Подчеркнутый", () => ed.exec("underline")],
     ["Зачеркнутый", () => ed.exec("strikeThrough")], ["По центру", () => ed.exec("justifyCenter")], ["По ширине", () => ed.exec("justifyFull")],
@@ -1614,7 +1646,11 @@ export default function App() {
     ["Показать линейку", () => toggleView("ruler")], ["Масштаб 100%", () => setZoom(100)], ["Отменить", () => ed.exec("undo")], ["Повторить", () => ed.exec("redo")],
     ["Принять все изменения", () => ed.resolve(true, true)], ["Отклонить все изменения", () => ed.resolve(false, true)], ["Иммерсивное средство чтения", () => toggleView("immersive")],
   ];
-  const cmdRes = cmdQ ? commands.filter(([n]) => n.toLowerCase().includes(cmdQ.toLowerCase())).slice(0, 8) : commands.slice(0, 8);
+  const localizedCommands: [string, () => void][] = commands.map(([n, f]) => [tr(uiLang, n), f]);
+  const cmdQNorm = cmdQ.toLowerCase();
+  const cmdRes = cmdQNorm
+    ? localizedCommands.filter(([label], idx) => label.toLowerCase().includes(cmdQNorm) || commands[idx][0].toLowerCase().includes(cmdQNorm)).slice(0, 8)
+    : localizedCommands.slice(0, 8);
 
   /* ---- page overlays ---- */
   const m = page.margins;
@@ -1638,11 +1674,11 @@ export default function App() {
     return () => document.removeEventListener("selectionchange", onSel);
   }, [ed.ref]);
 
-  const uiLang: UiLang = wordOptions.language.uiLang;
   const docLang = wordOptions.language.docLang;
   useEffect(() => {
     document.documentElement.lang = uiLang;
     document.documentElement.dir = "ltr";
+    return installDomI18n(uiLang);
   }, [uiLang]);
   const prevDocLangRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1670,27 +1706,46 @@ export default function App() {
       {/* ===== title bar ===== */}
       <header className={"topbar no-print" + (isDesktop() ? " desktop" : "")} data-tauri-drag-region>
         <Pop trigger={({ toggle }) => (
-          <button className="waffle" onClick={toggle} title="Меню AuraWord"><Icon name="waffle" size={20} color="#424242" /></button>
+          <button className="waffle" onClick={toggle} title={tr(uiLang, "Меню AuraWord")}><Icon name="waffle" size={20} color="#424242" /></button>
         )}>
           {(close) => (
             <div className="waffle-pop">
-              <div className="waffle-search"><Icon name="search" size={14} color="#616161" /><span>Локальные возможности AuraWord</span></div>
+              <div className="waffle-search"><Icon name="search" size={14} color="#616161" /><span>{tr(uiLang, "Быстрые действия AuraWord")}</span></div>
               <div className="waffle-grid">
-                {APPS.map(([n, c, g]) => (
-                  <button key={n} className="waffle-app" onClick={() => { n === "Word" ? newDoc() : toast(n + " недоступно в офлайн-версии"); close(); }}>
-                    <span className="app-tile" style={{ background: c }}>{g}</span><span>{n}</span>
+                {WAFFLE_ACTIONS.map((a) => (
+                  <button key={a.id} className="waffle-app" onClick={() => {
+                    if (a.id === "new") void newDoc();
+                    else if (a.id === "open") void openFile();
+                    else if (a.id === "save") void saveDocx();
+                    else if (a.id === "print") printDoc();
+                    else if (a.id === "find") openFind(true);
+                    else if (a.id === "table") setInsertTableOpen(true);
+                    else if (a.id === "equation") openEquation();
+                    else if (a.id === "templates") setBackstageTab("new");
+                    else if (a.id === "versions") setVersionsOpen(true);
+                    else if (a.id === "autocorrect") setAutoCorrectOpen(true);
+                    else if (a.id === "settings") setBackstageTab("options");
+                    else if (a.id === "help") setHelpOpen(true);
+                    close();
+                  }}>
+                    <span className="app-tile" style={{ background: a.color }}>{a.glyph}</span><span>{tr(uiLang, a.label)}</span>
                   </button>
                 ))}
-                <button className="waffle-app" onClick={() => { toast("Другие приложения недоступны"); close(); }}><span className="app-tile outline"><Icon name="addins" size={26} color="#555" /></span><span>Другие<br />приложения</span></button>
               </div>
               <div className="waffle-sep" />
               <div className="waffle-grid">
-                {[["Документ", "#185abd"], ["Книга", "#107c41"], ["Презентация", "#d24726"], ["Опрос", "#0f8a7c"]].map(([n, c]) => (
-                  <button key={n} className="waffle-app" onClick={() => { n === "Документ" ? newDoc() : toast(n + " недоступно в офлайн-версии"); close(); }}>
-                    <span className="doc-tile"><span className="doc-sheet" style={{ background: c + "33" }} /><span className="doc-badge" style={{ background: c }} /></span><span>{n}</span>
-                  </button>
-                ))}
-                <button className="waffle-app" onClick={close}><span className="app-tile outline"><Icon name="plus" size={26} color="#555" /></span><span>Создать еще</span></button>
+                <button className="waffle-app" onClick={() => { void newDoc(); close(); }}>
+                  <span className="doc-tile"><span className="doc-sheet" style={{ background: "#185abd33" }} /><span className="doc-badge" style={{ background: "#185abd" }} /></span><span>{tr(uiLang, "Документ")}</span>
+                </button>
+                <button className="waffle-app" onClick={() => { void exportFormatNow("pdf", { encoding: "utf-8", crlf: false, pdfRange: "all", pdfCustom: "", pdfBookmarks: true, pdfTagged: true, pdfPageNums: true }); close(); }}>
+                  <span className="doc-tile"><span className="doc-sheet" style={{ background: "#d2472633" }} /><span className="doc-badge" style={{ background: "#d24726" }} /></span><span>PDF</span>
+                </button>
+                <button className="waffle-app" onClick={() => { void exportFormatNow("html", { encoding: "utf-8", crlf: false, pdfRange: "all", pdfCustom: "", pdfBookmarks: false, pdfTagged: false, pdfPageNums: false }); close(); }}>
+                  <span className="doc-tile"><span className="doc-sheet" style={{ background: "#0f8a7c33" }} /><span className="doc-badge" style={{ background: "#0f8a7c" }} /></span><span>HTML</span>
+                </button>
+                <button className="waffle-app" onClick={() => { setBackstageTab("save"); close(); }}>
+                  <span className="app-tile outline"><Icon name="exportDoc" size={24} color="#555" /></span><span>{tr(uiLang, "Экспорт")}</span>
+                </button>
               </div>
             </div>
           )}
@@ -1806,13 +1861,13 @@ export default function App() {
       {!collapsed && (
         <section className="ribbon no-print" role="toolbar">
           {rbScroll.left && (
-            <button className="rb-scroll-btn left" aria-label="Scroll ribbon left" onClick={() => ribbonBodyRef.current?.scrollBy({ left: -240, behavior: "smooth" })}>
+            <button className="rb-scroll-btn left" aria-label={tr(uiLang, "Прокрутить ленту влево")} onClick={() => ribbonBodyRef.current?.scrollBy({ left: -240, behavior: "smooth" })}>
               <Icon name="chevR" size={14} className="rot180" />
             </button>
           )}
           <div className="ribbon-body" ref={ribbonBodyRef} onScroll={syncRbScroll}>{tab !== "Файл" && <Ribbon tab={tab} c={ctx} />}</div>
           {rbScroll.right && (
-            <button className="rb-scroll-btn right" aria-label="Scroll ribbon right" onClick={() => ribbonBodyRef.current?.scrollBy({ left: 240, behavior: "smooth" })}>
+            <button className="rb-scroll-btn right" aria-label={tr(uiLang, "Прокрутить ленту вправо")} onClick={() => ribbonBodyRef.current?.scrollBy({ left: 240, behavior: "smooth" })}>
               <Icon name="chevR" size={14} />
             </button>
           )}
@@ -1889,17 +1944,17 @@ export default function App() {
             )}
           </aside>
         )}
-        <button className="nav-toggle no-print" onClick={() => setLeftPane(leftPane === "nav" ? null : "nav")} title="Навигация по документу"><Icon name="sidebarLeft" size={18} color="#242424" /></button>
+        <button className="nav-toggle no-print" onClick={() => setLeftPane(leftPane === "nav" ? null : "nav")} title={tr(uiLang, "Навигация по документу")}><Icon name="sidebarLeft" size={18} color="#242424" /></button>
 
         <div className={`canvas${view.viewMode && view.viewMode !== "print" ? ` view-${view.viewMode}` : ""}`} ref={canvasRef} onScroll={() => { force((n) => n + 1); setMini(null); }}>
-          {view.ruler && <Ruler c={ctx} width={pageDims.w * zoomF} />}
+          {view.ruler && <Ruler c={ctx} width={pageDims.w * zoomF} hasVRuler={!!view.vRuler} />}
           {mailPreview && (() => {
             const inc = mailDs.records.filter((r) => r.selected);
             const rec = inc[Math.min(mailIndex, Math.max(0, inc.length - 1))];
             return (
               <div className="no-print" style={{ flex: "none", margin: "0 0 8px", padding: "5px 12px", width: pageDims.w * zoomF, maxWidth: "100%", boxSizing: "border-box", background: "#eef5fc", border: "1px solid #b8d3ea", borderRadius: 4, fontSize: 12, color: "var(--ink)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                <span>{rec ? `Предпросмотр слияния — запись ${Math.min(mailIndex + 1, inc.length)} из ${inc.length}` : "Предпросмотр слияния: нет подключённых получателей"}</span>
-                <button type="button" className="aw-chip" onClick={() => setMailPreview(false)}>Закрыть предпросмотр</button>
+                <span>{rec ? tr(uiLang, `Предпросмотр слияния — запись ${Math.min(mailIndex + 1, inc.length)} из ${inc.length}`) : tr(uiLang, "Предпросмотр слияния: нет подключённых получателей")}</span>
+                <button type="button" className="aw-chip" onClick={() => setMailPreview(false)}>{tr(uiLang, "Закрыть предпросмотр")}</button>
               </div>
             );
           })()}
@@ -1998,7 +2053,7 @@ export default function App() {
                     onMouseDown={() => { setMini(null); setMenu(null); }}
                     onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); setMini({ x: b.left, y: Math.max(64, b.top - 70) }); } }, 15); }}
                     onKeyUp={() => undefined}
-                    data-placeholder={ed.empty ? "Начните вводить текст…" : ""}
+                    data-placeholder={ed.empty ? tr(uiLang, "Начните вводить текст…") : ""}
                     lang={docLang.slice(0, 2)}
                     dir={docLang.startsWith("ar") ? "rtl" : "ltr"}
                   />
@@ -2009,12 +2064,12 @@ export default function App() {
                   const slot = hfForPage(hf, page, k + 1, k + 1);
                   const editKeyH = slot.slot === "first" ? "firstHeader" : slot.slot === "even" ? "evenHeader" : "header";
                   const editKeyF = slot.slot === "first" ? "firstFooter" : slot.slot === "even" ? "evenFooter" : "footer";
-                  const lblH = slot.slot === "first" ? "Верхний колонтитул (1-я стр.)" : slot.slot === "even" ? "Верхний колонтитул (чётная стр.)" : "Верхний колонтитул";
-                  const lblF = slot.slot === "first" ? "Нижний колонтитул (1-я стр.)" : slot.slot === "even" ? "Нижний колонтитул (чётная стр.)" : "Нижний колонтитул";
+                  const lblH = tr(uiLang, slot.slot === "first" ? "Верхний колонтитул (1-я стр.)" : slot.slot === "even" ? "Верхний колонтитул (чётная стр.)" : "Верхний колонтитул");
+                  const lblF = tr(uiLang, slot.slot === "first" ? "Нижний колонтитул (1-я стр.)" : slot.slot === "even" ? "Нижний колонтитул (чётная стр.)" : "Нижний колонтитул");
                   const editableSlot = (slot.slot === "first" && k === 0) || (slot.slot === "even" && k === 1) || (slot.slot === "default" && (k === 0 || (page.titlePg && k === 1)));
                   return (
                     <div key={k} className="no-print">
-                      {k > 0 && <div className="page-sep no-print" style={{ top: k * pageDims.h }}><span>Страница {k + 1}</span></div>}
+                      {k > 0 && <div className="page-sep no-print" style={{ top: k * pageDims.h }}><span>{t(uiLang, "pageWord")} {k + 1}</span></div>}
                       {(slot.header || view.headers) && (
                         <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: m.l * CM, right: m.r * CM }}>
                           {editableSlot && view.headers ? (
@@ -2044,9 +2099,9 @@ export default function App() {
 
         {view.comments && (
           <aside className="pane pane-right no-print">
-            <div className="pane-head"><b>Примечания</b><button className="x" onClick={() => toggleView("comments")}><Icon name="close" size={14} /></button></div>
+            <div className="pane-head"><b>{t(uiLang, "comments")}</b><button className="x" onClick={() => toggleView("comments")}><Icon name="close" size={14} /></button></div>
             <div className="pane-body">
-              {!comments.length && <p className="text-[12px] text-[#616161] p-2">Нет примечаний. Выделите текст и нажмите «Создать примечание».</p>}
+              {!comments.length && <p className="text-[12px] text-[#616161] p-2">{tr(uiLang, "Нет примечаний. Выделите текст и нажмите «Создать примечание».")}</p>}
               {comments.map((c) => (
                 <div key={c.id} className={"cm-card" + (activeComment === c.id ? " active" : "") + (c.resolved ? " resolved" : "")} onClick={() => gotoComment(c.id)}>
                   <div className="cm-head">
@@ -2056,10 +2111,10 @@ export default function App() {
                       <div className="cm-time">{c.time}</div>
                     </div>
                   </div>
-                  {c.assignee && <div className="text-[11px] text-[#0f6cbd] mt-1">Назначено: @{c.assignee}</div>}
+                  {c.assignee && <div className="text-[11px] text-[#0f6cbd] mt-1">{tr(uiLang, `Назначено: @${c.assignee}`)}</div>}
                   <div className="cm-quote">«{c.quote}»</div>
                   <div className="cm-text">{c.text}</div>
-                  {c.replies.map((r, i) => <div key={i} className="cm-reply"><b>{r.author || wordOptions.general.userName || "Вы"}:</b> {r.text}</div>)}
+                  {c.replies.map((r, i) => <div key={i} className="cm-reply"><b>{r.author || wordOptions.general.userName || tr(uiLang, "Вы")}:</b> {r.text}</div>)}
                   <div className="flex items-center gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
                     {["👍", "✅", "❓"].map((em) => (
                       <button
@@ -2074,10 +2129,10 @@ export default function App() {
                     ))}
                   </div>
                   <div className="cm-actions">
-                    <button onClick={(e) => { e.stopPropagation(); ask("Ответ", [{ key: "t", label: "Ваш ответ (поддерживаются @упоминания)", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, replies: [...x.replies, { text: r.t, time: replyNow(), author: wordOptions.general.userName || "Автор" }] } : x)))); }}>Ответить</button>
+                    <button onClick={(e) => { e.stopPropagation(); ask("Ответ", [{ key: "t", label: "Ваш ответ (поддерживаются @упоминания)", type: "textarea" }], "Ответить").then((r) => r?.t && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, replies: [...x.replies, { text: r.t, time: replyNow(), author: wordOptions.general.userName || tr(uiLang, "Автор") }] } : x)))); }}>{tr(uiLang, "Ответить")}</button>
                     <button onClick={(e) => { e.stopPropagation(); ask("Назначить примечание", [{ key: "u", label: "Имя или @упоминание", value: c.assignee || "" }], "Назначить").then((r) => r && setComments((l) => l.map((x) => (x.id === c.id ? { ...x, assignee: r.u.replace(/^@/, "").trim() || undefined } : x)))); }}>@</button>
-                    <button onClick={(e) => { e.stopPropagation(); setComments((l) => l.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x))); }}>{c.resolved ? "Открыть" : "Решить"}</button>
-                    <button onClick={(e) => { e.stopPropagation(); deleteComment(c.id); }}>Удалить</button>
+                    <button onClick={(e) => { e.stopPropagation(); setComments((l) => l.map((x) => (x.id === c.id ? { ...x, resolved: !x.resolved } : x))); }}>{tr(uiLang, c.resolved ? "Открыть" : "Решить")}</button>
+                    <button onClick={(e) => { e.stopPropagation(); deleteComment(c.id); }}>{tr(uiLang, "Удалить")}</button>
                   </div>
                 </div>
               ))}
@@ -2101,9 +2156,9 @@ export default function App() {
       </div>
       {(protection.protectedView || protection.finalized || (protection.readOnly && !protection.protectedView) || (protection.restrictMode && protection.restrictMode !== "none")) && (
         <div className="no-print" style={{ position: "fixed", bottom: 32, left: "50%", transform: "translateX(-50%)", zIndex: 900, background: protection.protectedView ? "#fff4ce" : "#f0f6fc", border: `1px solid ${protection.protectedView ? "#d97706" : "var(--accent)"}`, borderRadius: 6, padding: "6px 14px", fontSize: 12, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.12)" }}>
-          <span>{protection.protectedView ? `Защищённый просмотр: ${protection.protectedReason || "внешний файл"}` : protection.finalized ? "Документ помечен как окончательный (только чтение)." : protection.restrictMode && protection.restrictMode !== "none" ? `Ограничение редактирования: ${protection.restrictMode === "readonly" ? "только чтение" : protection.restrictMode === "comments" ? "только примечания" : protection.restrictMode === "forms" ? "заполнение форм" : "отслеживание изменений"}.` : "Документ открыт только для чтения."}</span>
+          <span>{protection.protectedView ? tr(uiLang, `Защищённый просмотр: ${protection.protectedReason || "внешний файл"}`) : protection.finalized ? tr(uiLang, "Документ помечен как окончательный (только чтение).") : protection.restrictMode && protection.restrictMode !== "none" ? tr(uiLang, `Ограничение редактирования: ${protection.restrictMode === "readonly" ? "только чтение" : protection.restrictMode === "comments" ? "только примечания" : protection.restrictMode === "forms" ? "заполнение форм" : "отслеживание изменений"}.`) : tr(uiLang, "Документ открыт только для чтения.")}</span>
           {!protection.editPasswordHash && (
-            <button className="btn primary" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setProtection({ readOnly: false, finalized: false, protectedView: false, restrictMode: "none" })}>Разрешить редактирование</button>
+            <button className="btn primary" style={{ padding: "2px 8px", fontSize: 11 }} onClick={() => setProtection({ readOnly: false, finalized: false, protectedView: false, restrictMode: "none" })}>{tr(uiLang, "Разрешить редактирование")}</button>
           )}
         </div>
       )}
@@ -2120,7 +2175,7 @@ export default function App() {
       {(splitView || (compareView && openDocs.length > 1)) && (
         <div className="no-print" ref={compareScrollRef} style={{ position: "fixed", right: 12, bottom: 42, width: "min(440px, 42vw)", height: "38vh", background: "#fff", border: "1px solid var(--accent)", borderRadius: 6, boxShadow: "0 4px 18px rgba(0,0,0,0.16)", zIndex: 850, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <div style={{ background: "var(--accent)", color: "#fff", padding: "4px 10px", fontSize: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span>{compareView && openDocs.length > 1 ? `Сравнение: ${(openDocs.find((d) => d.id !== docId.current) ?? openDocs[0]).title}` : "Разделённое окно"}</span>
+            <span>{compareView && openDocs.length > 1 ? tr(uiLang, `Сравнение: ${(openDocs.find((d) => d.id !== docId.current) ?? openDocs[0]).title}`) : tr(uiLang, "Разделённое окно")}</span>
             <button type="button" style={{ border: "none", background: "transparent", color: "#fff", cursor: "pointer" }} onClick={() => { setSplitView(false); setCompareView(false); }}>×</button>
           </div>
           <div style={{ flex: 1, overflowY: "auto", padding: 14, fontSize: 12 }} onScroll={(e) => { if (syncScroll && canvasRef.current) canvasRef.current.scrollTop = e.currentTarget.scrollTop; }} dangerouslySetInnerHTML={{ __html: compareView && openDocs.length > 1 ? (openDocs.find((d) => d.id !== docId.current) ?? openDocs[0]).html : (ed.ref.current?.innerHTML || "") }} />
@@ -2250,7 +2305,7 @@ export default function App() {
                       ) : f.type === "select" ? (
                         <select autoFocus={i === 0} value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })}>{f.options?.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select>
                       ) : f.type === "color" ? (
-                        <span className="clr-row"><input type="color" value={askState.values[f.key] || "#000000"} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} /><button type="button" className="btn" onClick={() => setAskState({ ...askState, values: { ...askState.values, [f.key]: "" } })}>Нет</button><span className="clr-v">{askState.values[f.key] || "не задан"}</span></span>
+                        <span className="clr-row"><input type="color" value={askState.values[f.key] || "#000000"} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} /><button type="button" className="btn" onClick={() => setAskState({ ...askState, values: { ...askState.values, [f.key]: "" } })}>{tr(uiLang, "Нет")}</button><span className="clr-v">{askState.values[f.key] || tr(uiLang, "не задан")}</span></span>
                       ) : (
                         <span className={f.unit ? "inp-unit" : "inp-plain"}><input autoFocus={i === 0} type={f.type === "number" ? "number" : "text"} step={f.step ?? "any"} value={askState.values[f.key]} onChange={(e) => setAskState({ ...askState, values: { ...askState.values, [f.key]: e.target.value } })} />{f.unit && <em>{f.unit}</em>}</span>
                       )}
@@ -2260,7 +2315,7 @@ export default function App() {
               ))}
             </div>
             <div className="modal-f">
-              <button type="button" className="btn" onClick={() => { askState.resolve(null); setAskState(null); }}>Отмена</button>
+              <button type="button" className="btn" onClick={() => { askState.resolve(null); setAskState(null); }}>{tr(uiLang, "Отмена")}</button>
               <button type="submit" className="btn primary">{askState.ok}</button>
             </div>
           </form>
@@ -2271,20 +2326,20 @@ export default function App() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-h">{infoState.title}</div>
             <div className="modal-b text-[13px]">{infoState.body}</div>
-            <div className="modal-f"><button className="btn primary" onClick={() => setInfoState(null)}>Закрыть</button></div>
+            <div className="modal-f"><button className="btn primary" onClick={() => setInfoState(null)}>{tr(uiLang, "Закрыть")}</button></div>
           </div>
         </div>
       )}
       {/* ===== unsaved changes ===== */}
       {unsaved && (
         <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="modal" role="alertdialog" aria-modal="true" aria-label="Несохранённые изменения" style={{ width: 460 }} onKeyDown={(e) => { if (e.key === "Escape") unsaved.resolve("cancel"); }}>
+          <div className="modal" role="alertdialog" aria-modal="true" aria-label={tr(uiLang, "Несохранённые изменения")} style={{ width: 460 }} onKeyDown={(e) => { if (e.key === "Escape") unsaved.resolve("cancel"); }}>
             <div className="modal-h">AuraWord</div>
-            <div className="modal-b"><p className="text-[14px]">Сохранить изменения в документе «{title}»?</p><p className="text-[12px] text-[#616161] mt-2">Если не сохранить, изменения будут потеряны.</p></div>
+            <div className="modal-b"><p className="text-[14px]">{tr(uiLang, `Сохранить изменения в документе «${title}»?`)}</p><p className="text-[12px] text-[#616161] mt-2">{tr(uiLang, "Если не сохранить, изменения будут потеряны.")}</p></div>
             <div className="modal-f">
-              <button className="btn primary" autoFocus onClick={() => unsaved.resolve("save")}>Сохранить</button>
-              <button className="btn" onClick={() => unsaved.resolve("discard")}>Не сохранять</button>
-              <button className="btn" onClick={() => unsaved.resolve("cancel")}>Отмена</button>
+              <button className="btn primary" autoFocus onClick={() => unsaved.resolve("save")}>{tr(uiLang, "Сохранить")}</button>
+              <button className="btn" onClick={() => unsaved.resolve("discard")}>{tr(uiLang, "Не сохранять")}</button>
+              <button className="btn" onClick={() => unsaved.resolve("cancel")}>{tr(uiLang, "Отмена")}</button>
             </div>
           </div>
         </div>
@@ -2292,31 +2347,31 @@ export default function App() {
       {/* ===== AutoRecover ===== */}
       {recoverList && recoverList.length > 0 && (
         <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
-          <div className="modal" role="dialog" aria-modal="true" aria-label="Восстановление документов" style={{ width: 560 }}>
-            <div className="modal-h">Восстановление документов</div>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={tr(uiLang, "Восстановление документов")} style={{ width: 560 }}>
+            <div className="modal-h">{tr(uiLang, "Восстановление документов")}</div>
             <div className="modal-b" style={{ maxHeight: 340, overflowY: "auto" }}>
-              <p className="text-[13px] mb-2">AuraWord был закрыт без сохранения. Найдены копии автовосстановления:</p>
+              <p className="text-[13px] mb-2">{tr(uiLang, "AuraWord был закрыт без сохранения. Найдены копии автовосстановления:")}</p>
               {recoverList.map((m) => (
                 <div key={m.id} className="ver-row"><span title={m.path ?? ""}><b>{m.title}</b> · {new Date(m.saved_at * 1000).toLocaleString(docLang || uiLang)}{m.path ? " · " + m.path.split(/[\\/]/).pop() : ""}</span>
-                  <span className="flex gap-2"><button className="btn" onClick={() => void restoreRecovery(m)}>Восстановить</button><button className="btn" onClick={() => void dropRecovery(m.id)}>Удалить</button></span></div>
+                  <span className="flex gap-2"><button className="btn" onClick={() => void restoreRecovery(m)}>{tr(uiLang, "Восстановить")}</button><button className="btn" onClick={() => void dropRecovery(m.id)}>{tr(uiLang, "Удалить")}</button></span></div>
               ))}
             </div>
-            <div className="modal-f"><button className="btn" onClick={() => { recoverList.forEach((m) => void dropRecovery(m.id)); }}>Удалить все</button><button className="btn primary" onClick={() => setRecoverList(null)}>Решить позже</button></div>
+            <div className="modal-f"><button className="btn" onClick={() => { recoverList.forEach((m) => void dropRecovery(m.id)); }}>{tr(uiLang, "Удалить все")}</button><button className="btn primary" onClick={() => setRecoverList(null)}>{tr(uiLang, "Решить позже")}</button></div>
           </div>
         </div>
       )}
       {versionsOpen && (
         <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
           <div className="modal" style={{ width: 520 }}>
-            <div className="modal-h">Журнал версий — {title}</div>
+            <div className="modal-h">{tr(uiLang, `Журнал версий — ${title}`)}</div>
             <div className="modal-b" style={{ maxHeight: 320, overflowY: "auto" }}>
               {(() => {
                 const key = historyKeyFor(docId.current, docPath);
                 const list = versionStore.list(key);
-                if (!list.length) return <p className="text-[13px] text-[#616161]">Для этого документа версий пока нет. Версия создаётся изолированно при каждом сохранении в DOCX.</p>;
+                if (!list.length) return <p className="text-[13px] text-[#616161]">{tr(uiLang, "Для этого документа версий пока нет. Версия создаётся изолированно при каждом сохранении в DOCX.")}</p>;
                 return list.map((v, i) => (
                   <div key={i} className="ver-row">
-                    <span>{new Date(v.t).toLocaleString(docLang || uiLang)} · слов: {v.words} · «{v.title}»</span>
+                    <span>{new Date(v.t).toLocaleString(docLang || uiLang)} · {t(uiLang, "wordsLabel")}: {v.words} · «{v.title}»</span>
                     <button className="btn" onClick={() => {
                       snapshot();
                       resetTo({
@@ -2332,14 +2387,14 @@ export default function App() {
                       });
                       setVersionsOpen(false);
                       toast("Полный снимок версии восстановлен");
-                    }}>Восстановить</button>
+                    }}>{tr(uiLang, "Восстановить")}</button>
                   </div>
                 ));
               })()}
             </div>
             <div className="modal-f">
-              <button className="btn" onClick={() => { versionStore.clear(historyKeyFor(docId.current, docPath)); setVersionsOpen(false); toast("История этого документа очищена"); }}>Очистить историю</button>
-              <button className="btn primary" onClick={() => setVersionsOpen(false)}>Закрыть</button>
+              <button className="btn" onClick={() => { versionStore.clear(historyKeyFor(docId.current, docPath)); setVersionsOpen(false); toast("История этого документа очищена"); }}>{tr(uiLang, "Очистить историю")}</button>
+              <button className="btn primary" onClick={() => setVersionsOpen(false)}>{tr(uiLang, "Закрыть")}</button>
             </div>
           </div>
         </div>
@@ -2439,26 +2494,27 @@ export default function App() {
 
 /* ---------------- sub components ---------------- */
 function FindPane({ ed, replaceMode, setReplaceMode, toast }: { ed: ReturnType<typeof useEditor>; replaceMode: boolean; setReplaceMode: (b: boolean) => void; toast: (m: string) => void }) {
+  const uiLang = useUiLang();
   const [q, setQ] = useState("");
   const [r, setR] = useState("");
   const [cs, setCs] = useState(false);
   const count = useMemo(() => ed.countMatches(q, cs), [q, cs, ed.version]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="pane-body p-3 text-[13px]">
-      <input id="find-input" className="inp" placeholder="Найти в документе" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ed.findNext(q, cs, e.shiftKey)} />
+      <input id="find-input" className="inp" placeholder={tr(uiLang, "Найти в документе")} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ed.findNext(q, cs, e.shiftKey)} />
       <div className="flex items-center gap-2 my-2">
-        <button className="btn btn-icon" title="Предыдущее совпадение" aria-label="Предыдущее совпадение" onClick={() => ed.findNext(q, cs, true)}><Icon name="chevU" size={16} /></button>
-        <button className="btn btn-icon" title="Следующее совпадение" aria-label="Следующее совпадение" onClick={() => ed.findNext(q, cs)}><Icon name="chevD" size={16} /></button>
-        <span className="text-[#616161]">{q ? `Найдено: ${count}` : ""}</span>
+        <button className="btn btn-icon" title={tr(uiLang, "Предыдущее совпадение")} aria-label={tr(uiLang, "Предыдущее совпадение")} onClick={() => ed.findNext(q, cs, true)}><Icon name="chevU" size={16} /></button>
+        <button className="btn btn-icon" title={tr(uiLang, "Следующее совпадение")} aria-label={tr(uiLang, "Следующее совпадение")} onClick={() => ed.findNext(q, cs)}><Icon name="chevD" size={16} /></button>
+        <span className="text-[#616161]">{q ? `${t(uiLang, "foundCount")}: ${count}` : ""}</span>
       </div>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />Учитывать регистр</label>
-      <label className="flex items-center gap-2 mt-1"><input type="checkbox" checked={replaceMode} onChange={(e) => setReplaceMode(e.target.checked)} />Заменить</label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />{tr(uiLang, "Учитывать регистр")}</label>
+      <label className="flex items-center gap-2 mt-1"><input type="checkbox" checked={replaceMode} onChange={(e) => setReplaceMode(e.target.checked)} />{tr(uiLang, "Заменить")}</label>
       {replaceMode && (
         <div className="mt-2">
-          <input className="inp" placeholder="Заменить на" value={r} onChange={(e) => setR(e.target.value)} />
+          <input className="inp" placeholder={tr(uiLang, "Заменить на")} value={r} onChange={(e) => setR(e.target.value)} />
           <div className="flex gap-2 mt-2">
-            <button className="btn" onClick={() => ed.replaceOne(q, r, cs)}>Заменить</button>
-            <button className="btn" onClick={() => toast(`Заменено: ${ed.replaceAll(q, r, cs)}`)}>Заменить все</button>
+            <button className="btn" onClick={() => ed.replaceOne(q, r, cs)}>{tr(uiLang, "Заменить")}</button>
+            <button className="btn" onClick={() => toast(`Заменено: ${ed.replaceAll(q, r, cs)}`)}>{tr(uiLang, "Заменить все")}</button>
           </div>
         </div>
       )}

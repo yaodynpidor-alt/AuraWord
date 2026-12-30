@@ -46,7 +46,7 @@ export function commentsExtendedXml(list: OutComment[]): string {
 /* ---------------- import ---------------- */
 export interface ReadComments { list: Comment[]; /** Word comment id → editor id (top-level only; replies have no range of their own in the editor) */ anchors: Map<string, string>; replyIds: Set<string> }
 const attr = (e: Element, n: string, ns = W_NS) => e.getAttributeNS(ns, n) ?? e.getAttribute("w:" + n) ?? undefined;
-export const fmtTime = (iso: string): string => { const d = new Date(iso); return isNaN(+d) ? "" : d.toLocaleString("ru-RU", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }); };
+export const fmtTime = (iso: string, locale?: string): string => { const d = new Date(iso); const loc = locale || (typeof document !== "undefined" ? document.documentElement.lang : "") || undefined; return isNaN(+d) ? "" : d.toLocaleString(loc, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }); };
 
 export function readComments(commentsXmlText: string | undefined, extXmlText: string | undefined, parse: (x: string) => Document): ReadComments {
   const res: ReadComments = { list: [], anchors: new Map(), replyIds: new Set() };

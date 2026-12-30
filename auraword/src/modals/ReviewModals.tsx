@@ -97,7 +97,7 @@ export function ReviewPane({ c, onClose }: { c: AppCtx; onClose: () => void }) {
               <span>{r.author}</span>
             </div>
             <div className="text-[12px]" style={{ textDecoration: r.kind === "del" ? "line-through" : undefined }}>{r.text || "(пусто)"}</div>
-            {r.date && <div className="text-[10.5px] text-[#767676] mt-1">{new Date(r.date).toLocaleString("ru-RU")}</div>}
+            {r.date && <div className="text-[10.5px] text-[#767676] mt-1">{new Date(r.date).toLocaleString(c.uiLang || document.documentElement.lang || undefined)}</div>}
             <div className="cm-actions" style={{ marginTop: 6 }}>
               <button onClick={(e) => { e.stopPropagation(); resolveOne(r.el, true); }}>Принять</button>
               <button onClick={(e) => { e.stopPropagation(); resolveOne(r.el, false); }}>Отклонить</button>
@@ -663,7 +663,8 @@ export function ReadAloudBar({ text, onClose }: { text: string; onClose: () => v
     if (!supported) return;
     stop();
     const u = new SpeechSynthesisUtterance(text.slice(0, 8000) || "Документ пуст.");
-    u.lang = "ru-RU";
+    const langAttr = document.documentElement.lang;
+    u.lang = langAttr || "en-US";
     u.rate = rate;
     u.onend = () => setPlaying(false);
     u.onerror = () => setPlaying(false);

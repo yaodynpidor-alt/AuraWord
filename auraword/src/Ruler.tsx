@@ -1,12 +1,14 @@
-/* Interactive horizontal ruler styled after Microsoft Word 365:
- * - Pixel-snapped SVG track with soft margin zones, crisp 1px margin seams, centered numerals, and hairline sub-ticks
+/* Interactive horizontal & vertical rulers styled after Microsoft Word 365:
+ * - Both rulers share identical native SVG geometry (no CSS rotation blur):
+ *   pixel-snapped margin zones, crisp 1px margin seams, upright centered numerals, hairline sub-ticks
  * - Always-visible authentic Word hourglass indent markers (first-line, hanging, left, right)
- * - Dashed vertical guide line and live measurement tooltip while dragging margins or indents
- * - Double-click toggles cm ↔ inches. Every drag commits one logical Undo step modifying paragraph CSS. */
+ * - Dashed guide line and live measurement tooltip while dragging margins, indents, or tab stops
+ * - Corner tab-stop selector always sits cleanly outside the ruler track
+ * - Double-click toggles cm ↔ inches. Every drag commits one logical Undo step. */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { CM, type AppCtx } from "./types";
 import { parseTabsAttr, type TabStop } from "./modals/ParagraphModal";
-import { t, unitSuffix, type UiLang } from "./i18n";
+import { t, tr, unitSuffix, type UiLang } from "./i18n";
 
 const TAB_TYPES: TabStop["align"][] = ["left", "center", "right", "decimal", "bar"];
 const TAB_LABELS: Record<TabStop["align"], string> = {
@@ -58,22 +60,23 @@ function MarkerFirst() {
 }
 function MarkerUp() {
   return (
-    <svg width="11" height="8" viewBox="0 0 11 8" aria-hidden>
-      <path d="M5.5 0.5L10.5 4.3V7.5H0.5V4.3Z" fill="#fff" stroke="#505050" strokeWidth="1" strokeLinejoin="round" />
+    <svg width="11" height="7" viewBox="0 0 11 7" aria-hidden>
+      <path d="M5.5 0.5L10.5 3.8V6.5H0.5V3.8Z" fill="#fff" stroke="#505050" strokeWidth="1" strokeLinejoin="round" />
     </svg>
   );
 }
 function MarkerRect() {
   return (
-    <svg width="11" height="5" viewBox="0 0 11 5" aria-hidden>
-      <rect x="0.5" y="0.5" width="10" height="4" rx="0.5" fill="#fff" stroke="#505050" strokeWidth="1" />
+    <svg width="11" height="4" viewBox="0 0 11 4" aria-hidden>
+      <rect x="0.5" y="0.5" width="10" height="3" rx="0.5" fill="#fff" stroke="#505050" strokeWidth="1" />
     </svg>
   );
 }
 
 const fmtVal = (px: number, unit: Unit, lang: UiLang) => {
   const v = unit === "cm" ? px / CM : px / 96;
-  const num = lang === "en" ? v.toFixed(2) : v.toFixed(2).replace(".", ",");
+  const fixed = v.toFixed(2);
+  const num = lang === "en" || lang === "ja" || lang === "ko" || lang === "zh" || lang === "ar" ? fixed : fixed.replace(".", ",");
   return `${num} ${unitSuffix(lang, unit)}`;
 };
 
@@ -81,7 +84,7 @@ const H = 20;
 const GUTTER = 8;
 const R_BG = "#d9d9d9";
 const R_BORDER = "#c0c0c0";
-const R_SEAM = "#b3b3b3";
+const R_SEAM = "#b0b0b0";
 const R_HALF = "#727272";
 const R_QUARTER = "#a6a6a6";
 const R_MINOR = "#bdbdbd";
@@ -101,6 +104,8 @@ function useRulerUnit(): [Unit, (u: Unit) => void] {
   return [unit, setSharedRulerUnit];
 }
 
+/** Shared native SVG ruler track renderer for both horizontal and vertical orientations.
+ *  Zero CSS rotation ensures pixel-identical crisp edges, borders, font weight, and shadow alignment. */
 function RulerTrack({
   length,
   marginStart,
@@ -119,11 +124,12 @@ function RulerTrack({
   vertical?: boolean;
 }) {
   const z = zoom / 100;
-  const startM = Math.max(0, Math.min(length, marginStart * CM * z));
-  const endM = Math.max(0, Math.min(length, marginEnd * CM * z));
-  const endSeam = Math.max(startM, length - endM);
-  const seamS = Math.round(startM) + 0.5;
-  const seamE = Math.round(endSeam) - 0.5;
+  const len = Math.max(0, Math.round(length));
+  const rawStart = Math.max(0, Math.min(len, marginStart * CM * z));
+  const rawEnd = Math.max(0, Math.min(len, marginEnd * CM * z));
+  const startPx = Math.round(rawStart);
+  const endPx = Math.max(startPx, Math.round(len - rawEnd));
+  const activeLen = Math.max(0, endPx - startPx);
 
   const unitPx = unit === "cm" ? CM : 96;
   const subDiv = unit === "cm" ? 4 : 8;
@@ -133,57 +139,88 @@ function RulerTrack({
 
   const svgTicks: ReactNode[] = [];
   for (let k = minK; k <= maxK; k++) {
-    const rawX = (origin + (k / subDiv) * unitPx) * z;
-    if (rawX < 4 || rawX > length - 4) continue;
+    const rawPos = (origin + (k / subDiv) * unitPx) * z;
+    if (rawPos < 5 || rawPos > len - 5) continue;
     const isMajor = k % subDiv === 0;
     const isHalf = !isMajor && k % (subDiv / 2) === 0;
     const isQuarter = !isMajor && !isHalf && (subDiv === 4 || k % 2 === 0);
-    const snapX = Math.round(rawX) + 0.5;
+    const px = Math.round(rawPos);
+
     if (isMajor) {
       const num = Math.abs(k / subDiv);
       if (num === 0) continue;
-      if (Math.abs(rawX - startM) < 8 || Math.abs(rawX - endSeam) < 8) continue;
+      if (Math.abs(px - startPx) < 9 || Math.abs(px - endPx) < 9) continue;
       svgTicks.push(
         <text
           key={`n${k}`}
-          x={rawX}
-          y={H / 2}
+          x={vertical ? H / 2 : px + 0.5}
+          y={vertical ? px + 0.5 : H / 2}
           className="ru-svg-num"
-          transform={vertical ? `rotate(-90 ${rawX} ${H / 2})` : undefined}
         >
           {num}
         </text>
       );
     } else if (isHalf) {
       svgTicks.push(
-        <line key={`h${k}`} x1={snapX} y1={6.5} x2={snapX} y2={13.5} stroke={R_HALF} strokeWidth="1" shapeRendering="crispEdges" />
+        vertical
+          ? <rect key={`h${k}`} x={6} y={px} width={8} height={1} fill={R_HALF} />
+          : <rect key={`h${k}`} x={px} y={6} width={1} height={8} fill={R_HALF} />
       );
     } else if (isQuarter) {
       svgTicks.push(
-        <line key={`q${k}`} x1={snapX} y1={8.5} x2={snapX} y2={11.5} stroke={R_QUARTER} strokeWidth="1" shapeRendering="crispEdges" />
+        vertical
+          ? <rect key={`q${k}`} x={8} y={px} width={4} height={1} fill={R_QUARTER} />
+          : <rect key={`q${k}`} x={px} y={8} width={1} height={4} fill={R_QUARTER} />
       );
     } else {
       svgTicks.push(
-        <line key={`e${k}`} x1={snapX} y1={9.5} x2={snapX} y2={10.5} stroke={R_MINOR} strokeWidth="1" shapeRendering="crispEdges" />
+        vertical
+          ? <rect key={`e${k}`} x={9} y={px} width={2} height={1} fill={R_MINOR} />
+          : <rect key={`e${k}`} x={px} y={9} width={1} height={2} fill={R_MINOR} />
       );
     }
   }
 
+  const w = vertical ? H : len;
+  const h = vertical ? len : H;
+
   return (
-    <svg className="ruler-svg" width={length} height={H} viewBox={`0 0 ${length} ${H}`} aria-hidden>
-      <rect x="0.5" y="0.5" width={Math.max(0, length - 1)} height={H - 1} rx="1.5" fill={R_BG} stroke={R_BORDER} strokeWidth="1" />
-      <rect x={startM} y="1" width={Math.max(0, endSeam - startM)} height={H - 2} fill="#ffffff" />
-      {startM > 1 && <line x1={seamS} y1="1" x2={seamS} y2={H - 1} stroke={R_SEAM} strokeWidth="1" shapeRendering="crispEdges" />}
-      {endM > 1 && <line x1={seamE} y1="1" x2={seamE} y2={H - 1} stroke={R_SEAM} strokeWidth="1" shapeRendering="crispEdges" />}
+    <svg className="ruler-svg" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden>
+      {/* Margin background track */}
+      <rect x="0" y="0" width={w} height={h} fill={R_BG} />
+      {/* Active white printable region */}
+      {activeLen > 0 && (
+        vertical
+          ? <rect x="1" y={startPx} width={H - 2} height={activeLen} fill="#ffffff" />
+          : <rect x={startPx} y="1" width={activeLen} height={H - 2} fill="#ffffff" />
+      )}
+      {/* Exact 1px integer-aligned outer frame (no sub-pixel blur or double rounding) */}
+      <rect x="0" y="0" width={w} height={1} fill={R_BORDER} />
+      <rect x="0" y={Math.max(0, h - 1)} width={w} height={1} fill={R_BORDER} />
+      <rect x="0" y="0" width={1} height={h} fill={R_BORDER} />
+      <rect x={Math.max(0, w - 1)} y="0" width={1} height={h} fill={R_BORDER} />
+      {/* Exact 1px integer-aligned margin boundary seams */}
+      {startPx > 1 && (
+        vertical
+          ? <rect x="1" y={startPx} width={H - 2} height={1} fill={R_SEAM} />
+          : <rect x={startPx} y="1" width={1} height={H - 2} fill={R_SEAM} />
+      )}
+      {len - endPx > 1 && (
+        vertical
+          ? <rect x="1" y={endPx - 1} width={H - 2} height={1} fill={R_SEAM} />
+          : <rect x={endPx - 1} y="1" width={1} height={H - 2} fill={R_SEAM} />
+      )}
       {svgTicks}
     </svg>
   );
 }
 
-export function Ruler({ c, width }: { c: AppCtx; width: number }) {
+export function Ruler({ c, width, hasVRuler = false }: { c: AppCtx; width: number; hasVRuler?: boolean }) {
   const { ed, page, setPage, zoom, pageDims, uiLang } = c;
   const z = zoom / 100;
   const m = page.margins;
+  const gutterCm = page.gutter ?? 0;
+  const leftTotalCm = m.l + gutterCm;
   const [unit, setUnit] = useRulerUnit();
   const [tabType, setTabType] = useState<TabStop["align"]>("left");
   const [guide, setGuide] = useState<null | { x: number; label: string }>(null);
@@ -204,8 +241,9 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   const F = cs ? parseFloat(cs.textIndent) || 0 : 0;
   const R = cs ? parseFloat(cs.marginRight) || 0 : 0;
   const tabs: TabStop[] = first ? parseTabsAttr(first.getAttribute("data-tabs")) : [];
-  const contentW = pageDims.w - (m.l + m.r) * CM;
-  const x0 = m.l * CM * z;
+  const wPx = Math.round(width);
+  const contentW = pageDims.w - (leftTotalCm + m.r) * CM;
+  const x0 = leftTotalCm * CM * z;
   const step = unit === "cm" ? CM / 10 : 96 / 16;
   const snap = (v: number) => Math.round(v / step) * step;
 
@@ -232,7 +270,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
     const d = drag.current;
     if (!d) return;
     const rect = (e.currentTarget as HTMLElement).closest(".ruler")!.getBoundingClientRect();
-    const px = snap((e.clientX - rect.left) / z - m.l * CM);
+    const px = snap((e.clientX - rect.left) / z - leftTotalCm * CM);
     d.blocks.forEach((b) => {
       if (d.kind === "first") {
         b.style.textIndent = Math.round(px - d.L) + "px";
@@ -247,7 +285,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
       }
     });
     const shownVal = d.kind === "right" ? Math.max(0, d.w - px) : d.kind === "first" ? px : Math.max(0, px);
-    setGuide({ x: Math.max(0, Math.min(width, x0 + px * z)), label: fmtVal(shownVal, unit, uiLang) });
+    setGuide({ x: Math.max(0, Math.min(wPx, x0 + px * z)), label: fmtVal(shownVal, unit, uiLang) });
     force((n) => n + 1);
   };
   const end = () => {
@@ -264,10 +302,10 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
     const rect = (e.currentTarget as HTMLElement).closest(".ruler")!.getBoundingClientRect();
     const mv = (ev: PointerEvent) => {
       const x = (ev.clientX - rect.left) / z;
-      const cm = side === "l" ? x / CM : (pageDims.w - x) / CM;
+      const cm = side === "l" ? x / CM - gutterCm : (pageDims.w - x) / CM;
       const v = Math.max(0.5, Math.min(8, Math.round(cm * 10) / 10));
       setPage({ margins: { ...m, [side]: v } });
-      const gx = side === "l" ? v * CM * z : (pageDims.w - v * CM) * z;
+      const gx = side === "l" ? (v + gutterCm) * CM * z : (pageDims.w - v * CM) * z;
       setGuide({ x: gx, label: fmtVal(v * CM, unit, uiLang) });
     };
     const up = () => {
@@ -294,9 +332,9 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
         setGuide({ x: ev.clientX - rect.left, label: t(uiLang, "removeTabStop") });
         return;
       }
-      const px = Math.max(0, Math.min(contentW, snap((ev.clientX - rect.left) / z - m.l * CM)));
+      const px = Math.max(0, Math.min(contentW, snap((ev.clientX - rect.left) / z - leftTotalCm * CM)));
       const cm = +(px / CM).toFixed(2);
-      curTabs = curTabs.map((t, i) => (i === idx ? { ...t, pos: cm } : t));
+      curTabs = curTabs.map((tb, i) => (i === idx ? { ...tb, pos: cm } : tb));
       for (const b of targetBlocks) b.setAttribute("data-tabs", JSON.stringify(curTabs));
       setGuide({ x: x0 + px * z, label: `${TAB_GLYPHS[curTabs[idx].align]} ${fmtVal(px, unit, uiLang)}` });
       force((n) => n + 1);
@@ -318,55 +356,55 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   const onRulerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!first || (e.target as HTMLElement).closest(".ru-m, .ru-edge, .ru-tab-btn, .ru-tab-m")) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const px = snap((e.clientX - rect.left) / z - m.l * CM);
+    const px = snap((e.clientX - rect.left) / z - leftTotalCm * CM);
     if (px < 4 || px > contentW - 4) return;
     const cm = +(px / CM).toFixed(2);
-    if (tabs.some((t) => Math.abs(t.pos - cm) < 0.25)) return;
+    if (tabs.some((tb) => Math.abs(tb.pos - cm) < 0.25)) return;
     saveTabs([...tabs, { pos: cm, align: tabType, leader: "none" }], blocks);
   };
 
-  const leftM = Math.max(0, Math.min(width, m.l * CM * z));
-  const rightM = Math.max(0, Math.min(width, m.r * CM * z));
-  const rightSeam = width - rightM;
+  const leftM = Math.round(Math.max(0, Math.min(wPx, leftTotalCm * CM * z)));
+  const rightM = Math.round(Math.max(0, Math.min(wPx, m.r * CM * z)));
+  const rightSeam = wPx - rightM;
   const mCls = first ? "" : " muted";
   const firstLeft = x0 + (L + F) * z - 5.5;
   const hangLeft = x0 + L * z - 5.5;
   const rightLeft = x0 + (contentW - R) * z - 5.5;
 
+  const tabBtnTitle = `${tr(uiLang, "Тип табуляции")}: ${tr(uiLang, TAB_LABELS[tabType])}`;
+
   return (
-    <div className="ruler-wrap no-print" style={{ width, position: "relative" }}>
+    <div className="ruler-wrap no-print" style={{ width: wPx, position: "relative" }}>
       <div
-        className="ruler"
-        style={{ width }}
+        className="ruler ruler-h"
+        style={{ width: wPx }}
         onClick={onRulerClick}
         onDoubleClick={() => setUnit(unit === "cm" ? "in" : "cm")}
         title={`${t(uiLang, "rulerHint")} (${unitSuffix(uiLang, unit)})`}
       >
-        <RulerTrack length={width} marginStart={m.l} marginEnd={m.r} dimLength={pageDims.w} zoom={zoom} unit={unit} />
+        <RulerTrack length={wPx} marginStart={leftTotalCm} marginEnd={m.r} dimLength={pageDims.w} zoom={zoom} unit={unit} />
 
+        {/* Corner tab-stop selector: docks above vertical ruler when visible, or flush left of horizontal ruler */}
         <button
           type="button"
           className="ru-tab-btn"
-          style={
-            c.view.vRuler
-              ? { position: "absolute", left: -(H + GUTTER), top: 0, width: H, height: H }
-              : { position: "absolute", left: 2, top: 1, width: 18, height: 18 }
-          }
+          style={{ position: "absolute", left: -(H + (hasVRuler ? GUTTER : 4)), top: 0, width: H, height: H }}
           onClick={(e) => { e.stopPropagation(); setTabType(TAB_TYPES[(TAB_TYPES.indexOf(tabType) + 1) % TAB_TYPES.length]); }}
-          title={`Тип табуляции: ${TAB_LABELS[tabType]} (клик меняет)`}
+          title={tabBtnTitle}
+          aria-label={tabBtnTitle}
         >
           {TAB_GLYPHS[tabType]}
         </button>
 
-        {tabs.map((t, idx) => (
+        {tabs.map((tb, idx) => (
           <div
-            key={`${idx}-${t.pos}`}
+            key={`${idx}-${tb.pos}`}
             className="ru-tab-m"
-            style={{ position: "absolute", left: x0 + t.pos * CM * z - 5, top: 3, width: 10, height: 14, fontSize: 11, fontWeight: 700, color: "#1f2937", cursor: "ew-resize", textAlign: "center", lineHeight: "14px", zIndex: 5, userSelect: "none" }}
+            style={{ position: "absolute", left: x0 + tb.pos * CM * z - 5, top: 3, width: 10, height: 14, fontSize: 11, fontWeight: 700, color: "#1f2937", cursor: "ew-resize", textAlign: "center", lineHeight: "14px", zIndex: 5, userSelect: "none" }}
             onPointerDown={dragTab(idx)}
-            title={`Табуляция ${TAB_LABELS[t.align]} на ${t.pos} см (перетащите вниз для удаления)`}
+            title={`${tr(uiLang, TAB_LABELS[tb.align])} · ${fmtVal(tb.pos * CM, unit, uiLang)}`}
           >
-            {TAB_GLYPHS[t.align]}
+            {TAB_GLYPHS[tb.align]}
           </div>
         ))}
 
@@ -389,7 +427,7 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
         {guide && (
           <>
             <div className="ru-guide" style={{ left: Math.round(guide.x) }} />
-            <div className="ru-tip" style={{ left: Math.max(24, Math.min(width - 24, guide.x)) }}>
+            <div className="ru-tip" style={{ left: Math.max(24, Math.min(wPx - 24, guide.x)) }}>
               {guide.label}
             </div>
           </>
@@ -399,28 +437,71 @@ export function Ruler({ c, width }: { c: AppCtx; width: number }) {
   );
 }
 
-/** Exact vertical copy of the horizontal .ruler bar (rotated 90deg clockwise, 8px left of the page). */
+/** Native vertical ruler matching the horizontal .ruler bar pixel-for-pixel (no CSS rotation). */
 export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
   const { ed, page, setPage, zoom, pageDims, pages, uiLang } = c;
   const z = zoom / 100;
   const ph = pageDims.h * z;
+  const totalH = Math.round(height);
   const m = page.margins;
   const [unit, setUnit] = useRulerUnit();
   const [guide, setGuide] = useState<null | { y: number; label: string }>(null);
   const pageCount = Math.max(1, pages || 1);
 
-  const dragMarginV = (side: "t" | "b", baseY: number) => (e: ReactPointerEvent) => {
+  const getSectionForPage = (p: number): { el: HTMLElement | null; margins: typeof m } => {
+    const root = ed.ref.current;
+    if (!root) return { el: null, margins: m };
+    const secs = Array.from(root.querySelectorAll<HTMLElement>(".secbrk[data-sec-page]"));
+    if (!secs.length) return { el: null, margins: m };
+    const pageTopUnscaled = p * pageDims.h;
+    let active: HTMLElement | null = null;
+    for (const sec of secs) {
+      const top = sec.offsetTop;
+      if (top <= pageTopUnscaled + 16) active = sec;
+      else break;
+    }
+    if (!active) return { el: null, margins: m };
+    try {
+      const sp = JSON.parse(active.getAttribute("data-sec-page") || "{}");
+      if (sp.margins && typeof sp.margins === "object") {
+        return {
+          el: active,
+          margins: {
+            t: typeof sp.margins.t === "number" ? sp.margins.t : m.t,
+            b: typeof sp.margins.b === "number" ? sp.margins.b : m.b,
+            l: typeof sp.margins.l === "number" ? sp.margins.l : m.l,
+            r: typeof sp.margins.r === "number" ? sp.margins.r : m.r,
+          },
+        };
+      }
+    } catch { /* ignore malformed JSON */ }
+    return { el: active, margins: m };
+  };
+
+  const dragMarginV = (side: "t" | "b", baseY: number, pageIdx: number) => (e: ReactPointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const rect = (e.currentTarget as HTMLElement).closest(".vruler")!.getBoundingClientRect();
+    const secInfo = getSectionForPage(pageIdx);
     const mv = (ev: PointerEvent) => {
       const y = (ev.clientY - rect.top - baseY) / z;
       const cm = side === "t" ? y / CM : (pageDims.h - y) / CM;
       const v = Math.max(0.5, Math.min(8, Math.round(cm * 10) / 10));
-      setPage({ margins: { ...m, [side]: v } });
+      if (secInfo.el) {
+        try {
+          const sp = JSON.parse(secInfo.el.getAttribute("data-sec-page") || "{}");
+          sp.margins = { ...secInfo.margins, [side]: v };
+          secInfo.el.setAttribute("data-sec-page", JSON.stringify(sp));
+          ed.bump();
+        } catch {
+          setPage({ margins: { ...m, [side]: v } });
+        }
+      } else {
+        setPage({ margins: { ...m, [side]: v } });
+      }
       const gy = baseY + (side === "t" ? v * CM * z : (pageDims.h - v * CM) * z);
-      setGuide({ y: Math.max(0, Math.min(height, gy)), label: fmtVal(v * CM, unit, uiLang) });
+      setGuide({ y: Math.max(0, Math.min(totalH, gy)), label: fmtVal(v * CM, unit, uiLang) });
     };
     const up = () => {
       window.removeEventListener("pointermove", mv);
@@ -435,33 +516,28 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
   return (
     <div
       className="vruler no-print"
-      style={{ width: H, height, position: "absolute", left: -(H + GUTTER), top: 0 }}
+      style={{ width: H, height: totalH, position: "absolute", left: -(H + GUTTER), top: 0 }}
       onDoubleClick={() => setUnit(unit === "cm" ? "in" : "cm")}
       title={`${t(uiLang, "vrulerHint")} (${unitSuffix(uiLang, unit)})`}
     >
       {Array.from({ length: pageCount }, (_, p) => {
-        const baseY = p * ph;
-        if (baseY >= height) return null;
-        const barH = Math.min(ph, height - baseY);
-        const topM = Math.max(0, Math.min(barH, m.t * CM * z));
-        const botM = Math.max(0, Math.min(barH, m.b * CM * z));
+        const baseY = Math.round(p * ph);
+        const nextY = p === pageCount - 1 ? totalH : Math.round((p + 1) * ph);
+        if (baseY >= totalH) return null;
+        const barH = Math.max(0, nextY - baseY);
+        const pm = getSectionForPage(p).margins;
+        const topM = Math.round(Math.max(0, Math.min(barH, pm.t * CM * z)));
+        const botM = Math.round(Math.max(0, Math.min(barH, pm.b * CM * z)));
         const botSeam = Math.max(topM, barH - botM);
         return (
           <div
             key={`vp-${p}`}
-            className="ruler"
-            style={{
-              width: barH,
-              position: "absolute",
-              left: H,
-              top: baseY,
-              transformOrigin: "0 0",
-              transform: "rotate(90deg)",
-            }}
+            className="ruler ruler-v"
+            style={{ width: H, height: barH, position: "absolute", left: 0, top: baseY }}
           >
-            <RulerTrack length={barH} marginStart={m.t} marginEnd={m.b} dimLength={pageDims.h} zoom={zoom} unit={unit} vertical />
-            <div className="ru-edge" style={{ left: topM - 3 }} onPointerDown={dragMarginV("t", baseY)} title={t(uiLang, "topMargin")} />
-            <div className="ru-edge" style={{ left: botSeam - 3 }} onPointerDown={dragMarginV("b", baseY)} title={t(uiLang, "bottomMargin")} />
+            <RulerTrack length={barH} marginStart={pm.t} marginEnd={pm.b} dimLength={pageDims.h} zoom={zoom} unit={unit} vertical />
+            <div className="ru-edge-v" style={{ top: topM - 3 }} onPointerDown={dragMarginV("t", baseY, p)} title={t(uiLang, "topMargin")} />
+            <div className="ru-edge-v" style={{ top: botSeam - 3 }} onPointerDown={dragMarginV("b", baseY, p)} title={t(uiLang, "bottomMargin")} />
           </div>
         );
       })}
@@ -469,7 +545,7 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
       {guide && (
         <>
           <div className="ru-guide-v" style={{ top: Math.round(guide.y), left: H + GUTTER, width: Math.round(pageDims.w * z) }} />
-          <div className="ru-tip-v" style={{ top: Math.max(12, Math.min(height - 12, guide.y)) }}>
+          <div className="ru-tip-v" style={{ top: Math.max(12, Math.min(totalH - 12, guide.y)) }}>
             {guide.label}
           </div>
         </>
@@ -477,5 +553,3 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
     </div>
   );
 }
-
-

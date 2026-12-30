@@ -1,5 +1,8 @@
 import { createContext, useContext } from "react";
 import { EXTRA_PHRASES, type P13 } from "./i18nExtra";
+import { PACK_CORE } from "./i18nPackCore";
+import { PACK_PANES } from "./i18nPackPanes";
+import { PACK_RIBBON } from "./i18nPackRibbon";
 
 /* Multilingual dictionary for AuraWord (14 languages + RTL support for Arabic).
  * Internal ribbon tab IDs remain Russian so hiddenTabs, switches, and existing handlers stay intact. */
@@ -521,14 +524,250 @@ const PHRASES: Record<string, P13> = {
   "Больше параметров": ["More options", "Weitere Optionen", "Plus d'options", "Más opciones", "Altre opzioni", "Mais opções", "Більше параметрів", "Więcej opcji", "Daha fazla seçenek", "更多选项", "その他のオプション", "옵션 더 보기", "المزيد من الخيارات"],
 };
 
-const ALL_PHRASES: Record<string, P13> = { ...PHRASES, ...EXTRA_PHRASES };
+const ALL_PHRASES: Record<string, P13> = {
+  ...PHRASES,
+  ...EXTRA_PHRASES,
+  ...PACK_CORE,
+  ...PACK_PANES,
+  ...PACK_RIBBON,
+};
+
+function pick(key: string, idx: number): string | undefined {
+  const row = ALL_PHRASES[key];
+  return row ? (row[idx] ?? row[0]) : undefined;
+}
+
+const CYR_CHECK = /[А-Яа-яЁё]/;
+
+function translateDynamic(s: string, idx: number): string | undefined {
+  let m: RegExpMatchArray | null;
+
+  // Page X of Y / Page X
+  if ((m = s.match(/^Страница\s+(\d+)\s+из\s+(\d+)$/i))) {
+    const p = pick("Страница", idx) ?? "Page";
+    const of = (["of", "von", "sur", "de", "di", "de", "з", "z", "/", "/", "/", "/", "من"] as const)[idx] ?? "of";
+    return `${p} ${m[1]} ${of} ${m[2]}`;
+  }
+  if ((m = s.match(/^Страница\s+(\d+)$/i))) {
+    return `${pick("Страница", idx) ?? "Page"} ${m[1]}`;
+  }
+  if ((m = s.match(/^Стр\.\s*(\d+)$/i))) {
+    return `${(["P.", "S.", "P.", "P.", "P.", "P.", "Стор.", "Str.", "S.", "页", "P.", "p.", "ص"] as const)[idx] ?? "P."} ${m[1]}`;
+  }
+
+  // Found / Replaced / Words counts
+  if ((m = s.match(/^Найдено:\s*(\d+)$/))) {
+    return `${pick("Найдено", idx) ?? (["Found", "Gefunden", "Trouvé", "Encontrado", "Trovati", "Encontrados", "Знайдено", "Znaleziono", "Bulunan", "已找到", "一致", "찾음", "النتائج"] as const)[idx]}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Заменено:\s*(\d+)$/))) {
+    return `${(["Replaced", "Ersetzt", "Remplacé", "Reemplazado", "Sostituiti", "Substituídos", "Замінено", "Zamieniono", "Değiştirilen", "已替换", "置換済み", "바꿈", "تم الاستبدال"] as const)[idx]}: ${m[1]}`;
+  }
+  if ((m = s.match(/^слов:\s*(\d+)$/i))) {
+    return `${(pick("Слов", idx) ?? "words").toLowerCase()}: ${m[1]}`;
+  }
+
+  // Unsaved changes prompt
+  if ((m = s.match(/^Сохранить изменения в документе «(.+)»\?$/))) {
+    const tpls = [
+      `Save changes to "${m[1]}"?`,
+      `Änderungen in „${m[1]}“ speichern?`,
+      `Enregistrer les modifications dans « ${m[1]} » ?`,
+      `¿Guardar cambios en «${m[1]}»?`,
+      `Salvare le modifiche in «${m[1]}»?`,
+      `Salvar alterações em «${m[1]}»?`,
+      `Зберегти зміни у документі «${m[1]}»?`,
+      `Zapisać zmiany w dokumencie „${m[1]}”?`,
+      `"${m[1]}" içindeki değişiklikler kaydedilsin mi?`,
+      `是否保存对“${m[1]}”的更改？`,
+      `「${m[1]}」への変更を保存しますか？`,
+      `"${m[1]}"의 변경 내용을 저장하시겠습니까?`,
+      `هل تريد حفظ التغييرات في «${m[1]}»؟`,
+    ];
+    return tpls[idx] ?? tpls[0];
+  }
+
+  // Mail merge preview
+  if ((m = s.match(/^Предпросмотр слияния\s+[—-]\s+запись\s+(\d+)\s+из\s+(\d+)$/))) {
+    const tpls = [
+      `Mail Merge Preview — Record ${m[1]} of ${m[2]}`,
+      `Seriendruck-Vorschau — Datensatz ${m[1]} von ${m[2]}`,
+      `Aperçu du publipostage — enregistrement ${m[1]} sur ${m[2]}`,
+      `Vista previa — registro ${m[1]} de ${m[2]}`,
+      `Anteprima stampa unione — record ${m[1]} di ${m[2]}`,
+      `Visualização — registro ${m[1]} de ${m[2]}`,
+      `Попередній перегляд злиття — запис ${m[1]} з ${m[2]}`,
+      `Podgląd korespondencji — rekord ${m[1]} z ${m[2]}`,
+      `Adres Mektup Önizleme — kayıt ${m[1]} / ${m[2]}`,
+      `邮件合并预览 — 第 ${m[1]} / ${m[2]} 条记录`,
+      `差し込み印刷プレビュー — ${m[1]} / ${m[2]} 件目`,
+      `편지 병합 미리 보기 — ${m[1]} / ${m[2]}`,
+      `معاينة دمج المراسلات — السجل ${m[1]} من ${m[2]}`,
+    ];
+    return tpls[idx] ?? tpls[0];
+  }
+
+  // Version history / Compare / Assigned / Protected View / Restriction
+  if ((m = s.match(/^Журнал версий\s+[—-]\s+(.+)$/))) {
+    return `${pick("Журнал версий", idx) ?? "Version History"} — ${m[1]}`;
+  }
+  if ((m = s.match(/^Сравнение:\s+(.+)$/))) {
+    return `${(["Compare", "Vergleich", "Comparaison", "Comparación", "Confronto", "Comparação", "Порівняння", "Porównanie", "Karşılaştırma", "比较", "比較", "비교", "مقارنة"] as const)[idx]}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Назначено:\s*@(.+)$/))) {
+    return `${(["Assigned to", "Zugewiesen an", "Attribué à", "Asignado a", "Assegnato a", "Atribuído a", "Призначено", "Przypisano do", "Atandı", "已分配给", "担当者", "담당자", "مُعين لـ"] as const)[idx]}: @${m[1]}`;
+  }
+  if ((m = s.match(/^Защищённый просмотр:\s*(.+)$/))) {
+    const r = translateSingle(m[1], idx);
+    return `${(["Protected View", "Geschützte Ansicht", "Mode protégé", "Vista protegida", "Visualizzazione protetta", "Modo de Exibição Protegido", "Захищений перегляд", "Widok chroniony", "Korumalı Görünüm", "受保护的视图", "保護ビュー", "제한된 보기", "طريقة العرض المحمية"] as const)[idx]}: ${r}`;
+  }
+  if ((m = s.match(/^Ограничение редактирования:\s*(.+?)\.?$/))) {
+    const r = translateSingle(m[1], idx);
+    return `${(["Editing restricted", "Bearbeitung eingeschränkt", "Modification restreinte", "Edición restringida", "Modifica limitata", "Edição restrita", "Обмеження редагування", "Edycja ograniczona", "Düzenleme kısıtlı", "编辑受限", "編集が制限されています", "편집 제한됨", "التحرير مقيد"] as const)[idx]}: ${r}.`;
+  }
+
+  // Ruler & margins
+  if ((m = s.match(/^Верхнее\s+([\d.,]+)\s*см\s*·\s*Нижнее\s+([\d.,]+)\s*см\s*·\s*Левое\s+([\d.,]+)\s*см\s*·\s*Правое\s+([\d.,]+)\s*см$/))) {
+    const cm = pick("см", idx) ?? "cm";
+    const labels = [
+      ["Top", "Bottom", "Left", "Right"],
+      ["Oben", "Unten", "Links", "Rechts"],
+      ["Haut", "Bas", "Gauche", "Droite"],
+      ["Sup.", "Inf.", "Izq.", "Der."],
+      ["Sup.", "Inf.", "Sin.", "Des."],
+      ["Sup.", "Inf.", "Esq.", "Dir."],
+      ["Верхнє", "Нижнє", "Ліве", "Праве"],
+      ["Górny", "Dolny", "Lewy", "Prawy"],
+      ["Üst", "Alt", "Sol", "Sağ"],
+      ["上", "下", "左", "右"],
+      ["上", "下", "左", "右"],
+      ["위쪽", "아래쪽", "왼쪽", "오른쪽"],
+      ["أعلى", "أسفل", "يسار", "يمين"],
+    ][idx] ?? ["Top", "Bottom", "Left", "Right"];
+    return `${labels[0]} ${m[1]} ${cm} · ${labels[1]} ${m[2]} ${cm} · ${labels[2]} ${m[3]} ${cm} · ${labels[3]} ${m[4]} ${cm}`;
+  }
+  if ((m = s.match(/^Тип табуляции:\s*(.+)$/))) {
+    return `${pick("Тип табуляции", idx) ?? "Tab Stop Type"}: ${translateSingle(m[1], idx)}`;
+  }
+  if ((m = s.match(/^Табуляция\s+([\d.,]+)\s*см\s*\((.+)\)$/))) {
+    const cm = pick("см", idx) ?? "cm";
+    return `${(["Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Таб", "Tab", "Sekme", "制表符", "タブ", "탭", "جدولة"] as const)[idx]} ${m[1]} ${cm} (${translateSingle(m[2], idx)})`;
+  }
+
+  // Styles / SmartArt / Shapes / DOCX mode
+  if ((m = s.match(/^Фигуры\s*\((\d+)\)$/))) {
+    return `${pick("Фигуры", idx) ?? "Shapes"} (${m[1]})`;
+  }
+  if ((m = s.match(/^Стиль\s+(\d+)$/))) {
+    return `${pick("Стиль", idx) ?? "Style"} ${m[1]}`;
+  }
+  if ((m = s.match(/^Режим DOCX SmartArt:\s*(.+)$/))) {
+    return `DOCX SmartArt: ${m[1]}`;
+  }
+  if ((m = s.match(/^Применён стиль «(.+)»$/))) {
+    return `${(["Applied style", "Vorlage angewendet", "Style appliqué", "Estilo aplicado", "Stile applicato", "Estilo aplicado", "Застосовано стиль", "Zastosowano styl", "Uygulanan stil", "已应用样式", "スタイルを適用", "적용된 스타일", "النمط المطبق"] as const)[idx]} "${m[1]}"`;
+  }
+  if ((m = s.match(/^Стиль «(.+)»\s+(создан|удалён|обновлён)$/))) {
+    const actMap: Record<string, string[]> = {
+      "создан": ["created", "erstellt", "créé", "creado", "creato", "criado", "створено", "utworzony", "oluşturuldu", "已创建", "作成しました", "생성됨", "تم الإنشاء"],
+      "удалён": ["deleted", "gelöscht", "supprimé", "eliminado", "eliminato", "excluído", "видалено", "usunięty", "silindi", "已删除", "削除しました", "삭제됨", "تم الحذف"],
+      "обновлён": ["updated", "aktualisiert", "mis à jour", "actualizado", "aggiornato", "atualizado", "оновлено", "zaktualizowany", "güncellendi", "已更新", "更新しました", "업데이트됨", "تم التحديث"],
+    };
+    const act = actMap[m[2]]?.[idx] ?? m[2];
+    return `${pick("Стиль", idx) ?? "Style"} "${m[1]}" ${act}`;
+  }
+  if ((m = s.match(/^Переименовано в «(.+)»$/))) {
+    return `${(["Renamed to", "Umbenannt in", "Renommé en", "Renombrado a", "Rinominato in", "Renomeado para", "Перейменовано на", "Zmieniono nazwę na", "Yeniden adlandırıldı", "已重命名为", "名前を変更:", "이름 변경:", "أُعيدت التسمية إلى"] as const)[idx]} "${m[1]}"`;
+  }
+  if ((m = s.match(/^Открыто в упрощённом режиме:\s*(.+)$/))) {
+    return `${(["Opened in simplified mode", "Im vereinfachten Modus geöffnet", "Ouvert en mode simplifié", "Abierto en modo simplificado", "Aperto in modalità semplificata", "Aberto em modo simplificado", "Відкрито у спрощеному режимі", "Otwarto w trybie uproszczonym", "Basitleştirilmiş modda açıldı", "已在简化模式下打开", "簡易モードで開きました", "간단 모드로 열림", "فُتح بالوضع المبسط"] as const)[idx]}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Экспортировано:\s*(.+)$/))) {
+    return `${(["Exported", "Exportiert", "Exporté", "Exportado", "Esportato", "Exportado", "Експортовано", "Wyeksportowano", "Dışa aktarıldı", "已导出", "エクスポート済み", "내보냄", "تم التصدير"] as const)[idx]}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Ошибка распознавания:\s*(.+)$/))) {
+    return `${(["Recognition error", "Erkennungsfehler", "Erreur de reconnaissance", "Error de reconocimiento", "Errore di riconoscimento", "Erro de reconhecimento", "Помилка розпізнавання", "Błąd rozpoznawania", "Tanıma hatası", "识别错误", "認識エラー", "인식 오류", "خطأ في التعرف"] as const)[idx]}: ${m[1]}`;
+  }
+  if ((m = s.match(/^([\d.,]+)\s*(см|пт|мм)$/))) {
+    const u = pick(m[2], idx) ?? (m[2] === "см" ? "cm" : m[2] === "пт" ? "pt" : "mm");
+    return `${m[1]} ${u}`;
+  }
+
+  return undefined;
+}
+
+function translateSingle(raw: string, idx: number): string {
+  const direct = pick(raw, idx);
+  if (direct) return direct;
+
+  // Dynamic patterns
+  const dyn = translateDynamic(raw, idx);
+  if (dyn) return dyn;
+
+  // Strip trailing shortcut suffix "(Ctrl+...)" and retry
+  const scMatch = raw.match(/^(.*?)\s*\(((?:Ctrl|Strg|Alt|Shift|F\d+|Esc|Enter|Delete|Del|Backspace)[^)]*)\)$/);
+  if (scMatch && scMatch[1]) {
+    const base = pick(scMatch[1], idx) ?? translateDynamic(scMatch[1], idx);
+    if (base) return `${base} (${scMatch[2]})`;
+  }
+
+  // Strip trailing colon / ellipsis / question mark and retry
+  const pMatch = raw.match(/^(.+?)(:|…|\.\.\.|\?)$/);
+  if (pMatch && pMatch[1]) {
+    const base = pick(pMatch[1], idx) ?? pick(pMatch[1] + "…", idx) ?? translateDynamic(pMatch[1], idx);
+    if (base) {
+      const cleaned = base.replace(/(:|…|\.\.\.|\?)$/, "");
+      return cleaned + pMatch[2];
+    }
+  }
+
+  // Compound separators (" — ", " · ", ": ")
+  for (const sep of [" — ", " · ", " / "]) {
+    if (raw.includes(sep)) {
+      const parts = raw.split(sep);
+      const translated = parts.map((p) => (CYR_CHECK.test(p) ? translateSingle(p.trim(), idx) : p.trim()));
+      if (translated.some((tp, i) => tp !== parts[i].trim())) {
+        return translated.join(sep);
+      }
+    }
+  }
+  const colonIdx = raw.indexOf(": ");
+  if (colonIdx > 1) {
+    const left = raw.slice(0, colonIdx);
+    const right = raw.slice(colonIdx + 2);
+    const tl = pick(left + ":", idx) ?? (pick(left, idx) ? `${pick(left, idx)}:` : undefined);
+    if (tl) {
+      const trRight = CYR_CHECK.test(right) ? translateSingle(right, idx) : right;
+      return `${tl} ${trRight}`;
+    }
+  }
+
+  return raw;
+}
 
 export function tr(lang: UiLang, raw: string): string {
   if (lang === "ru" || !raw) return raw;
   const idx = LANG_IDX[lang];
   if (idx === undefined) return raw;
-  const direct = ALL_PHRASES[raw];
-  if (direct) return direct[idx] ?? direct[0] ?? raw;
+  if (!CYR_CHECK.test(raw)) return raw;
+
+  const direct = pick(raw, idx);
+  if (direct) return direct;
+
+  // Preserve leading and trailing whitespace
+  const mWs = raw.match(/^(\s*)([\s\S]*?)(\s*)$/);
+  if (!mWs) return raw;
+  const [, lead, core, trail] = mWs;
+  if (!core) return raw;
+
+  // Collapse internal newlines/extra spaces for lookup
+  const norm = core.replace(/\s+/g, " ");
+  const res = translateSingle(core, idx);
+  if (res !== core) return lead + res + trail;
+  if (norm !== core) {
+    const resNorm = translateSingle(norm, idx);
+    if (resNorm !== norm) return lead + resNorm + trail;
+  }
   return raw;
 }
+
 

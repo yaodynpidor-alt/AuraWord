@@ -48,7 +48,19 @@ export function writeShape(el: HTMLElement, p: Partial<ShapeProps>) {
   if ("d3" in p) { const t = p.d3; if (!t || (!t.rx && !t.ry && !t.rz && !t.depth && !t.persp && !t.bevel)) el.removeAttribute("data-d3"); else el.setAttribute("data-d3", [t.rx, t.ry, t.rz, t.depth, t.bevel, t.mat, t.light, t.persp].join(",")); }
 }
 
-const shade = (hex: string, k: number) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return hex; const n = parseInt(m[1], 16); const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * k)))); return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join(""); };
+const shade = (hex: string, k: number) => {
+  const s = (hex || "").trim();
+  let m = /^#?([0-9a-f]{6})$/i.exec(s);
+  let h = m ? m[1] : "";
+  if (!h) {
+    m = /^#?([0-9a-f]{3})$/i.exec(s);
+    if (m) h = m[1].split("").map((ch) => ch + ch).join("");
+  }
+  if (!h) return hex;
+  const n = parseInt(h, 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+};
 
 /** (re)build the visual of one shape / group from its data-* attributes */
 export function renderShape(el: HTMLElement) {
@@ -69,11 +81,15 @@ export function renderShape(el: HTMLElement) {
   const d3 = p.d3;
   sv.style.transform = ""; sv.style.transformStyle = ""; sv.style.filter = "";
   if (d3) {
-    const layers = Math.min(28, Math.round(d3.depth / 2));
+    const layers = d3.depth > 0 ? Math.min(28, Math.max(1, Math.round(d3.depth / 2))) : 0;
     const back = Array.from({ length: layers }, (_, i) => `<div class="aw-ex" style="transform:translateZ(${-(i + 1) * 2}px)">${one(p.fill === "none" ? "none" : shade(p.fill, 0.62 - (i / Math.max(1, layers)) * 0.12), p.line === "none" ? "none" : shade(p.line, 0.6))}</div>`).join("");
     html = back + `<div class="aw-ex" style="transform:translateZ(0)">${html}</div>`;
     sv.style.transformStyle = "preserve-3d";
-    sv.style.transform = `${d3.persp ? `perspective(${Math.round(900 - d3.persp * 8)}px) ` : "perspective(2400px) "}rotateX(${-d3.rx}deg) rotateY(${d3.ry}deg) rotateZ(${d3.rz}deg)`;
+    const fov = Math.min(120, Math.max(5, d3.persp || 0));
+    const perspPx = d3.persp > 0
+      ? Math.max(220, Math.min(2600, Math.round((Math.max(p.w, p.h, 180) * 1.1) / Math.tan((fov * Math.PI) / 360))))
+      : 2400;
+    sv.style.transform = `perspective(${perspPx}px) rotateX(${d3.rx}deg) rotateY(${d3.ry}deg) rotateZ(${d3.rz}deg)`;
     sv.dataset.is3d = "1";
   } else delete sv.dataset.is3d;
   if (sx < 0 || sy < 0) html = `<div class="aw-ex" style="transform:scale(${sx},${sy});position:absolute;inset:0">${html}</div>`;

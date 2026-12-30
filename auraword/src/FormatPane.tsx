@@ -22,6 +22,8 @@ import {
 } from "./smartart/presets";
 import { DEFAULT_D3, LIGHTS, MATERIALS, readShape, type Wrap } from "./shapes/model";
 import { shapeName } from "./shapes/geometry";
+import { formatGlyphs } from "./ui";
+import { tr, useUiLang } from "./i18n";
 
 const ARROW_OPTS: [ArrowEnd, string][] = [
   ["none", "Нет"],
@@ -146,6 +148,8 @@ export function FormatPane({ c }: { c: AppCtx }) {
 
 /* ================= 1. SmartArt Format ================= */
 function SmartArtFormatBody({ c, hasPainter }: { c: AppCtx; hasPainter: boolean }) {
+  const uiLang = useUiLang();
+  const fg = formatGlyphs(uiLang);
   const sa = c.sa, m = sa.model!;
   const [presets, setPresets] = useState<FormatStylePreset[]>(() => loadPresets());
   const [favOnly, setFavOnly] = useState(false);
@@ -490,21 +494,21 @@ function SmartArtFormatBody({ c, hasPainter }: { c: AppCtx; hasPainter: boolean 
         <Row label="Цвет"><ColorSwatchRow value={tx.color ?? null} onPick={(cl) => sa.patchNodes({ tx: { color: cl ?? undefined, wa: undefined } })} /></Row>
         <Row label="Начертание">
           <div className="fp-btn-group">
-            <button type="button" className={tx.bold ? "on" : ""} onClick={() => sa.patchNodes({ tx: { bold: !tx.bold } })}><b>Ж</b></button>
-            <button type="button" className={tx.italic ? "on" : ""} onClick={() => sa.patchNodes({ tx: { italic: !tx.italic } })}><i>К</i></button>
-            <button type="button" className={tx.underline ? "on" : ""} onClick={() => sa.patchNodes({ tx: { underline: !tx.underline } })}><u>Ч</u></button>
-            <button type="button" className={tx.strike ? "on" : ""} onClick={() => sa.patchNodes({ tx: { strike: !tx.strike } })}><s>S</s></button>
+            <button type="button" className={tx.bold ? "on" : ""} title={tr(uiLang, "Полужирный")} onClick={() => sa.patchNodes({ tx: { bold: !tx.bold } })}><b>{fg.bold}</b></button>
+            <button type="button" className={tx.italic ? "on" : ""} title={tr(uiLang, "Курсив")} onClick={() => sa.patchNodes({ tx: { italic: !tx.italic } })}><i>{fg.italic}</i></button>
+            <button type="button" className={tx.underline ? "on" : ""} title={tr(uiLang, "Подчеркнутый")} onClick={() => sa.patchNodes({ tx: { underline: !tx.underline } })}><u>{fg.underline}</u></button>
+            <button type="button" className={tx.strike ? "on" : ""} title={tr(uiLang, "Зачеркнутый")} onClick={() => sa.patchNodes({ tx: { strike: !tx.strike } })}><s>S</s></button>
           </div>
         </Row>
         <Row label="Выравн.">
           <div className="fp-btn-group">
-            <button type="button" className={(tx.ta ?? "c") === "l" ? "on" : ""} onClick={() => sa.patchNodes({ tx: { ta: "l" } })}>Л</button>
-            <button type="button" className={(tx.ta ?? "c") === "c" ? "on" : ""} onClick={() => sa.patchNodes({ tx: { ta: "c" } })}>Ц</button>
-            <button type="button" className={(tx.ta ?? "c") === "r" ? "on" : ""} onClick={() => sa.patchNodes({ tx: { ta: "r" } })}>П</button>
+            <button type="button" className={(tx.ta ?? "c") === "l" ? "on" : ""} title={tr(uiLang, "По левому краю")} onClick={() => sa.patchNodes({ tx: { ta: "l" } })}>L</button>
+            <button type="button" className={(tx.ta ?? "c") === "c" ? "on" : ""} title={tr(uiLang, "По центру")} onClick={() => sa.patchNodes({ tx: { ta: "c" } })}>C</button>
+            <button type="button" className={(tx.ta ?? "c") === "r" ? "on" : ""} title={tr(uiLang, "По правому краю")} onClick={() => sa.patchNodes({ tx: { ta: "r" } })}>R</button>
             <span className="fp-sep-v" />
-            <button type="button" className={(tx.va ?? "m") === "t" ? "on" : ""} title="По верху" onClick={() => sa.patchNodes({ tx: { va: "t" } })}>В</button>
-            <button type="button" className={(tx.va ?? "m") === "m" ? "on" : ""} title="По середине" onClick={() => sa.patchNodes({ tx: { va: "m" } })}>С</button>
-            <button type="button" className={(tx.va ?? "m") === "b" ? "on" : ""} title="По низу" onClick={() => sa.patchNodes({ tx: { va: "b" } })}>Н</button>
+            <button type="button" className={(tx.va ?? "m") === "t" ? "on" : ""} title={tr(uiLang, "По верху")} onClick={() => sa.patchNodes({ tx: { va: "t" } })}>T</button>
+            <button type="button" className={(tx.va ?? "m") === "m" ? "on" : ""} title={tr(uiLang, "По середине")} onClick={() => sa.patchNodes({ tx: { va: "m" } })}>M</button>
+            <button type="button" className={(tx.va ?? "m") === "b" ? "on" : ""} title={tr(uiLang, "По низу")} onClick={() => sa.patchNodes({ tx: { va: "b" } })}>B</button>
           </div>
         </Row>
         <Row label="Интервал"><input type="number" className="inp fp-num" min={0.8} max={3} step={0.1} value={tx.lh ?? 1.18} onChange={(e) => sa.patchNodes({ tx: { lh: +e.target.value || undefined } })} /></Row>

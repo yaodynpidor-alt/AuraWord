@@ -49,6 +49,12 @@ export interface WriteOpts {
   pageNumStart?: number;
   gutter?: number;
   mirrorMargins?: boolean;
+  /** BCP-47 document language (e.g. "ru-RU", "en-US") for styles.xml defaults & labels */
+  docLang?: string;
+  /** Export <w:trackRevisions/> into word/settings.xml */
+  trackRevisions?: boolean;
+  /** Optional pre-rasterized PNG bytes keyed by SVG data URL or chart key (populated in browser by docx.ts) */
+  svgPngMap?: Map<string, Uint8Array>;
 }
 export const NSW = {
   w: "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -291,18 +297,20 @@ function imgSize(b: Uint8Array): [number, number] | null {
   return null;
 }
 export function dataUrl(src: string): { bytes: Uint8Array; ext: string; ct: string } | null {
-  const m = /^data:image\/(png|jpe?g|gif|bmp);base64,(.*)$/i.exec(src.trim());
+  const m = /^data:image\/(png|jpe?g|gif|bmp|svg\+xml);base64,(.*)$/i.exec(src.trim());
   if (!m) return null;
   const bin = typeof atob === "function" ? atob(m[2]) : Buffer.from(m[2], "base64").toString("binary");
   const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const ext = m[1].toLowerCase().replace("jpeg", "jpg");
-  return { bytes, ext, ct: ext === "jpg" ? "image/jpeg" : "image/" + ext };
+  const raw = m[1].toLowerCase();
+  const ext = raw === "jpeg" ? "jpg" : raw === "svg+xml" ? "svg" : raw;
+  return { bytes, ext, ct: ext === "jpg" ? "image/jpeg" : ext === "svg" ? "image/svg+xml" : "image/" + ext };
 }
 
 /* ---------------- main writer ---------------- */
-export const STYLES_XML = (() => {
+export function buildStylesXml(docLang = "ru-RU"): string {
+  const lang = esc((docLang || "ru-RU").replace(/[^A-Za-z0-9-]/g, "") || "en-US");
   const h = (n: number, sz: number, before: number, after: number, color: string, font = "Aptos Display") => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:link w:val="Heading${n}Char"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${before}" w:after="${after}" w:line="259" w:lineRule="auto"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/><w:color w:val="${color}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:style>`;
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles xmlns:w="${NSW.w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="ru-RU" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles xmlns:w="${NSW.w}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="${lang}" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>`
     + `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>`
     + `<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>`
     + `<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>`
@@ -320,7 +328,8 @@ export const STYLES_XML = (() => {
     + `<w:style w:type="paragraph" w:styleId="EndnoteText"><w:name w:val="endnote text"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style>`
     + `<w:style w:type="character" w:styleId="EndnoteReference"><w:name w:val="endnote reference"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>`
     + `</w:styles>`;
-})();
+}
+export const STYLES_XML = buildStylesXml("ru-RU");
 
 /** Word bookmark names: ≤ 40 chars, letters / digits / underscore, must not start with a digit */
 export const bmName = (n: string): string => { const x = n.replace(/[^\p{L}\p{N}_]/gu, "_").slice(0, 40); return /^[\p{L}_]/u.test(x) ? x : "_" + x.slice(0, 39); };
@@ -336,7 +345,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   let relN = 0, docPr = 100;
   const pkg: PkgApi = {
     addFile: (p, d) => files.push([p, d]),
-    addRel: (type, target, external) => { const id = "rId" + ++relN + 10; rels.push(`<Relationship Id="${id}" Type="${type.startsWith("http") ? type : RT + type}" Target="${esc(target)}"${external ? ' TargetMode="External"' : ""}/>`); return id; },
+    addRel: (type, target, external) => { const id = "rId" + (++relN + 10); rels.push(`<Relationship Id="${id}" Type="${type.startsWith("http") ? type : RT + type}" Target="${esc(target)}"${external ? ' TargetMode="External"' : ""}/>`); return id; },
     addContentType: (part, type) => cts.push(`<Override PartName="${part}" ContentType="${type}"/>`),
     nextDocPrId: () => ++docPr,
   };
@@ -366,13 +375,16 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const textOfBox = (st: HTMLElement) => blocks(st, { rpr: {} }) || "<w:p/>";
   const shapeRun = (el: HTMLElement) => { stats.shapes++; return `<w:r>${shapeDrawing(el, textOfBox, pkg.nextDocPrId)}</w:r>`; };
   /** legacy HTML .textbox → real wps text box (inline) */
+  const isRu = (o.docLang || "ru-RU").toLowerCase().startsWith("ru");
+  const picLabel = (n: number) => (isRu ? `Рисунок ${n}` : `Picture ${n}`);
+  const tbLabel = () => (isRu ? "Текстовое поле" : "Text Box");
   const legacyTextbox = (el: HTMLElement): string => {
     stats.textboxes++;
     const t = document.createElement("div"); const shp = el.getAttribute("data-shape") ?? "rect";
     const prst = ({ round: "roundRect", ellipse: "ellipse", diamond: "diamond", triangle: "triangle", hexagon: "hexagon" } as Record<string, string>)[shp] ?? "rect";
     const wordart = el.classList.contains("wordart");
     const w = cssPx(el.style?.width) ?? textW / 15 / 2, h = cssPx(el.style?.minHeight) ?? 50;
-    writeShape(t, { prst, w: Math.round(Math.min(w, textW / 15)), h: Math.round(h), wrap: "inline", fill: wordart ? "none" : "#" + (cssColor(el.style?.backgroundColor) ?? "FFFFFF"), line: wordart ? "none" : "#" + (cssColor(el.style?.borderColor) ?? "333333"), lw: 0.75, tx: true, name: wordart ? "WordArt" : "Текстовое поле" });
+    writeShape(t, { prst, w: Math.round(Math.min(w, textW / 15)), h: Math.round(h), wrap: "inline", fill: wordart ? "none" : "#" + (cssColor(el.style?.backgroundColor) ?? "FFFFFF"), line: wordart ? "none" : "#" + (cssColor(el.style?.borderColor) ?? "333333"), lw: 0.75, tx: true, name: wordart ? "WordArt" : tbLabel() });
     const st = document.createElement("div"); st.className = "aw-st"; st.innerHTML = el.innerHTML; t.appendChild(st);
     return shapeRun(t);
   };
@@ -384,11 +396,55 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const parts = clean(t).split("\t");
     return parts.map((seg, i) => (i ? `<w:r>${rprXml(r, c.fmt)}<w:tab/></w:r>` : "") + (seg ? `<w:r>${rprXml(r, c.fmt)}<w:${c.track === "del" ? "delText" : "t"} xml:space="preserve">${esc(seg)}</w:${c.track === "del" ? "delText" : "t"}></w:r>` : "")).join("");
   };
+  const ASVG_NS = "http://schemas.microsoft.com/office/drawing/2016/svg/main";
+  const emitSvgWithFallback = (svgBytes: Uint8Array, pngBytes: Uint8Array | undefined, wPx: number, hPx: number, alt: string, nameBase: string): string => {
+    const maxW = textW / 15;
+    let w = Math.max(16, wPx), h = Math.max(16, hPx);
+    if (w > maxW) { h = (h * maxW) / w; w = maxW; }
+    const nSvg = ++media, svgPath = `media/image${nSvg}.svg`;
+    pkg.addFile("word/" + svgPath, svgBytes); defaults.add("svg");
+    const svgRid = pkg.addRel("image", svgPath);
+    let blip = `<a:blip r:embed="${svgRid}"/>`;
+    let extName = `image${nSvg}.svg`;
+    if (pngBytes && pngBytes.length > 0) {
+      const nPng = ++media, pngPath = `media/image${nPng}.png`;
+      pkg.addFile("word/" + pngPath, pngBytes); defaults.add("png");
+      const pngRid = pkg.addRel("image", pngPath);
+      blip = `<a:blip r:embed="${pngRid}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG_NS}" r:embed="${svgRid}"/></a:ext></a:extLst></a:blip>`;
+      extName = `image${nPng}.png`;
+    }
+    const cx = Math.round(w * 9525), cy = Math.round(h * 9525), id = pkg.nextDocPrId();
+    stats.images++;
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="${esc(nameBase)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="${extName}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  };
+  const chartRun = (el: HTMLElement): string => {
+    const svg = el.querySelector("svg");
+    if (!svg) return "";
+    const clone = svg.cloneNode(true) as SVGElement;
+    if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const vb = (clone.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    const w = parseFloat(el.style?.width || "") || parseFloat(clone.getAttribute("width") || "") || (vb.length === 4 ? vb[2] : 480);
+    const h = parseFloat(el.style?.height || "") || parseFloat(clone.getAttribute("height") || "") || (vb.length === 4 ? vb[3] : 280);
+    clone.setAttribute("width", String(Math.round(w)));
+    clone.setAttribute("height", String(Math.round(h)));
+    const xml = clone.outerHTML || "";
+    const svgBytes = new TextEncoder().encode(xml);
+    const key = el.getAttribute("data-chart") || xml.slice(0, 120);
+    const pngBytes = o.svgPngMap?.get(key) ?? o.svgPngMap?.get(el.getAttribute("data-aw-raster-key") || "");
+    stats.charts = (stats.charts ?? 0) + 1;
+    return emitSvgWithFallback(svgBytes, pngBytes, w, h, el.getAttribute("aria-label") || "Chart", isRu ? "Диаграмма" : "Chart");
+  };
   const imageRun = (img: HTMLImageElement): string => {
     const src = img.getAttribute("src") || "";
     const d = dataUrl(src);
     const alt = img.getAttribute("alt") || img.getAttribute("aria-label") || "";
-    if (!d) { stats.unsupported++; return runText(`[рисунок: ${alt || src.slice(0, 40)}]`, {}, {}); }
+    if (!d) { stats.unsupported++; return runText(`[${isRu ? "рисунок" : "image"}: ${alt || src.slice(0, 40)}]`, {}, {}); }
+    if (d.ext === "svg") {
+      const w = cssPx(img.style?.width) ?? (parseFloat(img.getAttribute("width") || "") || 48);
+      const h = cssPx(img.style?.height) ?? (parseFloat(img.getAttribute("height") || "") || w);
+      const pngBytes = o.svgPngMap?.get(src) ?? o.svgPngMap?.get(img.getAttribute("data-aw-raster-key") || "");
+      return emitSvgWithFallback(d.bytes, pngBytes, w, h, alt, picLabel(media + 1));
+    }
     const nat = imgSize(d.bytes) ?? [200, 150];
     let w = cssPx(img.style?.width) ?? (parseFloat(img.getAttribute("width") || "") || null), h = cssPx(img.style?.height) ?? (parseFloat(img.getAttribute("height") || "") || null);
     if (w && !h) h = (w * nat[1]) / nat[0]; else if (h && !w) w = (h * nat[0]) / nat[1]; else if (!w || !h) { w = nat[0]; h = nat[1]; }
@@ -399,7 +455,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const cx = Math.round(w! * 9525), cy = Math.round(h! * 9525), id = pkg.nextDocPrId();
     stats.images++;
     const graphic = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
-    const bodyPic = `<wp:docPr id="${id}" name="Рисунок ${n}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const bodyPic = `<wp:docPr id="${id}" name="${picLabel(n)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
     const wrapAttr = (img.getAttribute("data-wrap") || "").toLowerCase();
     const cssFloat = (img.style?.cssFloat || img.style?.float || "").toLowerCase();
     // IMG-01: an imported drawing is written back from its ORIGINAL XML (patched only where the user changed something)
@@ -464,6 +520,44 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     if (el.classList?.contains("aw-math") || el.classList?.contains("eq")) return mathXml(el);
     if (isShape(el)) return shapeRun(el);
     if (el.classList?.contains("textbox")) return legacyTextbox(el);
+    if (el.classList?.contains("aw-chart")) return chartRun(el);
+    if (el.classList?.contains("aw-sdt")) {
+      const kind = el.getAttribute("data-sdt") || "plainText";
+      const alias = el.getAttribute("data-sdt-title") || "";
+      const tagAttr = el.getAttribute("data-sdt-tag") || "";
+      const lockEdit = el.getAttribute("data-sdt-lock-edit") === "1";
+      const lockDel = el.getAttribute("data-sdt-lock-del") === "1";
+      const rawOpts = (el.getAttribute("data-sdt-opts") || "").split("|").filter(Boolean);
+      const idHash = Math.abs(Array.from(el.getAttribute("data-sdt-id") || String(pkg.nextDocPrId())).reduce((a, ch) => ((a << 5) - a + ch.charCodeAt(0)) | 0, 0)) % 2147483647 || pkg.nextDocPrId();
+      let pr = "";
+      if (alias) pr += `<w:alias w:val="${esc(alias)}"/>`;
+      if (tagAttr) pr += `<w:tag w:val="${esc(tagAttr)}"/>`;
+      pr += `<w:id w:val="${idHash}"/>`;
+      if (lockEdit && lockDel) pr += '<w:lock w:val="sdtContentLocked"/>';
+      else if (lockDel) pr += '<w:lock w:val="sdtLocked"/>';
+      else if (lockEdit) pr += '<w:lock w:val="contentLocked"/>';
+      if (kind === "dropDown" || kind === "comboBox") {
+        const tagN = kind === "dropDown" ? "dropDownList" : "comboBox";
+        pr += `<w:${tagN}>${rawOpts.map((op) => `<w:listItem w:displayText="${esc(op)}" w:value="${esc(op)}"/>`).join("")}</w:${tagN}>`;
+      } else if (kind === "date") {
+        pr += `<w:date><w:dateFormat w:val="dd.MM.yyyy"/></w:date>`;
+      } else if (kind === "plainText") {
+        pr += "<w:text/>";
+      }
+      const innerTxt = el.textContent || "";
+      const content = `<w:sdtContent>${runText(innerTxt, rprFromEl(el, r), c)}</w:sdtContent>`;
+      stats.sdts = (stats.sdts ?? 0) + 1;
+      return `<w:sdt><w:sdtPr>${pr}</w:sdtPr>${content}</w:sdt>`;
+    }
+    if (tag === "span" && el.hasAttribute("data-field")) {
+      const fKind = (el.getAttribute("data-field") || "").toUpperCase();
+      const fSwitch = el.getAttribute("data-fswitch") || "";
+      const instr = ` ${fKind}${fSwitch ? " " + fSwitch : ""} `;
+      const cached = el.textContent || "";
+      const rpr = rprXml(rprFromEl(el, r), c.fmt);
+      stats.fields = (stats.fields ?? 0) + 1;
+      return `<w:r>${rpr}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${rpr}<w:instrText xml:space="preserve">${esc(instr)}</w:instrText></w:r><w:r>${rpr}<w:fldChar w:fldCharType="separate"/></w:r>${runText(cached, rprFromEl(el, r), c)}<w:r>${rpr}<w:fldChar w:fldCharType="end"/></w:r>`;
+    }
     if (el.classList?.contains("smartart") && hooks.smartArt) { const x = hooks.smartArt(el, pkg); if (x) { stats.smartart++; return x; } }
     const rr = rprFromEl(el, r);
     const kids = () => Array.from(el.childNodes).map((k) => inline(k, rr, c)).join("");
@@ -516,7 +610,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       if (n.nodeType === 3) { run.push(n); return; }
       if (n.nodeType !== 1) return;
       const el = n as HTMLElement, tag = el.tagName.toLowerCase();
-      const special = el.classList.contains("pgbrk") || el.classList.contains("secbrk") || el.classList.contains("colbrk") || el.classList.contains("smartart") || el.classList.contains("textbox") || el.classList.contains("aw-shape") || el.classList.contains("toc");
+      const special = el.classList.contains("pgbrk") || el.classList.contains("secbrk") || el.classList.contains("colbrk") || el.classList.contains("smartart") || el.classList.contains("aw-chart") || el.classList.contains("textbox") || el.classList.contains("aw-shape") || el.classList.contains("toc");
       if (!isBlock(tag) && !special) { run.push(n); return; }
       flush();
       out += block(el, p);
@@ -555,6 +649,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     }
     if (cl.contains("colbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="column"/></w:r></w:p>`; }
     if (cl.contains("smartart")) { const x = hooks.smartArt?.(el, pkg); if (x) { stats.smartart++; const wr = el.getAttribute("data-wrap"); return `<w:p>${pXml({ rpr: {}, jc: wr === "center" ? "center" : wr === "right" ? "right" : undefined })}${x}</w:p>`; } stats.unsupported++; return ""; }
+    if (cl.contains("aw-chart")) { const x = chartRun(el); if (x) { stats.paragraphs++; return `<w:p>${pXml({ rpr: {}, jc: "center" })}${x}</w:p>`; } return ""; }
     if (cl.contains("aw-shape")) { stats.paragraphs++; const wr = readShape(el).wrap; return wr === "inline" ? `<w:p>${shapeRun(el)}</w:p>` : `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${shapeRun(el)}</w:p>`; }
     if (cl.contains("textbox")) { stats.paragraphs++; return `<w:p>${legacyTextbox(el)}</w:p>`; }
     if (tag === "hr") { stats.paragraphs++; return `<w:p>${pXml({ rpr: {}, bottom: "808080" })}</w:p>`; }
@@ -635,7 +730,19 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
           const th = el.tagName.toLowerCase() === "th";
           const bg = cssColor(el.style?.backgroundColor) ?? (th && !none ? (modern ? "0F4761" : "E8E8E8") : banded && r % 2 === 0 && r > 0 ? "F2F2F2" : null);
           const va = el.style?.verticalAlign;
-          let tcPr = `<w:tcW w:w="${w}" w:type="dxa"/>${cell.cs > 1 ? `<w:gridSpan w:val="${cell.cs}"/>` : ""}${cell.rs > 1 ? '<w:vMerge w:val="restart"/>' : ""}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ""}${va === "middle" || va === "bottom" ? `<w:vAlign w:val="${va === "middle" ? "center" : "bottom"}"/>` : ""}`;
+          const bVal: Record<string, string> = { solid: "single", dashed: "dashed", dotted: "dotted", double: "double", groove: "threeDEngrave", ridge: "threeDEmboss", inset: "inset", outset: "outset", none: "nil" };
+          let tcBdrParts = "";
+          (["top", "left", "bottom", "right"] as const).forEach((side) => {
+            const S = side[0].toUpperCase() + side.slice(1);
+            const sty = (el.style as unknown as Record<string, string>)["border" + S + "Style"];
+            if (!sty) return;
+            if (sty === "none" || sty === "hidden") { tcBdrParts += `<w:${side} w:val="nil"/>`; return; }
+            const wpx = cssPx((el.style as unknown as Record<string, string>)["border" + S + "Width"]) ?? 1;
+            const col = cssColor((el.style as unknown as Record<string, string>)["border" + S + "Color"]) ?? "000000";
+            tcBdrParts += `<w:${side} w:val="${bVal[sty] ?? "single"}" w:sz="${Math.max(2, Math.min(96, Math.round(wpx * 0.75 * 8)))}" w:space="0" w:color="${col}"/>`;
+          });
+          const tcBdr = tcBdrParts ? `<w:tcBorders>${tcBdrParts}</w:tcBorders>` : "";
+          let tcPr = `<w:tcW w:w="${w}" w:type="dxa"/>${cell.cs > 1 ? `<w:gridSpan w:val="${cell.cs}"/>` : ""}${cell.rs > 1 ? '<w:vMerge w:val="restart"/>' : ""}${tcBdr}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ""}${va === "middle" || va === "bottom" ? `<w:vAlign w:val="${va === "middle" ? "center" : "bottom"}"/>` : ""}`;
           const base: PInfo = { rpr: modern && th ? { b: true, color: "FFFFFF" } : {}, after: 0, line: 240, lineRule: "auto" };
           let body = blocks(el, pFromEl(el, base));
           if (!body) body = "<w:p>" + pXml({ rpr: {}, after: 0 }) + "</w:p>";
@@ -749,7 +856,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const enPr = noteOut.en.length ? '<w:endnotePr><w:numFmt w:val="lowerRoman"/></w:endnotePr>' : "";
   const bg = /^#?[0-9a-f]{6}$/i.test(o.bgColor ?? "") && !/^#?ffffff$/i.test(o.bgColor!) ? o.bgColor!.replace("#", "").toUpperCase() : "";
   const sect = buildSectPrXml({}, hf, enPr);
-  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:m="${NS_M}">${bg ? `<w:background w:color="${bg}"/>` : ""}<w:body>${body}${sect}</w:body></w:document>`;
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:m="${NS_M}" xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">${bg ? `<w:background w:color="${bg}"/>` : ""}<w:body>${body}${sect}</w:body></w:document>`;
 
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };
@@ -769,15 +876,69 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     addRootRel: (type, target) => rootExtra.push(`<Relationship Id="rIdK${rootExtra.length + 1}" Type="${type}" Target="${esc(target)}"/>`),
   }, o.kept ? closureOf(o.kept, opaqueDirect) : undefined, keptSkipped);
   const rid = (type: string, target: string) => pkg.addRel(type, target);
+  const hasTheme = files.some(([p]) => /^word\/theme\/theme\d*\.xml$/i.test(p)) || rels.some((r) => /\/theme"/.test(r));
+  if (!hasTheme) {
+    const themeXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="${NSW.a}" name="AuraWord Office">
+  <a:themeElements>
+    <a:clrScheme name="Office 2024">
+      <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
+      <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="0E2841"/></a:dk2>
+      <a:lt2><a:srgbClr val="E8E8E8"/></a:lt2>
+      <a:accent1><a:srgbClr val="156082"/></a:accent1>
+      <a:accent2><a:srgbClr val="E97132"/></a:accent2>
+      <a:accent3><a:srgbClr val="196B24"/></a:accent3>
+      <a:accent4><a:srgbClr val="0F9ED5"/></a:accent4>
+      <a:accent5><a:srgbClr val="A02B93"/></a:accent5>
+      <a:accent6><a:srgbClr val="4EA72E"/></a:accent6>
+      <a:hlink><a:srgbClr val="467886"/></a:hlink>
+      <a:folHlink><a:srgbClr val="96607D"/></a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Office">
+      <a:majorFont><a:latin typeface="Aptos Display"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>
+      <a:minorFont><a:latin typeface="Aptos"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Office">
+      <a:fillStyleLst>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+        <a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:lumMod val="110000"/><a:satMod val="105000"/><a:tint val="67000"/></a:schemeClr></a:gs><a:gs pos="50000"><a:schemeClr val="phClr"><a:lumMod val="105000"/><a:satMod val="103000"/><a:tint val="73000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:lumMod val="105000"/><a:satMod val="109000"/><a:tint val="81000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill>
+        <a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:satMod val="103000"/><a:lumMod val="102000"/><a:tint val="94000"/></a:schemeClr></a:gs><a:gs pos="50000"><a:schemeClr val="phClr"><a:satMod val="110000"/><a:lumMod val="100000"/><a:shade val="100000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:lumMod val="99000"/><a:satMod val="120000"/><a:shade val="78000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/><a:miter lim="800000"/></a:ln>
+        <a:ln w="12700" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/><a:miter lim="800000"/></a:ln>
+        <a:ln w="19050" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/><a:miter lim="800000"/></a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle><a:effectLst/></a:effectStyle>
+        <a:effectStyle><a:effectLst><a:outerShdw blurRad="57150" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle>
+        <a:effectStyle><a:effectLst><a:outerShdw blurRad="57150" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+        <a:solidFill><a:schemeClr val="phClr"><a:tint val="95000"/><a:satMod val="170000"/></a:schemeClr></a:solidFill>
+        <a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="93000"/><a:satMod val="150000"/><a:shade val="98000"/><a:lumMod val="102000"/></a:schemeClr></a:gs><a:gs pos="50000"><a:schemeClr val="phClr"><a:tint val="98000"/><a:satMod val="130000"/><a:shade val="90000"/><a:lumMod val="103000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="63000"/><a:satMod val="120000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+  <a:objectDefaults/>
+  <a:extraClrSchemeLst/>
+</a:theme>`;
+    files.push(["word/theme/theme1.xml", themeXml]);
+    cts.push('<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>');
+    rid("theme", "theme/theme1.xml");
+  }
   rid("styles", "styles.xml"); rid("numbering", "numbering.xml"); rid("settings", "settings.xml");
-  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...defaults].map((e) => `<Default Extension="${e}" ContentType="${e === "jpg" ? "image/jpeg" : "image/" + e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>${cts.join("")}</Types>`);
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...defaults].map((e) => `<Default Extension="${e}" ContentType="${e === "jpg" ? "image/jpeg" : e === "svg" ? "image/svg+xml" : "image/" + e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>${cts.join("")}</Types>`);
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RT}officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${RT}extended-properties" Target="docProps/app.xml"/>${rootExtra.join("")}</Relationships>`);
   zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>`);
   zip.file("word/document.xml", docXml);
-  zip.file("word/styles.xml", mergeStylesXml(o.kept?.sourceStylesXml, STYLES_XML));
+  zip.file("word/styles.xml", mergeStylesXml(o.kept?.sourceStylesXml, buildStylesXml(o.docLang)));
   zip.file("word/numbering.xml", num.xml());
-  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}<w:defaultTabStop w:val="720"/>${evenOddXml}${mirrorXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
-  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, evenOdd: !!evenOddXml, settingsNotes: settingsNotes + mirrorXml, fallbackXml: fallbackSettings }));
+  const trackXml = o.trackRevisions ? "<w:trackRevisions/>" : "";
+  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}${trackXml}<w:defaultTabStop w:val="720"/>${evenOddXml}${mirrorXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+  zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, evenOdd: !!evenOddXml, settingsNotes: settingsNotes + mirrorXml + trackXml, fallbackXml: fallbackSettings }));
   zip.file("docProps/core.xml", coreXml(props, now));
   zip.file("docProps/app.xml", appXml(props, o.appStats));
   if (customXmlStr) zip.file("docProps/custom.xml", customXmlStr);

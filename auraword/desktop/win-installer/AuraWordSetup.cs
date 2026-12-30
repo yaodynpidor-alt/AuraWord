@@ -737,8 +737,13 @@ namespace AuraWord.Installer
                     }
                     else
                     {
-                        LogUi(T("Бинарный файл AuraWord.exe не найден (требуются Node.js и Rust).", "AuraWord.exe not found (Node.js and Rust required)."), 72);
-                        _summaryLines.Add(T("AuraWord.exe не найден: установите Node.js LTS и Rust, затем перезапустите INSTALLER.bat.", "AuraWord.exe not found: install Node.js LTS and Rust, then re-run INSTALLER.bat."));
+                        string missingMsg = T(
+                            "Бинарный файл AuraWord.exe не найден (требуются Node.js LTS и Rust). Установка отменена.",
+                            "AuraWord.exe binary not found (Node.js LTS and Rust are required). Installation aborted."
+                        );
+                        LogUi(missingMsg, 72);
+                        _summaryLines.Add(missingMsg);
+                        throw new FileNotFoundException(missingMsg, installedMainExe);
                     }
                     Thread.Sleep(100);
 
@@ -893,7 +898,27 @@ namespace AuraWord.Installer
                 proc.Start();
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
-                proc.WaitForExit();
+                const int buildTimeoutMs = 1200000; // 20 minutes
+                bool exited = proc.WaitForExit(buildTimeoutMs);
+                if (!exited)
+                {
+                    try { proc.Kill(); } catch { }
+                    lock (sync)
+                    {
+                        lines.Add("[timeout] Build exceeded 20 minutes and was terminated.");
+                        _fullLogText = string.Join("\r\n", lines.ToArray());
+                    }
+                    try
+                    {
+                        File.WriteAllText(Path.Combine(_baseDir, "AuraWord-build-error.log"), _fullLogText, Encoding.UTF8);
+                    }
+                    catch { }
+                    throw new TimeoutException(T(
+                        "Превышено время ожидания сборки AuraWord.exe (20 мин). Проверьте AuraWord-build-error.log.",
+                        "AuraWord.exe build timed out after 20 minutes. Check AuraWord-build-error.log."
+                    ));
+                }
+                proc.WaitForExit(); // flush async output/error buffers
 
                 lock (sync)
                 {

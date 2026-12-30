@@ -260,7 +260,8 @@ export function runMacroSteps(root: HTMLElement, macro: MacroEntry): string {
       summary += `Обновлено заголовков: ${hs.length}. `;
     } else if (st === "insertDate") {
       const p = document.createElement("p");
-      p.textContent = new Date().toLocaleString("ru-RU");
+      const loc = (typeof document !== "undefined" ? document.documentElement.lang : "") || undefined;
+      p.textContent = new Date().toLocaleString(loc);
       root.appendChild(p);
       summary += "Дата вставлена. ";
     } else if (st === "removeEmptyParas") {

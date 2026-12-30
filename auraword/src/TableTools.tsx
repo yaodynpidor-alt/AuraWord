@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Ed } from "./useEditor";
 import { buildCellGrid, type CellPos } from "./tableGrid";
+import { tr, useUiLang } from "./i18n";
 
 interface Props {
   editorRef: React.RefObject<HTMLDivElement | null>;
@@ -74,6 +75,7 @@ function normalizeColWidths(table: HTMLTableElement) {
 }
 
 export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selectedTable }: Props) {
+  const uiLang = useUiLang();
   const [hoverTable, setHoverTable] = useState<HTMLTableElement | null>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const [guide, setGuide] = useState<{ kind: "col" | "row"; pos: number; a: number; len: number } | null>(null);
@@ -403,8 +405,8 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
         type="button"
         className={"tbl-handle" + (isSel ? " is-sel" : "")}
         style={{ left: Math.max(4, rect.left - 22), top: Math.max(4, rect.top - 22) }}
-        title="Выделить таблицу (Delete / Backspace — удалить)"
-        aria-label="Выделить таблицу"
+        title={tr(uiLang, "Выделить таблицу (Delete / Backspace — удалить)")}
+        aria-label={tr(uiLang, "Выделить таблицу")}
         onMouseDown={selectEntireTable}
       >
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
@@ -415,10 +417,10 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
         type="button"
         className="tbl-add-row"
         style={{ left: Math.max(4, rect.left + rect.width / 2 - 48), top: rect.bottom + 4 }}
-        title="Добавить строку в конец таблицы"
+        title={tr(uiLang, "Добавить строку в конец таблицы")}
         onMouseDown={addRowAtEnd}
       >
-        + Строка
+        + {tr(uiLang, "Строка")}
       </button>
       {guide && (
         <div

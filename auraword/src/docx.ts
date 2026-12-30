@@ -11,14 +11,64 @@ import { resolve, toSVG } from "./smartart/render";
 import type { DocxSmartArtMode } from "./types";
 
 export type { DocxSmartArtMode };
-export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; titlePg?: boolean; evenAndOddHeaders?: boolean; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; colWidthsCm?: number[]; colSpacingCm?: number; colSep?: boolean; bgColor?: string; borders?: boolean; pageBorderCfg?: import("./types").PageBorderConfig; lineNumbers?: boolean; lineNumRestart?: "continuous" | "newPage" | "newSection"; lineNumCountBy?: number; lineNumDistCm?: number; pageNumStart?: number; gutter?: number; mirrorMargins?: boolean; smartArtMode?: DocxSmartArtMode }
+export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; titlePg?: boolean; evenAndOddHeaders?: boolean; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; colWidthsCm?: number[]; colSpacingCm?: number; colSep?: boolean; bgColor?: string; borders?: boolean; pageBorderCfg?: import("./types").PageBorderConfig; lineNumbers?: boolean; lineNumRestart?: "continuous" | "newPage" | "newSection"; lineNumCountBy?: number; lineNumDistCm?: number; pageNumStart?: number; gutter?: number; mirrorMargins?: boolean; smartArtMode?: DocxSmartArtMode; docLang?: string; trackRevisions?: boolean }
 const toBuf = async (b: unknown): Promise<ArrayBuffer | Uint8Array> => (b instanceof Blob ? b.arrayBuffer() : (b as Uint8Array));
+
+async function rasterizeSvgToPng(svgXml: string, w: number, h: number): Promise<Uint8Array | undefined> {
+  if (typeof document === "undefined" || typeof Image === "undefined") return undefined;
+  try {
+    let withNs = /xmlns=/.test(svgXml) ? svgXml : svgXml.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+    if (!/xmlns:xlink=/.test(withNs)) withNs = withNs.replace("<svg", '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+    let pad = 0;
+    const vb = /viewBox="([^"]+)"/.exec(withNs);
+    const nums = vb ? vb[1].trim().split(/[\s,]+/).map(Number) : [];
+    const vw = nums.length === 4 && nums.every(Number.isFinite) ? nums[2] : w;
+    const vh = nums.length === 4 && nums.every(Number.isFinite) ? nums[3] : h;
+    if (/skewX\(-9\)/.test(withNs)) {
+      pad = Math.max(28, Math.ceil(vh * 0.18 + vw * 0.08));
+    } else if (/rotate\(-2\.5/.test(withNs)) {
+      pad = Math.max(24, Math.ceil(Math.hypot(vw, vh) * 0.03 + 14));
+    } else if (/overflow="visible"|class="sa-svg"|<feDropShadow|<feGaussianBlur/.test(withNs)) {
+      pad = 22;
+    }
+    if (pad > 0) {
+      if (nums.length === 4 && nums.every(Number.isFinite) && vb) {
+        withNs = withNs.replace(vb[0], `viewBox="${nums[0] - pad} ${nums[1] - pad} ${nums[2] + pad * 2} ${nums[3] + pad * 2}"`);
+      }
+      withNs = withNs.replace(/width="[\d.]+"/, `width="${Math.round(w + pad * 2)}"`).replace(/height="[\d.]+"/, `height="${Math.round(h + pad * 2)}"`);
+    }
+    const b64 = btoa(unescape(encodeURIComponent(withNs)));
+    const url = `data:image/svg+xml;base64,${b64}`;
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    const scale = 2;
+    const cw = Math.max(24, Math.min(2400, Math.round((w + pad * 2) * scale)));
+    const ch = Math.max(24, Math.min(2400, Math.round((h + pad * 2) * scale)));
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.drawImage(img, 0, 0, cw, ch);
+    const pngUrl = canvas.toDataURL("image/png");
+    const bin = atob(pngUrl.slice(pngUrl.indexOf(",") + 1));
+    const out = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
+    return out;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Export SmartArt in one of 3 honest DOCX modes:
  *  - "office": native ECMA-376 diagram parts (data/layout/quickStyle/colors/drawing + proper .rels)
  *  - "compat": portable editable grouped shapes (<wpg:wgp>/<wps:wsp>) + recoverable AuraWord JSON part
- *  - "visual": valid <mc:AlternateContent> with Choice (native SmartArt) and Fallback (embedded SVG, zero duplicate rendering) */
-export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: DocxSmartArtMode = "office"): string | null {
+ *  - "visual": valid <mc:AlternateContent> with Choice (native SmartArt) and Fallback (PNG raster + embedded SVG asvg:svgBlip) */
+export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: DocxSmartArtMode = "office", docLang = "ru-RU", pngMap?: Map<string, Uint8Array>): string | null {
   const m = readSA(el);
   if (!m) return null;
   if (mode === "compat") {
@@ -36,7 +86,7 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
     const modelJson = JSON.stringify({ ...m, imp: undefined });
     pkg.addFile(`word/diagrams/auraword_sa${n}.json`, modelJson);
     pkg.addContentType(`/word/diagrams/auraword_sa${n}.json`, "application/json");
-    return portableGroupRun(m, pkg.nextDocPrId(), imgRel);
+    return portableGroupRun(m, pkg.nextDocPrId(), imgRel, docLang);
   }
   const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
   pkg.addFile(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
@@ -57,7 +107,7 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
     pkg.addFile(`word/diagrams/drawing${n}.xml`, m.imp!.drawing!);
     if (m.imp!.drawingRels) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, m.imp!.drawingRels);
   } else {
-    pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m, imgRel));
+    pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m, imgRel, docLang));
     if (imgRels.length) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${imgRels.join("")}</Relationships>`);
   }
   pkg.addContentType(`/word/diagrams/data${n}.xml`, CT.data); pkg.addContentType(`/word/diagrams/layout${n}.xml`, CT.layout);
@@ -66,16 +116,24 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
   // Per ECMA-376 OPC, dsp:dataModelExt/@relId inside word/diagrams/data{n}.xml MUST resolve via word/diagrams/_rels/data{n}.xml.rels!
   const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };
   const dRel = "rId1";
-  pkg.addFile(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
+  pkg.addFile(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel, docLang));
   pkg.addFile(`word/diagrams/_rels/data${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${dRel}" Type="${REL.drawing}" Target="drawing${n}.xml"/></Relationships>`);
-  const choiceRun = inlineDrawingRun(m, ids, pkg.nextDocPrId());
+  const choiceRun = inlineDrawingRun(m, ids, pkg.nextDocPrId(), docLang);
   if (mode === "visual") {
     const svgName = `safallback${n}.svg`;
     const svgContent = toSVG(resolve(m, { exportMode: true }), m.uid, { selectable: false });
     pkg.addFile(`word/media/${svgName}`, svgContent);
     pkg.addContentType(`/word/media/${svgName}`, "image/svg+xml");
     const svgRel = pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${svgName}`);
-    const fallbackRun = svgFallbackDrawingRun(m, svgRel, pkg.nextDocPrId());
+    const pngBytes = pngMap?.get(`sa:${n}`) ?? pngMap?.get(el.getAttribute("data-aw-raster-key") || "");
+    let pngRel: string | undefined;
+    if (pngBytes && pngBytes.length > 0) {
+      const pngName = `safallback${n}.png`;
+      pkg.addFile(`word/media/${pngName}`, pngBytes);
+      pkg.addContentType(`/word/media/${pngName}`, "image/png");
+      pngRel = pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${pngName}`);
+    }
+    const fallbackRun = svgFallbackDrawingRun(m, svgRel, pkg.nextDocPrId(), pngRel, docLang);
     return alternateContentRun(choiceRun, fallbackRun);
   }
   return choiceRun;
@@ -86,7 +144,57 @@ export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blo
   try {
     let n = 0;
     const mode = o.smartArtMode ?? "office";
-    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, headerFirst: o.headerFirst, footerFirst: o.footerFirst, headerEven: o.headerEven, footerEven: o.footerEven, titlePg: o.titlePg, evenAndOddHeaders: o.evenAndOddHeaders, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, colWidthsCm: o.colWidthsCm, colSpacingCm: o.colSpacingCm, colSep: o.colSep, bgColor: o.bgColor, borders: o.borders, pageBorderCfg: o.pageBorderCfg, lineNumbers: o.lineNumbers, lineNumRestart: o.lineNumRestart, lineNumCountBy: o.lineNumCountBy, lineNumDistCm: o.lineNumDistCm, pageNumStart: o.pageNumStart, gutter: o.gutter, mirrorMargins: o.mirrorMargins }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n, mode) });
+    const docLang = o.docLang ?? "ru-RU";
+    const svgPngMap = new Map<string, Uint8Array>();
+    // Browser pre-pass: rasterize SmartArt fallbacks, charts, and SVG icons into crisp 2x PNGs for universal Word/WPS/LibreOffice/Docs parity
+    if (typeof document !== "undefined") {
+      if (mode === "visual") {
+        let idx = 0;
+        for (const el of Array.from(root.querySelectorAll<HTMLElement>(".smartart"))) {
+          idx++;
+          const m = readSA(el);
+          if (!m) continue;
+          const svg = toSVG(resolve(m, { exportMode: true }), m.uid, { selectable: false });
+          const png = await rasterizeSvgToPng(svg, m.w, m.h);
+          if (png) {
+            const key = `sa:${idx}`;
+            el.setAttribute("data-aw-raster-key", key);
+            svgPngMap.set(key, png);
+          }
+        }
+      }
+      let ci = 0;
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>(".aw-chart"))) {
+        const svg = el.querySelector("svg");
+        if (!svg) continue;
+        const vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+        const w = parseFloat(el.style?.width || "") || parseFloat(svg.getAttribute("width") || "") || (vb.length === 4 ? vb[2] : 480);
+        const h = parseFloat(el.style?.height || "") || parseFloat(svg.getAttribute("height") || "") || (vb.length === 4 ? vb[3] : 280);
+        const png = await rasterizeSvgToPng(svg.outerHTML, w, h);
+        if (png) {
+          const key = `chart:${++ci}`;
+          el.setAttribute("data-aw-raster-key", key);
+          svgPngMap.set(key, png);
+        }
+      }
+      let ii = 0;
+      for (const img of Array.from(root.querySelectorAll<HTMLImageElement>("img"))) {
+        const src = img.getAttribute("src") || "";
+        const d = dataUrl(src);
+        if (!d || d.ext !== "svg") continue;
+        const svgText = new TextDecoder().decode(d.bytes);
+        const w = parseFloat(img.style?.width || "") || parseFloat(img.getAttribute("width") || "") || 48;
+        const h = parseFloat(img.style?.height || "") || parseFloat(img.getAttribute("height") || "") || w;
+        const png = await rasterizeSvgToPng(svgText, w, h);
+        if (png) {
+          const key = `svgimg:${++ii}`;
+          img.setAttribute("data-aw-raster-key", key);
+          svgPngMap.set(key, png);
+          svgPngMap.set(src, png);
+        }
+      }
+    }
+    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, headerFirst: o.headerFirst, footerFirst: o.footerFirst, headerEven: o.headerEven, footerEven: o.footerEven, titlePg: o.titlePg, evenAndOddHeaders: o.evenAndOddHeaders, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, colWidthsCm: o.colWidthsCm, colSpacingCm: o.colSpacingCm, colSep: o.colSep, bgColor: o.bgColor, borders: o.borders, pageBorderCfg: o.pageBorderCfg, lineNumbers: o.lineNumbers, lineNumRestart: o.lineNumRestart, lineNumCountBy: o.lineNumCountBy, lineNumDistCm: o.lineNumDistCm, pageNumStart: o.pageNumStart, gutter: o.gutter, mirrorMargins: o.mirrorMargins, docLang, trackRevisions: o.trackRevisions, svgPngMap }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n, mode, docLang, svgPngMap) });
     const blob = new Blob([r.data as BlobPart], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats, ledger: r.ledger };
   } catch (e) {

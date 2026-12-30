@@ -3,7 +3,8 @@ import { topShape, readShape } from "./shapes/model";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { FONTS, SIZES, STYLES } from "./useEditor";
-import { PALETTE, Sq } from "./ui";
+import { PALETTE, Sq, formatGlyphs } from "./ui";
+import { tr, useUiLang } from "./i18n";
 import { CM, type AppCtx, type MenuEntry } from "./types";
 import { cellsOfSelection as ribbonCellsOfSelection, openParagraphDialog, tableOp } from "./Ribbon";
 import { fontDialog } from "./dialogs";
@@ -17,6 +18,7 @@ import { htmlToMarkdown, markdownToHtml } from "./markdown";
 
 /* =============================== menu component =============================== */
 function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPlace, minTop = 4 }: { items: MenuEntry[]; x: number; y: number; onClose: () => void; closeAll?: () => void; depth?: number; parentRef?: React.RefObject<HTMLDivElement | null>; side?: { left: number; right: number }; onPlace?: (left: number, top: number) => void; minTop?: number }) {
+  const uiLang = useUiLang();
   const isRef = items.some((it) => !("sep" in it) && it.ref);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: -9999, top: -9999 });
@@ -55,14 +57,15 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPl
       <div ref={ref} className={"ctx-menu" + (isRef ? " ref" : "")} tabIndex={-1} role="menu" style={{ left: pos.left, top: pos.top, maxHeight: `calc(100vh - ${Math.max(minTop, 4) + 4}px)` }} onKeyDown={key} onMouseDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
         {items.map((it, i) => {
           if ("sep" in it) return <div key={i} className="ctx-sep" role="separator" />;
-          if (it.header) return <div key={i} className="ctx-head">{it.label}</div>;
-          if (it.swatches) return <div key={i} className="ctx-swatches" role="group">{it.swatches.map((s) => <button key={s.color + s.title} className="color-cell" title={s.title} aria-label={s.title} style={{ background: s.color }} onClick={() => { (closeAll ?? onClose)(); s.onPick(); }} />)}</div>;
+          if (it.header) return <div key={i} className="ctx-head">{typeof it.label === "string" ? tr(uiLang, it.label) : it.label}</div>;
+          if (it.swatches) return <div key={i} className="ctx-swatches" role="group">{it.swatches.map((s) => <button key={s.color + s.title} className="color-cell" title={tr(uiLang, s.title)} aria-label={tr(uiLang, s.title)} style={{ background: s.color }} onClick={() => { (closeAll ?? onClose)(); s.onPick(); }} />)}</div>;
+          const lbl = typeof it.label === "string" ? tr(uiLang, it.label) : it.label;
           return (
-            <div key={i} role="menuitem" title={typeof it.label === "string" ? it.label : undefined} aria-disabled={it.disabled} aria-haspopup={it.sub ? "menu" : undefined} className={"ctx-item" + (active === i ? " active" : "") + (it.disabled ? " disabled" : "") + (it.danger ? " danger" : "")}
+            <div key={i} role="menuitem" title={typeof lbl === "string" ? lbl : undefined} aria-disabled={it.disabled} aria-haspopup={it.sub ? "menu" : undefined} className={"ctx-item" + (active === i ? " active" : "") + (it.disabled ? " disabled" : "") + (it.danger ? " danger" : "")}
               onMouseEnter={() => { if (!it.disabled) { setActive(i); setOpen(it.sub ? i : null); ref.current?.focus({ preventScroll: true }); } }} onClick={() => act(i)}>
               <span className="ci">{it.icon ? <Icon name={it.icon} size={16} color={it.danger ? "#c4314b" : "#424242"} /> : it.checked ? <Icon name="check" size={14} /> : null}</span>
-              <span className="cl">{it.label}</span>
-              {it.hint && <span className="ch">{it.hint}</span>}
+              <span className="cl">{lbl}</span>
+              {it.hint && <span className="ch">{tr(uiLang, it.hint)}</span>}
               {it.sub && isRef && <span className="cdiv" />}{it.sub && <Icon name="chevR" size={isRef ? 13 : 12} color="#616161" className="cc" />}
             </div>
           );
@@ -96,7 +99,9 @@ const MINI_H = 74;
 /* =============================== mini toolbar =============================== */
 /** Mini Toolbar — 302px wide (exact match to .ctx-menu.ref), compact 2-row Fluent layout. */
 export function MiniToolbar({ c, x, y }: { c: AppCtx; x: number; y: number }) {
-  const { ed } = c, f = ed.fmt;
+  const { ed, uiLang } = c, f = ed.fmt;
+  const g = formatGlyphs(uiLang);
+  const L = (s: string) => tr(uiLang, s);
   const ref = useRef<HTMLDivElement>(null);
   const [p, setP] = useState({ left: x, top: y });
   const [open, setOpen] = useState<string | null>(null);
@@ -127,44 +132,44 @@ export function MiniToolbar({ c, x, y }: { c: AppCtx; x: number; y: number }) {
       style={{ left: p.left, top: p.top }}
       onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("select,input")) e.preventDefault(); }}
       role="toolbar"
-      aria-label="Мини-панель инструментов"
+      aria-label={L("Мини-панель инструментов")}
     >
       <div className="mt-row">
         <div className="mt-combo">
-          <label className="mt-cell mt-font" title="Шрифт">
+          <label className="mt-cell mt-font" title={L("Шрифт")}>
             <span className="mt-txt">{fontShown}</span>
             <Icon name="chevD" size={11} color="#616161" sw={1.1} />
-            <select aria-label="Шрифт" value={FONTS.find((q) => q.label === f.font)?.label ?? ""} onChange={(e) => { const fo = FONTS.find((q) => q.label === e.target.value); if (fo) ed.setFont(fo.stack); }}>
+            <select aria-label={L("Шрифт")} value={FONTS.find((q) => q.label === f.font)?.label ?? ""} onChange={(e) => { const fo = FONTS.find((q) => q.label === e.target.value); if (fo) ed.setFont(fo.stack); }}>
               {!FONTS.some((q) => q.label === f.font) && <option value="">{f.font}</option>}
               {FONTS.map((q) => <option key={q.label}>{q.label}</option>)}
             </select>
           </label>
-          <label className="mt-cell mt-size" title="Размер шрифта">
+          <label className="mt-cell mt-size" title={L("Размер шрифта")}>
             <span className="mt-txt">{f.size}</span>
             <Icon name="chevD" size={11} color="#616161" sw={1.1} />
-            <select aria-label="Размер шрифта" value={String(f.size)} onChange={(e) => ed.setSize(+e.target.value)}>
+            <select aria-label={L("Размер шрифта")} value={String(f.size)} onChange={(e) => ed.setSize(+e.target.value)}>
               {!SIZES.includes(f.size) && <option>{f.size}</option>}
               {SIZES.map((q) => <option key={q}>{q}</option>)}
             </select>
           </label>
         </div>
-        <button className="mt-b" title="Увеличить размер" aria-label="Увеличить размер" onClick={() => ed.bumpSize(1)}><Icon name="grow" size={15} color="#242424" /></button>
-        <button className="mt-b" title="Уменьшить размер" aria-label="Уменьшить размер" onClick={() => ed.bumpSize(-1)}><Icon name="shrink" size={15} color="#242424" /></button>
+        <button className="mt-b" title={L("Увеличить размер")} aria-label={L("Увеличить размер")} onClick={() => ed.bumpSize(1)}><Icon name="grow" size={15} color="#242424" /></button>
+        <button className="mt-b" title={L("Уменьшить размер")} aria-label={L("Уменьшить размер")} onClick={() => ed.bumpSize(-1)}><Icon name="shrink" size={15} color="#242424" /></button>
         <div className="mt-split">
-          <button className="mt-b mt-main" title="Цвет шрифта" aria-label="Цвет шрифта" onClick={() => ed.exec("foreColor", lastFont)}>
+          <button className="mt-b mt-main" title={L("Цвет шрифта")} aria-label={L("Цвет шрифта")} onClick={() => ed.exec("foreColor", lastFont)}>
             <Icon name="fontColor" size={15} color="#242424" />
             <span className="mt-bar" style={{ background: lastFont }} />
           </button>
-          <button className="mt-b mt-chev" title="Цвета шрифта" aria-label="Цвета шрифта" onClick={() => setOpen(open === "fc" ? null : "fc")}>
+          <button className="mt-b mt-chev" title={L("Цвета шрифта")} aria-label={L("Цвета шрифта")} onClick={() => setOpen(open === "fc" ? null : "fc")}>
             <Icon name="chevD" size={10} color="#616161" sw={1.1} />
           </button>
           {palettePop("fc", (col) => { setLastFont(col); ed.exec("foreColor", col); })}
         </div>
         <div className="mt-split">
-          <button className="mt-b mt-main" title="Цвет выделения" aria-label="Цвет выделения" onClick={() => ed.exec("hiliteColor", lastHl)}>
+          <button className="mt-b mt-main" title={L("Цвет выделения")} aria-label={L("Цвет выделения")} onClick={() => ed.exec("hiliteColor", lastHl)}>
             <Icon name="mtHighlight" size={15} />
           </button>
-          <button className="mt-b mt-chev" title="Цвета выделения" aria-label="Цвета выделения" onClick={() => setOpen(open === "hl" ? null : "hl")}>
+          <button className="mt-b mt-chev" title={L("Цвета выделения")} aria-label={L("Цвета выделения")} onClick={() => setOpen(open === "hl" ? null : "hl")}>
             <Icon name="chevD" size={10} color="#616161" sw={1.1} />
           </button>
           {palettePop("hl", (col) => { setLastHl(col); ed.exec("hiliteColor", col); })}
@@ -172,46 +177,46 @@ export function MiniToolbar({ c, x, y }: { c: AppCtx; x: number; y: number }) {
       </div>
 
       <div className="mt-row">
-        <button className={"mt-b mt-ch" + (f.bold ? " on" : "")} title="Полужирный" aria-label="Полужирный" aria-pressed={f.bold || undefined} onClick={() => ed.exec("bold")}><b>Ж</b></button>
-        <button className={"mt-b mt-ch" + (f.italic ? " on" : "")} title="Курсив" aria-label="Курсив" aria-pressed={f.italic || undefined} onClick={() => ed.exec("italic")}><i>К</i></button>
-        <button className={"mt-b mt-ch" + (f.underline ? " on" : "")} title="Подчёркнутый" aria-label="Подчёркнутый" aria-pressed={f.underline || undefined} onClick={() => ed.exec("underline")}><u>Ч</u></button>
-        <button className={"mt-b mt-ch" + (f.strike ? " on" : "")} title="Зачёркнутый" aria-label="Зачёркнутый" aria-pressed={f.strike || undefined} onClick={() => ed.exec("strikeThrough")}><s>ab</s></button>
-        <button className="mt-b" title="Формат по образцу" aria-label="Формат по образцу" onClick={() => ed.startPainter()}><Icon name="mtBrush" size={15} /></button>
+        <button className={"mt-b mt-ch" + (f.bold ? " on" : "")} title={L("Полужирный")} aria-label={L("Полужирный")} aria-pressed={f.bold || undefined} onClick={() => ed.exec("bold")}><b>{g.bold}</b></button>
+        <button className={"mt-b mt-ch" + (f.italic ? " on" : "")} title={L("Курсив")} aria-label={L("Курсив")} aria-pressed={f.italic || undefined} onClick={() => ed.exec("italic")}><i>{g.italic}</i></button>
+        <button className={"mt-b mt-ch" + (f.underline ? " on" : "")} title={L("Подчёркнутый")} aria-label={L("Подчёркнутый")} aria-pressed={f.underline || undefined} onClick={() => ed.exec("underline")}><u>{g.underline}</u></button>
+        <button className={"mt-b mt-ch" + (f.strike ? " on" : "")} title={L("Зачёркнутый")} aria-label={L("Зачёркнутый")} aria-pressed={f.strike || undefined} onClick={() => ed.exec("strikeThrough")}><s>ab</s></button>
+        <button className="mt-b" title={L("Формат по образцу")} aria-label={L("Формат по образцу")} onClick={() => ed.startPainter()}><Icon name="mtBrush" size={15} /></button>
         <span className="mt-sep" />
         <div className="mt-split">
-          <button className={"mt-b mt-main" + (f.ul ? " on" : "")} title="Маркеры" aria-label="Маркеры" aria-pressed={f.ul || undefined} onClick={() => ed.exec("insertUnorderedList")}>
+          <button className={"mt-b mt-main" + (f.ul ? " on" : "")} title={L("Маркеры")} aria-label={L("Маркеры")} aria-pressed={f.ul || undefined} onClick={() => ed.exec("insertUnorderedList")}>
             <Icon name="mtBullets" size={15} color="#242424" />
           </button>
-          <button className="mt-b mt-chev" title="Варианты списков" aria-label="Варианты списков" onClick={() => setOpen(open === "ul" ? null : "ul")}>
+          <button className="mt-b mt-chev" title={L("Варианты списков")} aria-label={L("Варианты списков")} onClick={() => setOpen(open === "ul" ? null : "ul")}>
             <Icon name="chevD" size={10} color="#616161" sw={1.1} />
           </button>
           {open === "ul" && (
             <div className="mt-menu" style={{ width: 196 }}>
-              <button className="menu-item" onClick={() => { ed.exec("insertUnorderedList"); setOpen(null); }}><span className="mi-label">Маркированный список</span></button>
-              <button className="menu-item" onClick={() => { ed.exec("insertOrderedList"); setOpen(null); }}><span className="mi-label">Нумерованный список</span></button>
+              <button className="menu-item" onClick={() => { ed.exec("insertUnorderedList"); setOpen(null); }}><span className="mi-label">{L("Маркированный список")}</span></button>
+              <button className="menu-item" onClick={() => { ed.exec("insertOrderedList"); setOpen(null); }}><span className="mi-label">{L("Нумерованный список")}</span></button>
             </div>
           )}
         </div>
-        <button className={"mt-b" + (f.ol ? " on" : "")} title="Нумерация" aria-label="Нумерация" aria-pressed={f.ol || undefined} onClick={() => ed.exec("insertOrderedList")}><Icon name="numbering" size={15} color="#242424" /></button>
+        <button className={"mt-b" + (f.ol ? " on" : "")} title={L("Нумерация")} aria-label={L("Нумерация")} aria-pressed={f.ol || undefined} onClick={() => ed.exec("insertOrderedList")}><Icon name="numbering" size={15} color="#242424" /></button>
         <span className="mt-sep" />
         <div className="mt-split">
-          <button className="mt-b mt-main" title="Стили" aria-label="Стили" onClick={() => setOpen(open === "st" ? null : "st")}>
+          <button className="mt-b mt-main" title={L("Стили")} aria-label={L("Стили")} onClick={() => setOpen(open === "st" ? null : "st")}>
             <Icon name="mtStyles" size={15} />
           </button>
-          <button className="mt-b mt-chev" title="Выбрать стиль" aria-label="Выбрать стиль" onClick={() => setOpen(open === "st" ? null : "st")}>
+          <button className="mt-b mt-chev" title={L("Выбрать стиль")} aria-label={L("Выбрать стиль")} onClick={() => setOpen(open === "st" ? null : "st")}>
             <Icon name="chevD" size={10} color="#616161" sw={1.1} />
           </button>
           {open === "st" && (
             <div className="mt-menu mt-right" style={{ width: 200, maxHeight: 280, overflowY: "auto" }}>
               {STYLES.map((q) => (
                 <button key={q.id} className="menu-item" onClick={() => { c.ed.applyStyle(q.id); setOpen(null); }}>
-                  <span className="mi-label">{q.label}</span>
+                  <span className="mi-label">{L(q.label)}</span>
                 </button>
               ))}
             </div>
           )}
         </div>
-        <button className="mt-b" title="Создать примечание" aria-label="Создать примечание" onClick={() => c.addComment()}><Icon name="ctxComment" size={15} color="#242424" /></button>
+        <button className="mt-b" title={L("Создать примечание")} aria-label={L("Создать примечание")} onClick={() => c.addComment()}><Icon name="ctxComment" size={15} color="#242424" /></button>
       </div>
     </div>
   );

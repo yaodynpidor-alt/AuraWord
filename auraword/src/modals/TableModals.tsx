@@ -448,7 +448,7 @@ export function TableFormulaModal({ c, onClose }: { c: AppCtx; onClose: () => vo
     let formatted = "";
     if (numFmt === "0") formatted = String(Math.round(res));
     else if (numFmt === "0.00") formatted = res.toFixed(2);
-    else if (numFmt === "#,##0.00") formatted = res.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    else if (numFmt === "#,##0.00") formatted = res.toLocaleString(c.uiLang || (typeof document !== "undefined" ? document.documentElement.lang : "") || undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     else if (numFmt === "0%") formatted = (res * 100).toFixed(1) + "%";
 
     c.ed.batch(() => {

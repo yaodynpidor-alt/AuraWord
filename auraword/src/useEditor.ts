@@ -675,7 +675,7 @@ export function useEditor(toast: (m: string) => void) {
       id: "c-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
       text,
       html,
-      time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
+      time: new Date().toLocaleTimeString((typeof document !== "undefined" ? document.documentElement.lang : "") || undefined, { hour: "2-digit", minute: "2-digit" }),
     };
     setClipboardItems((prev) => {
       if (prev[0] && prev[0].text === text && prev[0].html === html) return prev;

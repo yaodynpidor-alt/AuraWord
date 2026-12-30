@@ -29,7 +29,31 @@ export const REL = {
 const URN = "urn:microsoft.com/office/officeart/2005/8";
 const EMU = 9525;
 const X = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const hex = (c: string) => c.replace("#", "").toUpperCase();
+const hex = (c: string) => {
+  const s = (c || "").trim();
+  let m = /^#?([0-9a-f]{6})$/i.exec(s);
+  if (m) return m[1].toUpperCase();
+  m = /^#?([0-9a-f]{3})$/i.exec(s);
+  if (m) return m[1].split("").map((ch) => ch + ch).join("").toUpperCase();
+  m = /^rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/i.exec(s);
+  if (m) return [m[1], m[2], m[3]].map((v) => Math.max(0, Math.min(255, +v)).toString(16).padStart(2, "0")).join("").toUpperCase();
+  return "4472C4";
+};
+const norm360 = (d: number) => ((Math.round((Number.isFinite(d) ? d : 0) * 60000) % 21600000) + 21600000) % 21600000;
+const darkenHex = (c: string, factor = 0.65) => {
+  const h = hex(c);
+  const n = parseInt(h, 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * factor))).toString(16).padStart(2, "0"));
+  return ch.join("").toUpperCase();
+};
+const SA_VALID_MATS = new Set(["legacyMatte", "legacyPlastic", "legacyMetal", "legacyWireframe", "matte", "plastic", "metal", "warmMatte", "translucentPowder", "powder", "dkEdge", "softEdge", "clear", "flat", "softmetal"]);
+const materialOfStyle = (styleId?: string) => {
+  if (styleId === "metal") return "metal";
+  if (styleId === "powder") return "powder";
+  if (styleId === "polished" || styleId === "cartoon") return "plastic";
+  if (styleId === "flat") return "flat";
+  return "matte";
+};
 const guid = (seed: string) => {
   let h1 = 0x811c9dc5, h2 = 0x1b873593;
   for (let i = 0; i < seed.length; i++) { h1 = Math.imul(h1 ^ seed.charCodeAt(i), 16777619); h2 = Math.imul(h2 + seed.charCodeAt(i), 2654435761); }
@@ -88,19 +112,24 @@ function nodeSpPr(n: SANode): string {
   if (n.fx?.soft) fx.push(`<a:softEdge rad="${Math.round(n.fx.soft * 12700)}"/>`);
   if (n.fx?.reflection) fx.push(`<a:reflection blurRad="6350" stA="${Math.round((n.fx.reflAlpha ?? 0.5) * 100000)}" endA="300" endPos="55000" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>`);
   if (fx.length) parts.push(`<a:effectLst>${fx.join("")}</a:effectLst>`); // schema order: outerShdw, innerShdw, glow, reflection, softEdge — keep one effectLst
-  if (n.fx?.rotX || n.fx?.rotY || n.fx?.rotZ) {
-    parts.push(`<a:scene3d><a:camera prst="${n.fx.persp ? "perspectiveFront" : "orthographicFront"}"><a:rot lat="${Math.round((n.fx.rotX ?? 0) * 60000)}" lon="${Math.round((n.fx.rotY ?? 0) * 60000)}" rev="${Math.round((n.fx.rotZ ?? 0) * 60000)}"/></a:camera><a:lightRig rig="threePt" dir="t"/></a:scene3d>`);
+  if (n.fx?.rotX || n.fx?.rotY || n.fx?.rotZ || n.fx?.bevel || n.fx?.depth || n.fx?.persp) {
+    const hasPersp = !!n.fx?.persp;
+    const cam = hasPersp
+      ? `<a:camera prst="perspectiveFront" fov="${Math.max(60000, Math.min(10800000, Math.round((n.fx.persp ?? 45) * 60000)))}"><a:rot lat="${norm360(n.fx.rotX ?? 0)}" lon="${norm360(n.fx.rotY ?? 0)}" rev="${norm360(n.fx.rotZ ?? 0)}"/></a:camera>`
+      : `<a:camera prst="orthographicFront"><a:rot lat="${norm360(n.fx.rotX ?? 0)}" lon="${norm360(n.fx.rotY ?? 0)}" rev="${norm360(n.fx.rotZ ?? 0)}"/></a:camera>`;
+    parts.push(`<a:scene3d>${cam}<a:lightRig rig="threePt" dir="t"/></a:scene3d>`);
   }
   if (n.fx?.bevel || n.fx?.depth) {
     const bev = n.fx.bevel ? `<a:bevelT w="${n.fx.bevel === "hard" ? 127000 : 63500}" h="${n.fx.bevel === "hard" ? 127000 : 63500}" prst="${n.fx.bevel === "hard" ? "angle" : "circle"}"/>` : "";
     const ext = n.fx.depth ? ` extrusionH="${Math.round(n.fx.depth * 12700)}"` : "";
-    parts.push(`<a:sp3d${ext}>${bev}</a:sp3d>`);
+    const extClr = n.fx.depth && n.fill ? `<a:extrusionClr><a:srgbClr val="${darkenHex(n.fill, 0.62)}"/></a:extrusionClr>` : "";
+    parts.push(`<a:sp3d${ext} prstMaterial="matte">${bev}${extClr}</a:sp3d>`);
   }
   return parts.length ? `<dgm:spPr>${parts.join("")}</dgm:spPr>` : "<dgm:spPr/>";
 }
-function runProps(n: SANode): string {
+function runProps(n: SANode, lang = "ru-RU"): string {
   const t = n.tx ?? {};
-  const a = [`lang="ru-RU"`];
+  const a = [`lang="${X(lang)}"`];
   if (t.bold) a.push('b="1"'); if (t.italic) a.push('i="1"'); if (t.underline) a.push('u="sng"'); if (t.strike) a.push('strike="sngStrike"'); if (t.size) a.push(`sz="${Math.round(t.size * 75)}"`);
   const tfx = [
     t.shadow ? '<a:outerShdw blurRad="38100" dist="25400" dir="2700000"><a:prstClr val="black"><a:alpha val="45000"/></a:prstClr></a:outerShdw>' : "",
@@ -126,16 +155,18 @@ function pProps(n: SANode): string {
 }
 
 /* ---------------- export ---------------- */
-export function dataXml(m: SAModel, drawingRelId: string): string {
+export function dataXml(m: SAModel, drawingRelId: string, docLang = "ru-RU"): string {
   const L = layoutById(m.layout);
   const docId = guid("doc" + m.uid);
+  const lang = X(docLang || "ru-RU");
+  const phText = lang.toLowerCase().startsWith("ru") ? "[Текст]" : "[Text]";
   const pts: string[] = [], cx: string[] = [];
-  pts.push(`<dgm:pt modelId="${docId}" type="doc"><dgm:prSet loTypeId="${layoutUrn(m.layout)}" loCatId="${catOf(L.cat)}" qsTypeId="${styleUrn(m.style)}" qsCatId="simple" csTypeId="${colorsUrn(m.colors)}" csCatId="accent1" phldr="0"/><dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ru-RU"/></a:p></dgm:t></dgm:pt>`);
-  const empty = `<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ru-RU"/></a:p></dgm:t>`;
+  pts.push(`<dgm:pt modelId="${docId}" type="doc"><dgm:prSet loTypeId="${layoutUrn(m.layout)}" loCatId="${catOf(L.cat)}" qsTypeId="${styleUrn(m.style)}" qsCatId="simple" csTypeId="${colorsUrn(m.colors)}" csCatId="accent1" phldr="0"/><dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="${lang}"/></a:p></dgm:t></dgm:pt>`);
+  const empty = `<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="${lang}"/></a:p></dgm:t>`;
   const walk = (list: SANode[], parent: string) => list.forEach((n, i) => {
     const id = guid("n" + n.id), cxn = guid("c" + n.id), pt = guid("p" + n.id), st = guid("s" + n.id);
-    const paras = (n.text || "").split("\n").map((ln) => (ln ? `<a:p>${pProps(n)}<a:r>${runProps(n)}<a:t>${X(ln)}</a:t></a:r></a:p>` : `<a:p><a:endParaRPr lang="ru-RU"/></a:p>`)).join("");
-    pts.push(`<dgm:pt modelId="${id}"${n.asst ? ' type="asst"' : ""}><dgm:prSet${n.text ? "" : ' phldrT="[Текст]"'} custT="${n.tx?.size ? 1 : 0}"/>${nodeSpPr(n)}<dgm:t><a:bodyPr/><a:lstStyle/>${paras}</dgm:t></dgm:pt>`);
+    const paras = (n.text || "").split("\n").map((ln) => (ln ? `<a:p>${pProps(n)}<a:r>${runProps(n, docLang)}<a:t>${X(ln)}</a:t></a:r></a:p>` : `<a:p><a:endParaRPr lang="${lang}"/></a:p>`)).join("");
+    pts.push(`<dgm:pt modelId="${id}"${n.asst ? ' type="asst"' : ""}><dgm:prSet${n.text ? "" : ` phldrT="${phText}"`} custT="${n.tx?.size ? 1 : 0}"/>${nodeSpPr(n)}<dgm:t><a:bodyPr/><a:lstStyle/>${paras}</dgm:t></dgm:pt>`);
     pts.push(`<dgm:pt modelId="${pt}" type="parTrans" cxnId="${cxn}"><dgm:prSet/><dgm:spPr/>${empty}</dgm:pt>`);
     pts.push(`<dgm:pt modelId="${st}" type="sibTrans" cxnId="${cxn}"><dgm:prSet/><dgm:spPr/>${empty}</dgm:pt>`);
     cx.push(`<dgm:cxn modelId="${cxn}" srcId="${parent}" destId="${id}" srcOrd="${i}" destOrd="0" parTransId="${pt}" sibTransId="${st}"/>`);
@@ -146,7 +177,7 @@ export function dataXml(m: SAModel, drawingRelId: string): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:dataModel xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}"><dgm:ptLst>${pts.join("")}</dgm:ptLst><dgm:cxnLst>${cx.join("")}</dgm:cxnLst><dgm:bg/><dgm:whole/><dgm:extLst><a:ext uri="http://schemas.microsoft.com/office/drawing/2008/diagram"><dsp:dataModelExt xmlns:dsp="${NS.dsp}" relId="${drawingRelId}" minVer="http://schemas.openxmlformats.org/drawingml/2006/diagram"/></a:ext><a:ext uri="urn:auraword:smartart:1"><aw:model xmlns:aw="urn:auraword:smartart">${ext}</aw:model></a:ext></dgm:extLst></dgm:dataModel>`;
 }
 
-const DEFAULT_LAYOUT_BODY = `<dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="list" pri="400"/></dgm:catLst><dgm:sampData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="2"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="3"><dgm:prSet phldr="1"/></dgm:pt></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="4" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="5" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="3" srcOrd="2" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:sampData><dgm:styleData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="3" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="4" srcId="0" destId="2" srcOrd="1" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:styleData><dgm:clrData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/><dgm:pt modelId="3"/><dgm:pt modelId="4"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="5" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="7" srcId="0" destId="3" srcOrd="2" destOrd="0"/><dgm:cxn modelId="8" srcId="0" destId="4" srcOrd="3" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:clrData><dgm:layoutNode name="diagram"><dgm:varLst><dgm:dir/><dgm:resizeHandles val="exact"/></dgm:varLst><dgm:choose name="Name0"><dgm:if name="Name1" func="var" arg="dir" op="equ" val="norm"><dgm:alg type="snake"><dgm:param type="grDir" val="tL"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:if><dgm:else name="Name2"><dgm:alg type="snake"><dgm:param type="grDir" val="tR"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:else></dgm:choose><dgm:shape xmlns:r="${NS.r}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/><dgm:constr type="sp" refType="w" refFor="ch" refForName="sibTrans"/><dgm:constr type="primFontSz" for="ch" forName="node" op="equ" val="65"/></dgm:constrLst><dgm:ruleLst/><dgm:forEach name="Name3" axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:varLst><dgm:bulletEnabled val="1"/></dgm:varLst><dgm:alg type="tx"/><dgm:shape xmlns:r="${NS.r}" type="rect" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst><dgm:constr type="lMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="rMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="tMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="bMarg" refType="primFontSz" fact="0.3"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="9"/></dgm:ruleLst></dgm:layoutNode><dgm:forEach name="Name4" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans"><dgm:alg type="sp"/><dgm:shape xmlns:r="${NS.r}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>`;
+const DEFAULT_LAYOUT_BODY = `<dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="list" pri="400"/></dgm:catLst><dgm:sampData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="2"><dgm:prSet phldr="1"/></dgm:pt><dgm:pt modelId="3"><dgm:prSet phldr="1"/></dgm:pt></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="4" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="5" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="3" srcOrd="2" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:sampData><dgm:styleData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="3" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="4" srcId="0" destId="2" srcOrd="1" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:styleData><dgm:clrData><dgm:dataModel><dgm:ptLst><dgm:pt modelId="0" type="doc"/><dgm:pt modelId="1"/><dgm:pt modelId="2"/><dgm:pt modelId="3"/><dgm:pt modelId="4"/></dgm:ptLst><dgm:cxnLst><dgm:cxn modelId="5" srcId="0" destId="1" srcOrd="0" destOrd="0"/><dgm:cxn modelId="6" srcId="0" destId="2" srcOrd="1" destOrd="0"/><dgm:cxn modelId="7" srcId="0" destId="3" srcOrd="2" destOrd="0"/><dgm:cxn modelId="8" srcId="0" destId="4" srcOrd="3" destOrd="0"/></dgm:cxnLst><dgm:bg/><dgm:whole/></dgm:dataModel></dgm:clrData><dgm:layoutNode name="diagram"><dgm:varLst><dgm:dir/><dgm:resizeHandles val="exact"/></dgm:varLst><dgm:choose name="Name0"><dgm:if name="Name1" func="var" arg="dir" op="equ" val="norm"><dgm:alg type="snake"><dgm:param type="grDir" val="tL"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:if><dgm:else name="Name2"><dgm:alg type="snake"><dgm:param type="grDir" val="tR"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="off" val="ctr"/></dgm:alg></dgm:else></dgm:choose><dgm:shape><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w"/><dgm:constr type="h" for="ch" forName="node" refType="w" refFor="ch" refForName="node" fact="0.6"/><dgm:constr type="w" for="ch" forName="sibTrans" refType="w" refFor="ch" refForName="node" fact="0.1"/><dgm:constr type="sp" refType="w" refFor="ch" refForName="sibTrans"/><dgm:constr type="primFontSz" for="ch" forName="node" op="equ" val="65"/></dgm:constrLst><dgm:ruleLst/><dgm:forEach name="Name3" axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:varLst><dgm:bulletEnabled val="1"/></dgm:varLst><dgm:alg type="tx"/><dgm:shape type="rect"><dgm:adjLst/></dgm:shape><dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst><dgm:constr type="lMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="rMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="tMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="bMarg" refType="primFontSz" fact="0.3"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="9"/></dgm:ruleLst></dgm:layoutNode><dgm:forEach name="Name4" axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="sibTrans"><dgm:alg type="sp"/><dgm:shape><dgm:adjLst/></dgm:shape><dgm:presOf/><dgm:constrLst/><dgm:ruleLst/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>`;
 /* ---- real layoutDef trees ----------------------------------------------------------------------------------------------------------------------
  * Every layout gets its own dgm:layoutDef: the algorithm family (lin / snake / cycle / hierChild / pyra / composite) is chosen from the layout's category
  * AND from the geometry the AuraWord engine actually produces for the layout's sample data (flow direction, grid, ring), and the node / connector shape types
@@ -160,7 +191,7 @@ export function layoutGeometry(L: LayoutDef): Geo {
   const conn = shapes.find((q) => q.role === "conn" && q.kind !== "line");
   const cs = nodes.map((q) => [q.x + q.w / 2, q.y + q.h / 2] as const);
   const xs = cs.map((c) => c[0]), ys = cs.map((c) => c[1]);
-  const spanX = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
+  const spanX = xs.length ? Math.max(...xs) - Math.min(...xs) : 0, spanY = ys.length ? Math.max(...ys) - Math.min(...ys) : 0;
   const rows = new Set(ys.map((y) => Math.round(y / 12))).size, cols = new Set(xs.map((x) => Math.round(x / 12))).size;
   const cx = xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length), cy = ys.reduce((a, b) => a + b, 0) / Math.max(1, ys.length);
   const radii = cs.map((c) => Math.hypot(c[0] - cx, c[1] - cy)), meanR = radii.reduce((a, b) => a + b, 0) / Math.max(1, radii.length);
@@ -175,7 +206,7 @@ export function layoutGeometry(L: LayoutDef): Geo {
   else alg = "lin";
   return { alg, vertical: spanY > spanX, node: PRST_OF(firstNode?.kind ?? "rect", "rect"), conn: conn ? PRST_OF(conn.kind, "rightArrow") : null, bullets: L.depth > 1, picture: shapes.some((q) => q.pic) };
 }
-const SH = (type: string, adj = "") => `<dgm:shape${type ? ` type="${type}"` : ""} r:blip=""><dgm:adjLst>${adj}</dgm:adjLst></dgm:shape>`;
+const SH = (type: string, adj = "") => `<dgm:shape${type ? ` type="${type}"` : ""}><dgm:adjLst>${adj}</dgm:adjLst></dgm:shape>`;
 const MARG = '<dgm:constr type="tMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="bMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="lMarg" refType="primFontSz" fact="0.3"/><dgm:constr type="rMarg" refType="primFontSz" fact="0.3"/>';
 const FONTRULE = '<dgm:rule type="primFontSz" val="9"/>';
 const textNode = (name: string, geo: Geo, h = "0.6", lbl = "node1") => `<dgm:layoutNode name="${name}" styleLbl="${lbl}"><dgm:varLst><dgm:bulletEnabled val="${geo.bullets ? "1" : "0"}"/></dgm:varLst><dgm:alg type="tx"/>${SH(geo.node, geo.node === "roundRect" ? '<dgm:adj idx="1" val="0.1"/>' : "")}<dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst><dgm:constr type="h" refType="w" fact="${h}"/>${MARG}</dgm:constrLst><dgm:ruleLst>${FONTRULE}</dgm:ruleLst></dgm:layoutNode>`;
@@ -244,30 +275,63 @@ export function colorsXml(m: SAModel): string {
   const sc = schemeById(m.colors);
   const m1 = /^accent(\d)_(\d)$/.exec(sc.id), colorful = /^colorful(\d)$/.exec(sc.id);
   const clr = (v: string, extra = "") => `<a:schemeClr val="${v}">${extra}</a:schemeClr>`;
+  const srgb = (c: string) => `<a:srgbClr val="${hex(c)}"/>`;
   let fill: string, line: string, txf: string, meth = "repeat";
-  if (m1) { const a = "accent" + m1[1], k = +m1[2]; fill = k === 1 ? clr("lt1") : clr(a, k === 5 ? '<a:alpha val="60000"/>' : ""); line = k === 1 ? clr(a) : clr("lt1"); txf = k === 1 ? clr("dk1") : clr("lt1"); }
-  else if (colorful) { const k = +colorful[1]; meth = k === 1 ? "repeat" : "cycle"; fill = k === 1 ? [2, 3, 4, 5, 6].map((i) => clr("accent" + i)).join("") : clr("accent" + k) + clr("accent" + (k + 1)); line = clr("lt1"); txf = clr("lt1"); }
+  if (m1) {
+    const a = "accent" + m1[1], k = +m1[2];
+    if (k === 3 || k === 4) {
+      fill = [0, 1, 2, 3, 4].map((i) => srgb(sc.paint(i, 5, "node").fill ?? "#4472c4")).join("");
+      line = clr("lt1");
+      txf = clr("lt1");
+      meth = k === 3 ? "span" : "cycle";
+    } else {
+      fill = k === 1 ? clr("lt1") : clr(a, k === 5 ? '<a:alpha val="60000"/>' : "");
+      line = k === 1 ? clr(a) : clr("lt1");
+      txf = k === 1 ? clr("dk1") : clr("lt1");
+    }
+  } else if (sc.id.startsWith("pal_")) {
+    fill = [0, 1, 2, 3, 4].map((i) => srgb(sc.paint(i, 5, "node").fill ?? "#4472c4")).join("");
+    line = clr("lt1");
+    txf = clr("lt1");
+    meth = "repeat";
+  } else if (colorful) { const k = +colorful[1]; meth = k === 1 ? "repeat" : "cycle"; fill = k === 1 ? [2, 3, 4, 5, 6].map((i) => clr("accent" + i)).join("") : clr("accent" + k) + clr("accent" + (k + 1)); line = clr("lt1"); txf = clr("lt1"); }
   else if (sc.id === "dark2f") { fill = clr("dk2"); line = clr("lt1"); txf = clr("lt1"); }
   else { const d = sc.id === "dark1" ? "dk1" : "dk2"; fill = clr("lt1"); line = clr(d); txf = clr("dk1"); }
   const lbls = LBLS.map((n) => `<dgm:styleLbl name="${n}"><dgm:fillClrLst meth="${meth}">${fill}</dgm:fillClrLst><dgm:linClrLst meth="repeat">${line}</dgm:linClrLst><dgm:effectClrLst/><dgm:txLinClrLst/><dgm:txFillClrLst meth="repeat">${txf}</dgm:txFillClrLst><dgm:txEffectClrLst/></dgm:styleLbl>`).join("");
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:colorsDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" uniqueId="${colorsUrn(m.colors)}"><dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="accent1" pri="11200"/></dgm:catLst>${lbls}</dgm:colorsDef>`;
 }
 export function styleXml(m: SAModel): string {
-  const s = styleById(m.style), z = '<a:scrgbClr r="0" g="0" b="0"/>';
-  const sp3d = s.bevel ? `<dgm:sp3d><a:bevelT w="${s.bevel === 2 ? 127000 : 63500}" h="${s.bevel === 2 ? 127000 : 63500}"/>${s.extrude ? `` : ""}</dgm:sp3d>` : s.extrude ? `<dgm:sp3d extrusionH="${s.extrude * 12700}"/>` : "<dgm:sp3d/>";
-  const lbls = LBLS.map((n) => `<dgm:styleLbl name="${n}"><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d>${sp3d}<dgm:txPr/><dgm:style><a:lnRef idx="${s.lineW >= 3 ? 3 : s.lineW >= 1 ? 2 : 1}">${z}</a:lnRef><a:fillRef idx="${s.grad >= 2 ? 3 : s.grad ? 2 : 1}">${z}</a:fillRef><a:effectRef idx="${s.shadow ? 2 : 0}">${z}</a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dgm:style></dgm:styleLbl>`).join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:styleDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" uniqueId="${styleUrn(m.style)}"><dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="simple" pri="10100"/></dgm:catLst><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d>${lbls}</dgm:styleDef>`;
+  const s = styleById(m.style);
+  const sc = schemeById(m.colors);
+  const baseMatch = /^accent(\d)_/.exec(sc.id);
+  const baseScheme = baseMatch ? `accent${baseMatch[1]}` : sc.id === "dark2f" ? "dk2" : "accent1";
+  const z = `<a:schemeClr val="${baseScheme}"/>`;
+  const mat = materialOfStyle(s.id);
+  const safeMat = SA_VALID_MATS.has(mat) ? mat : "matte";
+  const camXml = s.scene === "birds"
+    ? `<a:camera prst="isometricTopUp"><a:rot lat="${norm360(35)}" lon="${norm360(315)}" rev="0"/></a:camera><a:lightRig rig="threePt" dir="t"/>`
+    : s.scene === "sunset"
+      ? `<a:camera prst="perspectiveAbove"><a:rot lat="${norm360(18)}" lon="${norm360(345)}" rev="${norm360(-3)}"/></a:camera><a:lightRig rig="sunset" dir="t"/>`
+      : `<a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/>`;
+  const sp3d = s.bevel
+    ? `<dgm:sp3d${s.extrude ? ` extrusionH="${s.extrude * 12700}"` : ""} prstMaterial="${safeMat}"><a:bevelT w="${s.bevel === 2 ? 127000 : 63500}" h="${s.bevel === 2 ? 127000 : 63500}" prst="${s.bevel === 2 ? "angle" : "circle"}"/></dgm:sp3d>`
+    : s.extrude ? `<dgm:sp3d extrusionH="${s.extrude * 12700}" prstMaterial="${safeMat}"/>` : "<dgm:sp3d/>";
+  const fontClr = baseMatch && sc.id.endsWith("_1") ? '<a:schemeClr val="dk1"/>' : '<a:schemeClr val="lt1"/>';
+  const lbls = LBLS.map((n) => `<dgm:styleLbl name="${n}"><dgm:scene3d>${camXml}</dgm:scene3d>${sp3d}<dgm:txPr/><dgm:style><a:lnRef idx="${s.lineW >= 3 ? 3 : s.lineW >= 1 ? 2 : 1}">${z}</a:lnRef><a:fillRef idx="${s.grad >= 2 ? 3 : s.grad ? 2 : 1}">${z}</a:fillRef><a:effectRef idx="${s.shadow ? 2 : 0}">${z}</a:effectRef><a:fontRef idx="minor">${fontClr}</a:fontRef></dgm:style></dgm:styleLbl>`).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dgm:styleDef xmlns:dgm="${NS.dgm}" xmlns:a="${NS.a}" uniqueId="${styleUrn(m.style)}"><dgm:title val=""/><dgm:desc val=""/><dgm:catLst><dgm:cat type="simple" pri="10100"/></dgm:catLst><dgm:scene3d>${camXml}</dgm:scene3d>${lbls}</dgm:styleDef>`;
 }
 
 /* --- SVG path flattening for custGeom --- */
 type Pt = [number, number];
 function arcPts(x1: number, y1: number, rx: number, ry: number, phi: number, fa: number, fs: number, x2: number, y2: number): Pt[] {
-  if (!rx || !ry) return [[x2, y2]];
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  if (!rx || !ry || (Math.abs(x1 - x2) < 1e-6 && Math.abs(y1 - y2) < 1e-6)) return [[x2, y2]];
   const p = (phi * Math.PI) / 180, c = Math.cos(p), s = Math.sin(p);
   const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = c * dx + s * dy, yp = -s * dx + c * dy;
   const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
   if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
   const num = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp, den = rx * rx * yp * yp + ry * ry * xp * xp;
+  if (den <= 1e-12) return [[x2, y2]];
   const co = (fa === fs ? -1 : 1) * Math.sqrt(Math.max(0, num / den)), cxp = (co * rx * yp) / ry, cyp = (-co * ry * xp) / rx;
   const cx = c * cxp - s * cyp + (x1 + x2) / 2, cy = s * cxp + c * cyp + (y1 + y2) / 2;
   const ang = (ux: number, uy: number, vx: number, vy: number) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
@@ -278,45 +342,124 @@ function arcPts(x1: number, y1: number, rx: number, ry: number, phi: number, fa:
   for (let i = 1; i <= n; i++) { const t = t1 + (dt * i) / n; out.push([c * rx * Math.cos(t) - s * ry * Math.sin(t) + cx, s * rx * Math.cos(t) + c * ry * Math.sin(t) + cy]); }
   return out;
 }
+function cubicPts(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, steps = 10): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps, mt = 1 - t;
+    out.push([
+      mt * mt * mt * x0 + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x3,
+      mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3,
+    ]);
+  }
+  return out;
+}
+function quadPts(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, steps = 8): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps, mt = 1 - t;
+    out.push([
+      mt * mt * x0 + 2 * mt * t * x1 + t * t * x2,
+      mt * mt * y0 + 2 * mt * t * y1 + t * t * y2,
+    ]);
+  }
+  return out;
+}
 export function flatten(d: string): { pts: Pt[]; closed: boolean }[] {
   const toks = d.match(/[a-zA-Z]|-?\d*\.?\d+(?:e-?\d+)?/g) ?? [];
   const subs: { pts: Pt[]; closed: boolean }[] = [];
-  let cur: { pts: Pt[]; closed: boolean } | null = null, x = 0, y = 0, sx = 0, sy = 0, cmd = "", i = 0;
+  let cur: { pts: Pt[]; closed: boolean } | null = null, x = 0, y = 0, sx = 0, sy = 0, lastCx = 0, lastCy = 0, prevCmd = "", cmd = "", i = 0;
   const num = () => parseFloat(toks[i++]);
   while (i < toks.length) {
     if (/[a-zA-Z]/.test(toks[i])) cmd = toks[i++];
     const rel = cmd === cmd.toLowerCase();
-    switch (cmd.toUpperCase()) {
+    const up = cmd.toUpperCase();
+    switch (up) {
       case "M": { const nx = num(), ny = num(); x = rel ? x + nx : nx; y = rel ? y + ny : ny; sx = x; sy = y; cur = { pts: [[x, y]], closed: false }; subs.push(cur); cmd = rel ? "l" : "L"; break; }
       case "L": { const nx = num(), ny = num(); x = rel ? x + nx : nx; y = rel ? y + ny : ny; cur?.pts.push([x, y]); break; }
       case "H": { const nx = num(); x = rel ? x + nx : nx; cur?.pts.push([x, y]); break; }
       case "V": { const ny = num(); y = rel ? y + ny : ny; cur?.pts.push([x, y]); break; }
+      case "C": {
+        const x1 = rel ? x + num() : num(), y1 = rel ? y + num() : num();
+        const x2 = rel ? x + num() : num(), y2 = rel ? y + num() : num();
+        const ex = rel ? x + num() : num(), ey = rel ? y + num() : num();
+        cubicPts(x, y, x1, y1, x2, y2, ex, ey).forEach((p) => cur?.pts.push(p));
+        lastCx = x2; lastCy = y2; x = ex; y = ey; break;
+      }
+      case "S": {
+        const x1 = prevCmd === "C" || prevCmd === "S" ? 2 * x - lastCx : x;
+        const y1 = prevCmd === "C" || prevCmd === "S" ? 2 * y - lastCy : y;
+        const x2 = rel ? x + num() : num(), y2 = rel ? y + num() : num();
+        const ex = rel ? x + num() : num(), ey = rel ? y + num() : num();
+        cubicPts(x, y, x1, y1, x2, y2, ex, ey).forEach((p) => cur?.pts.push(p));
+        lastCx = x2; lastCy = y2; x = ex; y = ey; break;
+      }
+      case "Q": {
+        const x1 = rel ? x + num() : num(), y1 = rel ? y + num() : num();
+        const ex = rel ? x + num() : num(), ey = rel ? y + num() : num();
+        quadPts(x, y, x1, y1, ex, ey).forEach((p) => cur?.pts.push(p));
+        lastCx = x1; lastCy = y1; x = ex; y = ey; break;
+      }
+      case "T": {
+        const x1 = prevCmd === "Q" || prevCmd === "T" ? 2 * x - lastCx : x;
+        const y1 = prevCmd === "Q" || prevCmd === "T" ? 2 * y - lastCy : y;
+        const ex = rel ? x + num() : num(), ey = rel ? y + num() : num();
+        quadPts(x, y, x1, y1, ex, ey).forEach((p) => cur?.pts.push(p));
+        lastCx = x1; lastCy = y1; x = ex; y = ey; break;
+      }
       case "A": { const rx = num(), ry = num(), ph = num(), fa = num(), fs = num(), nx = num(), ny = num(); const ex = rel ? x + nx : nx, ey = rel ? y + ny : ny; arcPts(x, y, rx, ry, ph, fa, fs, ex, ey).forEach((p) => cur?.pts.push(p)); x = ex; y = ey; break; }
-      case "Z": if (cur) cur.closed = true; x = sx; y = sy; cmd = "M"; i = i; break;
+      case "Z": if (cur) cur.closed = true; x = sx; y = sy; cmd = "M"; break;
       default: i++;
     }
+    prevCmd = up;
   }
   return subs.filter((s) => s.pts.length > 1);
 }
 const PRST: Record<string, string> = { rect: "rect", round: "roundRect", ellipse: "ellipse", chevron: "chevron", homePlate: "homePlate", rightArrow: "rightArrow", leftArrow: "leftArrow", upArrow: "upArrow", downArrow: "downArrow", triangle: "triangle", diamond: "diamond", hexagon: "hexagon", trapezoid: "trapezoid", plus: "mathPlus", minus: "mathMinus", equals: "mathEqual", roundTop: "round2SameRect" };
 
-function spXml(it: RItem, m: SAModel, k: number, imgRel: ((src: string) => string | null) | undefined, claimedNodes: Set<string>): string {
+function presetAvLst(kind: string, w: number, h: number): string {
+  const m = Math.max(1, Math.min(w, h));
+  const v = (n: number) => Math.max(0, Math.min(100000, Math.round(n)));
+  switch (kind) {
+    case "round": { const r = Math.min(m * 0.14, 14); return `<a:avLst><a:gd name="adj" fmla="val ${v((r / m) * 100000)}"/></a:avLst>`; }
+    case "roundTop": { const r = Math.min(m * 0.22, 10); return `<a:avLst><a:gd name="adj1" fmla="val ${v((r / m) * 100000)}"/><a:gd name="adj2" fmla="val 0"/></a:avLst>`; }
+    case "chevron":
+    case "homePlate": { const a = Math.min(h * 0.3, w * 0.17); return `<a:avLst><a:gd name="adj" fmla="val ${v((a / m) * 100000)}"/></a:avLst>`; }
+    case "rightArrow":
+    case "leftArrow": { const a = Math.min(h * 0.44, w * 0.38); return `<a:avLst><a:gd name="adj1" fmla="val 46000"/><a:gd name="adj2" fmla="val ${v((a / m) * 100000)}"/></a:avLst>`; }
+    case "upArrow":
+    case "downArrow": { const a = Math.min(w * 0.44, h * 0.38); return `<a:avLst><a:gd name="adj1" fmla="val 46000"/><a:gd name="adj2" fmla="val ${v((a / m) * 100000)}"/></a:avLst>`; }
+    case "hexagon": return "<a:avLst/>"; // avoid MS Office 0x80070570 error when adj is emitted without mandatory vf/hf guides
+    case "trapezoid": { const a = Math.min(w * 0.2, h * 0.6); return `<a:avLst><a:gd name="adj" fmla="val ${v((a / m) * 100000)}"/></a:avLst>`; }
+    case "plus": return `<a:avLst><a:gd name="adj1" fmla="val 34000"/></a:avLst>`;
+    case "minus": return `<a:avLst><a:gd name="adj1" fmla="val 34000"/></a:avLst>`;
+    case "equals": return `<a:avLst><a:gd name="adj1" fmla="val 26000"/><a:gd name="adj2" fmla="val 24000"/></a:avLst>`;
+    default: return "<a:avLst/>";
+  }
+}
+
+function spGeometryAndFill(it: RItem, m: SAModel, imgRel?: (src: string) => string | null): { geom: string; fill: string; ln: string; ox: number; oy: number; w: number; h: number; rot: number } | null {
   const s = it.s;
   let geom: string, ox = s.x, oy = s.y, w = s.w, h = s.h, rot = s.rot ?? 0;
   const prst = PRST[s.kind];
   if (!prst || m.rtl) {
     const subs = flatten(it.d);
-    if (!subs.length) return "";
+    if (!subs.length) return null;
     const all = subs.flatMap((q) => q.pts);
     const x0 = Math.min(...all.map((p) => p[0])), y0 = Math.min(...all.map((p) => p[1])), x1 = Math.max(...all.map((p) => p[0])), y1 = Math.max(...all.map((p) => p[1]));
-    ox = x0; oy = y0; w = Math.max(1, x1 - x0); h = Math.max(1, y1 - y0); rot = 0;
+    const rawW = x1 - x0;
+    ox = m.rtl ? m.w - x1 : x0;
+    oy = y0;
+    w = Math.max(1, rawW);
+    h = Math.max(1, y1 - y0);
+    rot = m.rtl ? -rot : rot;
     const open = s.kind === "line" || s.role === "line";
     const e = (v: number) => Math.round(v * EMU);
-    const paths = subs.map((q) => `<a:moveTo><a:pt x="${e(q.pts[0][0] - x0)}" y="${e(q.pts[0][1] - y0)}"/></a:moveTo>${q.pts.slice(1).map((p) => `<a:lnTo><a:pt x="${e(p[0] - x0)}" y="${e(p[1] - y0)}"/></a:lnTo>`).join("")}${q.closed && !open ? "<a:close/>" : ""}`).join("");
+    const px = (xv: number) => (m.rtl ? w - (xv - x0) : xv - x0);
+    const paths = subs.map((q) => `<a:moveTo><a:pt x="${e(px(q.pts[0][0]))}" y="${e(q.pts[0][1] - y0)}"/></a:moveTo>${q.pts.slice(1).map((p) => `<a:lnTo><a:pt x="${e(px(p[0]))}" y="${e(p[1] - y0)}"/></a:lnTo>`).join("")}${q.closed && !open ? "<a:close/>" : ""}`).join("");
     geom = `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${e(w)}" h="${e(h)}"${open ? ' fill="none"' : ""}>${paths}</a:path></a:pathLst></a:custGeom>`;
-  } else geom = `<a:prstGeom prst="${prst}"><a:avLst/></a:prstGeom>`;
+  } else geom = `<a:prstGeom prst="${prst}">${presetAvLst(s.kind, w, h)}</a:prstGeom>`;
   const fa = it.opacity * it.fillAlpha;
-  const blip = it.img && imgRel ? imgRel(it.img) : null; // picture fill: a:blipFill + relationship to word/media (never a flattened bitmap of the whole diagram)
+  const blip = it.img && imgRel ? imgRel(it.img) : null;
   const crop = it.imgSpec ? (() => {
     const cx = Math.round(((it.imgSpec.cropX ?? 0) / 100) * 10000);
     const cy = Math.round(((it.imgSpec.cropY ?? 0) / 100) * 10000);
@@ -327,11 +470,83 @@ function spXml(it: RItem, m: SAModel, k: number, imgRel: ((src: string) => strin
     : it.fill === null ? "<a:noFill/>"
     : it.stops ? `<a:gradFill rotWithShape="1"><a:gsLst>${it.stops.map(([o, c, a]) => `<a:gs pos="${Math.round(o * 100000)}">${srgbWithAlpha(c, a ?? fa)}</a:gs>`).join("")}</a:gsLst>${it.gradType === "radial" ? '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>' : `<a:lin ang="${Math.round((it.gradAngle ?? 90) * 60000)}" scaled="0"/>`}</a:gradFill>`
     : fillXml(it.fill, fa);
-  const ln = it.line ? `<a:ln w="${Math.round(it.lw * EMU)}">${fillXml(it.line, it.lineAlpha)}${it.dash ? `<a:prstDash val="${prstDash(it.dash)}"/>` : ""}${lnEndsXml(it.headEnd, it.tailEnd)}</a:ln>` : "<a:ln><a:noFill/></a:ln>";
+  const dashName = it.rawDash && it.rawDash !== "solid" ? prstDash(it.rawDash) : it.dash ? prstDash(it.dash) : "";
+  const ln = it.line ? `<a:ln w="${Math.round(it.lw * EMU)}">${fillXml(it.line, it.lineAlpha)}${dashName ? `<a:prstDash val="${dashName}"/>` : ""}${lnEndsXml(it.headEnd, it.tailEnd)}</a:ln>` : "<a:ln><a:noFill/></a:ln>";
+  return { geom, fill, ln, ox, oy, w, h, rot };
+}
+
+function spEffectsAnd3d(it: RItem, m: SAModel): string {
+  const s = it.s;
+  const fx = it.fx;
+  const st = styleById(m.style);
+  const fxParts: string[] = [];
+  if (fx.shadow === "outer") {
+    const blur = Math.round((fx.shadowBlur ?? 4) * 12700);
+    const dist = Math.round((fx.shadowDist ?? 3) * 12700);
+    const dir = norm360(fx.shadowAngle ?? 45);
+    const alpha = Math.round(Math.max(0, Math.min(1, fx.shadowAlpha ?? 0.4)) * 100000);
+    const clr = fx.shadowColor ? `<a:srgbClr val="${hex(fx.shadowColor)}"><a:alpha val="${alpha}"/></a:srgbClr>` : `<a:prstClr val="black"><a:alpha val="${alpha}"/></a:prstClr>`;
+    fxParts.push(`<a:outerShdw blurRad="${blur}" dist="${dist}" dir="${dir}" algn="tl" rotWithShape="0">${clr}</a:outerShdw>`);
+  } else if (it.shadow === 1 && !fx.shadow) {
+    fxParts.push('<a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="38000"/></a:prstClr></a:outerShdw>');
+  }
+  if (fx.shadow === "inner" || (it.shadow === 2 && !fx.shadow)) {
+    fxParts.push('<a:innerShdw blurRad="63500" dist="50800" dir="13500000"><a:prstClr val="black"><a:alpha val="45000"/></a:prstClr></a:innerShdw>');
+  }
+  if (fx.glow) fxParts.push(`<a:glow rad="${Math.round((fx.glowSize ?? 6) * 12700)}"><a:srgbClr val="${hex(fx.glow)}"><a:alpha val="${Math.round(Math.max(0, Math.min(1, fx.glowAlpha ?? 0.65)) * 100000)}"/></a:srgbClr></a:glow>`);
+  if (fx.reflection) fxParts.push(`<a:reflection blurRad="6350" stA="${Math.round(Math.max(0, Math.min(1, fx.reflAlpha ?? 0.35)) * 100000)}" endA="300" endPos="55000" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>`);
+  if (fx.soft) fxParts.push(`<a:softEdge rad="${Math.round(fx.soft * 12700)}"/>`);
+  const effXml = fxParts.length ? `<a:effectLst>${fxParts.join("")}</a:effectLst>` : "";
+
+  const is3dEligible = ["node", "child", "accent"].includes(s.role);
+  const depthPt = fx.depth ?? (is3dEligible && st.extrude ? st.extrude : 0);
+  const bevLvl = fx.bevel === "hard" ? 2 : fx.bevel === "soft" ? 1 : (is3dEligible ? it.bevel : 0);
+  const hasRot = !!(fx.rotX || fx.rotY || fx.rotZ || fx.persp);
+  // Keep connectors/lines coplanar with scene3d diagrams (birds/sunset) so arrows stay attached to tilted nodes.
+  const hasScene = (is3dEligible || s.role === "conn" || s.role === "line") && !!st.scene;
+  const needsTiltForExtrude = is3dEligible && !hasRot && !st.scene && depthPt > 0;
+  let sceneXml = "";
+  let sp3dXml = "";
+  if (hasRot || depthPt > 0 || bevLvl > 0 || hasScene) {
+    let cam = `<a:camera prst="orthographicFront"><a:rot lat="${norm360(fx.rotX ?? 0)}" lon="${norm360(fx.rotY ?? 0)}" rev="${norm360(fx.rotZ ?? 0)}"/></a:camera>`;
+    let rig = "threePt";
+    if (fx.persp) {
+      cam = `<a:camera prst="perspectiveFront" fov="${Math.max(60000, Math.min(10800000, Math.round(fx.persp * 60000)))}"><a:rot lat="${norm360(fx.rotX ?? 0)}" lon="${norm360(fx.rotY ?? 0)}" rev="${norm360(fx.rotZ ?? 0)}"/></a:camera>`;
+    } else if (!hasRot && hasScene) {
+      if (st.scene === "birds") cam = `<a:camera prst="isometricTopUp"><a:rot lat="${norm360(35)}" lon="${norm360(315)}" rev="0"/></a:camera>`;
+      else if (st.scene === "sunset") { cam = `<a:camera prst="perspectiveAbove"><a:rot lat="${norm360(18)}" lon="${norm360(345)}" rev="${norm360(-3)}"/></a:camera>`; rig = "sunset"; }
+    } else if (needsTiltForExtrude) {
+      // Give brick/flat/metal extruded styles a slight angle so extrusion is actually visible in Word/WPS.
+      const lat = st.id === "brick" ? 22 : st.id === "flat" ? 18 : 12;
+      const lon = st.id === "brick" ? 342 : st.id === "flat" ? 345 : 348;
+      cam = `<a:camera prst="orthographicFront"><a:rot lat="${norm360(lat)}" lon="${norm360(lon)}" rev="0"/></a:camera>`;
+    }
+    sceneXml = `<a:scene3d>${cam}<a:lightRig rig="${rig}" dir="t"/></a:scene3d>`;
+    if (depthPt > 0 || bevLvl > 0) {
+      const mat = materialOfStyle(st.id);
+      const bev = bevLvl > 0 ? `<a:bevelT w="${bevLvl === 2 ? 127000 : 63500}" h="${bevLvl === 2 ? 127000 : 63500}" prst="${bevLvl === 2 ? "angle" : "circle"}"/>` : "";
+      const extBase = it.fill ?? it.stops?.[0]?.[1] ?? null;
+      const extClr = depthPt > 0 && extBase ? `<a:extrusionClr><a:srgbClr val="${darkenHex(extBase, 0.62)}"/></a:extrusionClr>` : "";
+      sp3dXml = `<a:sp3d${depthPt > 0 ? ` extrusionH="${Math.round(depthPt * 12700)}"` : ""} prstMaterial="${mat}">${bev}${extClr}</a:sp3d>`;
+    }
+  }
+  return effXml + sceneXml + sp3dXml;
+}
+
+function spXml(it: RItem, m: SAModel, k: number, imgRel: ((src: string) => string | null) | undefined, claimedNodes: Set<string>, docLang = "ru-RU"): string {
+  const s = it.s;
+  const g = spGeometryAndFill(it, m, imgRel);
+  if (!g) return "";
+  const { geom, fill, ln, ox, oy, w, h, rot } = g;
   const t = it.text;
   const tb = t?.box ?? [s.x, s.y, s.w, s.h];
+  const tbX = m.rtl ? m.w - (tb[0] + tb[2]) : tb[0];
   const vert = t?.dir === "vert" ? "vert270" : "horz";
-  const body = t && !t.placeholder ? t.lines.map((ln) => `<a:p><a:pPr algn="${t.ta === "l" ? "l" : t.ta === "r" ? "r" : "ctr"}"${t.indent ? ` marL="${Math.round(t.indent * EMU)}"` : ""}/>` + `<a:r><a:rPr lang="ru-RU" sz="${Math.round(t.size * 75)}" kern="1200"${t.bold ? ' b="1"' : ""}${t.italic ? ' i="1"' : ""}${t.underline ? ' u="sng"' : ""}${t.strike ? ' strike="sngStrike"' : ""}>${t.grad ? gradFillXml({ a: t.grad[0], b: t.grad[1], angle: 0 }) : solid(t.color)}${t.font ? `<a:latin typeface="${X(t.font)}"/>` : ""}</a:rPr><a:t>${X(ln)}</a:t></a:r></a:p>`).join("") : "<a:p><a:endParaRPr lang=\"ru-RU\"/></a:p>";
+  const lang = X(docLang || "ru-RU");
+  const hasTx = !!(t && !t.placeholder && t.lines.some((lnText) => lnText.length > 0));
+  const lnPct = t && t.lh && t.size ? Math.round(Math.max(0.9, Math.min(2.2, t.lh / t.size)) * 100000) : 115000;
+  const spcAft = t && t.spaceAfter ? `<a:spcAft><a:spcPts val="${Math.round(t.spaceAfter * 75)}"/></a:spcAft>` : "";
+  const body = hasTx && t ? t.lines.map((line) => `<a:p><a:pPr algn="${t.ta === "l" ? "l" : t.ta === "r" ? "r" : "ctr"}"${t.indent ? ` marL="${Math.round(t.indent * EMU)}"` : ""}><a:lnSpc><a:spcPct val="${lnPct}"/></a:lnSpc>${spcAft}</a:pPr>` + `<a:r><a:rPr lang="${lang}" sz="${Math.round(t.size * 75)}" kern="1200"${t.bold ? ' b="1"' : ""}${t.italic ? ' i="1"' : ""}${t.underline ? ' u="sng"' : ""}${t.strike ? ' strike="sngStrike"' : ""}>${t.grad ? gradFillXml({ a: t.grad[0], b: t.grad[1], angle: 0 }) : solid(t.color)}${t.font ? `<a:latin typeface="${X(t.font)}"/>` : ""}</a:rPr><a:t>${X(line)}</a:t></a:r></a:p>`).join("") : `<a:p><a:endParaRPr lang="${lang}"/></a:p>`;
   const e = (v: number) => Math.round(Number.isFinite(v) ? v * EMU : 0);
   const shapeId = k + 2;
   const shapeName = `${s.role === "line" ? "Connector" : s.role === "accent" ? "Accent" : s.role === "conn" ? "Arrow" : "Shape"} ${shapeId}`;
@@ -341,57 +556,120 @@ function spXml(it: RItem, m: SAModel, k: number, imgRel: ((src: string) => strin
     if (!claimedNodes.has(s.nid)) { modelId = guid("n" + s.nid); claimedNodes.add(s.nid); }
     else modelId = guid(`sp_${s.nid}_${shapeId}`);
   }
-  const txX = e(tb[0]), txY = e(tb[1]), txW = Math.max(EMU, e(tb[2])), txH = Math.max(EMU, e(tb[3]));
+  let txCx = tbX + tb[2] / 2;
+  let txCy = tb[1] + tb[3] / 2;
+  if (rot) {
+    const shCx = ox + w / 2, shCy = oy + h / 2;
+    const rad = (rot * Math.PI) / 180;
+    const dx = txCx - shCx, dy = txCy - shCy;
+    txCx = shCx + dx * Math.cos(rad) - dy * Math.sin(rad);
+    txCy = shCy + dx * Math.sin(rad) + dy * Math.cos(rad);
+  }
+  const txX = e(txCx - tb[2] / 2), txY = e(txCy - tb[3] / 2), txW = Math.max(EMU, e(tb[2])), txH = Math.max(EMU, e(tb[3]));
   const oxE = e(ox), oyE = e(oy), wE = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(w)), hE = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(h));
-  return `<dsp:sp modelId="${modelId}"><dsp:nvSpPr><dsp:cNvPr id="${shapeId}" name="${X(shapeName)}"/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ""}><a:off x="${oxE}" y="${oyE}"/><a:ext cx="${wE}" cy="${hE}"/></a:xfrm>${geom}${fill}${ln}</dsp:spPr><dsp:style><a:lnRef idx="2"><a:scrgbClr r="0" g="0" b="0"/></a:lnRef><a:fillRef idx="1"><a:scrgbClr r="0" g="0" b="0"/></a:fillRef><a:effectRef idx="0"><a:scrgbClr r="0" g="0" b="0"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></dsp:style><dsp:txBody><a:bodyPr spcFirstLastPara="0" vert="${vert}" wrap="square" lIns="45720" tIns="45720" rIns="45720" bIns="45720" numCol="1" spcCol="1270" anchor="${t?.va === "t" ? "t" : t?.va === "b" ? "b" : "ctr"}" anchorCtr="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${body}</dsp:txBody><dsp:txXfrm><a:off x="${txX}" y="${txY}"/><a:ext cx="${txW}" cy="${txH}"/></dsp:txXfrm></dsp:sp>`;
+  const rotAttr = rot ? ` rot="${norm360(rot)}"` : "";
+  const fx3d = spEffectsAnd3d(it, m);
+  // idx="0" tells Word/WPS/LibreOffice to honor explicit spPr fill/line/effect instead of replacing them with black theme defaults.
+  const styleBlock = '<dsp:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></dsp:style>';
+  const txXfrm = hasTx ? `<dsp:txXfrm${rotAttr}><a:off x="${txX}" y="${txY}"/><a:ext cx="${txW}" cy="${txH}"/></dsp:txXfrm>` : `<dsp:txXfrm${rotAttr}><a:off x="${oxE}" y="${oyE}"/><a:ext cx="${wE}" cy="${hE}"/></dsp:txXfrm>`;
+  // dsp:txXfrm already carries the padded inner text box tb — avoid double-padding text inside Word/WPS.
+  const ins = hasTx ? "0" : "45720";
+  return `<dsp:sp modelId="${modelId}"><dsp:nvSpPr><dsp:cNvPr id="${shapeId}" name="${X(shapeName)}"/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm${rotAttr}><a:off x="${oxE}" y="${oyE}"/><a:ext cx="${wE}" cy="${hE}"/></a:xfrm>${geom}${fill}${ln}${fx3d}</dsp:spPr>${styleBlock}<dsp:txBody><a:bodyPr spcFirstLastPara="0" vert="${vert}" wrap="square" lIns="${ins}" tIns="${ins}" rIns="${ins}" bIns="${ins}" numCol="1" spcCol="1270" anchor="${t?.va === "t" ? "t" : t?.va === "b" ? "b" : "ctr"}" anchorCtr="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${body}</dsp:txBody>${txXfrm}</dsp:sp>`;
 }
-export function drawingXml(m: SAModel, imgRel?: (src: string) => string | null): string {
+export function drawingXml(m: SAModel, imgRel?: (src: string) => string | null, docLang = "ru-RU"): string {
   const r = resolve(m, { exportMode: true });
   const claimed = new Set<string>();
-  const sps = r.items.map((it, i) => (it.s.noText && !it.fill && !it.line ? "" : spXml(it, m, i, imgRel, claimed))).join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dsp:drawing xmlns:dgm="${NS.dgm}" xmlns:dsp="${NS.dsp}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="1" name="Diagram"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/>${sps}</dsp:spTree></dsp:drawing>`;
+  const e = (v: number) => Math.round(Number.isFinite(v) ? v * EMU : 0);
+  const wE = Math.max(EMU, e(m.w)), hE = Math.max(EMU, e(m.h));
+  const sps = r.items.map((it, i) => (it.s.noText && !it.fill && !it.line ? "" : spXml(it, m, i, imgRel, claimed, docLang))).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<dsp:drawing xmlns:dgm="${NS.dgm}" xmlns:dsp="${NS.dsp}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="1" name="Diagram"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="0" y="0"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></dsp:grpSpPr>${sps}</dsp:spTree></dsp:drawing>`;
 }
-/** Portable editable grouped DrawingML shapes (<wpg:wgp> / <wps:wsp>) for "Совместимость" DOCX export mode */
-export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null): string {
+const diagramName = (docPrId: number, docLang?: string) => ((docLang || "ru-RU").toLowerCase().startsWith("ru") ? `Схема ${docPrId}` : `Diagram ${docPrId}`);
+function saEffectExtent(m: SAModel): string {
+  const st = styleById(m.style);
+  const maxDepth = m.nodes.reduce((acc, n) => {
+    let d = Math.max(acc, n.fx?.depth ?? 0);
+    if (n.children.length) n.children.forEach((c) => { d = Math.max(d, c.fx?.depth ?? 0); });
+    return d;
+  }, st.extrude || 0);
+  const has3d = st.scene || st.extrude || m.nodes.some((n) => n.fx?.rotX || n.fx?.rotY || n.fx?.rotZ || n.fx?.depth || n.fx?.bevel);
+  const px = st.scene === "birds" ? Math.ceil(m.h * 0.14 + maxDepth + 16) : st.scene === "sunset" ? Math.ceil(Math.hypot(m.w, m.h) * 0.03 + maxDepth + 16) : has3d ? Math.ceil(maxDepth + 20) : st.shadow ? 12 : 0;
+  const e = Math.round(px * EMU);
+  return `<wp:effectExtent l="${e}" t="${e}" r="${e}" b="${e}"/>`;
+}
+
+/** Portable editable grouped DrawingML shapes (<wpg:wgp> / <wps:wsp>) preserving rich run formatting, real text insets, 3D/effects, and valid <wps:bodyPr>. */
+export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, docLang = "ru-RU"): string {
   const r = resolve(m, { exportMode: true });
   const e = (v: number) => Math.round(Number.isFinite(v) ? v * EMU : 0);
   const wE = Math.max(EMU, e(m.w)), hE = Math.max(EMU, e(m.h));
-  const claimed = new Set<string>();
   const wsps = r.items.map((it, i) => {
     if (it.s.noText && !it.fill && !it.line) return "";
-    const dsp = spXml(it, m, i, imgRel, claimed);
-    if (!dsp) return "";
-    return dsp
-      .replace(/^<dsp:sp modelId="[^"]*">/, "<wps:wsp>")
-      .replace(/<\/dsp:sp>$/, "</wps:wsp>")
-      .replace(/<dsp:nvSpPr><dsp:cNvPr ([^>]*)\/><dsp:cNvSpPr\/><\/dsp:nvSpPr>/, '<wps:cNvPr $1/><wps:cNvSpPr/>')
-      .replace(/<dsp:spPr>/g, "<wps:spPr>").replace(/<\/dsp:spPr>/g, "</wps:spPr>")
-      .replace(/<dsp:style>/g, "<wps:style>").replace(/<\/dsp:style>/g, "</wps:style>")
-      .replace(/<dsp:txBody>/g, "<wps:txbx><w:txbxContent><w:p>").replace(/<\/dsp:txBody>/g, "</w:p></w:txbxContent></wps:txbx>")
-      .replace(/<wps:txbx><w:txbxContent><w:p><a:bodyPr[\s\S]*?<a:lstStyle\/>([\s\S]*?)<\/w:p><\/w:txbxContent><\/wps:txbx>/, (_m, inner: string) => {
-        const paras = Array.from(inner.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)).map((x) => x[1]);
-        const text = paras.length ? paras.map((t) => `<w:p><w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`).join("") : "<w:p/>";
-        return `<wps:txbx><w:txbxContent>${text}</w:txbxContent></wps:txbx><wps:bodyPr lIns="45720" tIns="45720" rIns="45720" bIns="45720" anchor="ctr"/>`;
-      })
-      .replace(/<dsp:txXfrm>[\s\S]*?<\/dsp:txXfrm>/g, "");
+    const g = spGeometryAndFill(it, m, imgRel);
+    if (!g) return "";
+    const s = it.s;
+    const { geom, fill, ln, ox, oy, w, h, rot } = g;
+    const shapeId = i + 2;
+    const shapeName = `${s.role === "line" ? "Connector" : s.role === "accent" ? "Accent" : s.role === "conn" ? "Arrow" : "Shape"} ${shapeId}`;
+    const oxE = e(ox), oyE = e(oy), wSp = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(w)), hSp = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(h));
+    const t = it.text;
+    const hasTx = !!(t && !t.placeholder && t.lines.some((lnText) => lnText.length > 0));
+    let txbx = "";
+    let lIns = 45720, tIns = 45720, rIns = 45720, bIns = 45720;
+    if (hasTx && t) {
+      const tbX = m.rtl ? m.w - (t.box[0] + t.box[2]) : t.box[0];
+      lIns = Math.max(0, Math.min(Math.round(wSp * 0.45), e(tbX - ox)));
+      tIns = Math.max(0, Math.min(Math.round(hSp * 0.45), e(t.box[1] - oy)));
+      rIns = Math.max(0, Math.min(Math.round(wSp * 0.45), e(ox + w - (tbX + t.box[2]))));
+      bIns = Math.max(0, Math.min(Math.round(hSp * 0.45), e(oy + h - (t.box[1] + t.box[3]))));
+      const jc = t.ta === "l" ? "left" : t.ta === "r" ? "right" : "center";
+      const ind = t.indent ? `<w:ind w:left="${Math.round(t.indent * 15)}"/>` : "";
+      const linePct = Math.round(Math.max(0.9, Math.min(2.0, t.lh && t.size ? t.lh / t.size : 1.15)) * 240);
+      const afterTw = Math.round((t.spaceAfter ?? 0) * 15);
+      const pPr = `<w:pPr><w:jc w:val="${jc}"/>${ind}<w:spacing w:before="0" w:after="${afterTw}" w:line="${linePct}" w:lineRule="auto"/></w:pPr>`;
+      const rPrParts: string[] = [];
+      if (t.font) rPrParts.push(`<w:rFonts w:ascii="${X(t.font)}" w:hAnsi="${X(t.font)}" w:cs="${X(t.font)}"/>`);
+      if (t.bold) rPrParts.push("<w:b/><w:bCs/>");
+      if (t.italic) rPrParts.push("<w:i/><w:iCs/>");
+      if (t.strike) rPrParts.push("<w:strike/>");
+      if (t.color) rPrParts.push(`<w:color w:val="${hex(t.color)}"/>`);
+      if (t.size) { const hp = Math.max(2, Math.round(t.size * 1.5)); rPrParts.push(`<w:sz w:val="${hp}"/><w:szCs w:val="${hp}"/>`); }
+      if (t.underline) rPrParts.push('<w:u w:val="single"/>');
+      const rPr = rPrParts.length ? `<w:rPr>${rPrParts.join("")}</w:rPr>` : "";
+      const paras = t.lines.map((line) => `<w:p>${pPr}${line ? `<w:r>${rPr}<w:t xml:space="preserve">${X(line)}</w:t></w:r>` : ""}</w:p>`).join("");
+      txbx = `<wps:txbx><w:txbxContent>${paras}</w:txbxContent></wps:txbx>`;
+    }
+    const vert = t?.dir === "vert" ? "vert270" : "horz";
+    const anchor = t?.va === "t" ? "t" : t?.va === "b" ? "b" : "ctr";
+    const rotAttr = rot ? ` rot="${norm360(rot)}"` : "";
+    const fx3d = spEffectsAnd3d(it, m);
+    const isTextOnly = hasTx && it.fill === null && !it.line;
+    const bodyPr = `<wps:bodyPr rot="0" spcFirstLastPara="0" vertOverflow="overflow" horzOverflow="overflow" vert="${vert}" wrap="square" lIns="${lIns}" tIns="${tIns}" rIns="${rIns}" bIns="${bIns}" numCol="1" spcCol="0" rtlCol="0" fromWordArt="0" anchor="${anchor}" anchorCtr="0" forceAA="0" compatLnSpc="1"><a:noAutofit/></wps:bodyPr>`;
+    const styleBlock = '<wps:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></wps:style>';
+    return `<wps:wsp><wps:cNvPr id="${shapeId}" name="${X(shapeName)}"/><wps:cNvSpPr${isTextOnly ? ' txBox="1"' : ""}/><wps:spPr><a:xfrm${rotAttr}><a:off x="${oxE}" y="${oyE}"/><a:ext cx="${wSp}" cy="${hSp}"/></a:xfrm>${geom}${fill}${ln}${fx3d}</wps:spPr>${styleBlock}${txbx}${bodyPr}</wps:wsp>`;
   }).join("");
   const WPG = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
   const WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
-  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${wE}" cy="${hE}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="Схема ${docPrId}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPG}"><wpg:wgp xmlns:wpg="${WPG}" xmlns:wps="${WPS}" xmlns:r="${NS.r}"><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="0" y="0"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></wpg:grpSpPr>${wsps}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${wE}" cy="${hE}"/>${saEffectExtent(m)}<wp:docPr id="${docPrId}" name="${X(diagramName(docPrId, docLang))}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPG}"><wpg:wgp xmlns:wpg="${WPG}" xmlns:wps="${WPS}" xmlns:r="${NS.r}"><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="0" y="0"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></wpg:grpSpPr>${wsps}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
-/** Valid DrawingML picture fallback run referencing an embedded SVG visual part (for mc:Fallback, zero duplicate rendering) */
-export function svgFallbackDrawingRun(m: SAModel, svgRelId: string, docPrId: number): string {
+/** Valid DrawingML picture fallback run using PNG raster primary blip + embedded SVG asvg:svgBlip extension for universal Word/WPS/LibreOffice/Google Docs parity. */
+export function svgFallbackDrawingRun(m: SAModel, svgRelId: string, docPrId: number, pngRelId?: string, docLang = "ru-RU"): string {
   const wE = Math.max(EMU, Math.round(m.w * EMU)), hE = Math.max(EMU, Math.round(m.h * EMU));
   const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
-  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${wE}" cy="${hE}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="Схема ${docPrId}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}" xmlns:r="${NS.r}"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="SmartArt_${docPrId}.svg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${svgRelId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  const ASVG = "http://schemas.microsoft.com/office/drawing/2016/svg/main";
+  const blip = pngRelId
+    ? `<a:blip r:embed="${pngRelId}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG}" r:embed="${svgRelId}"/></a:ext></a:extLst></a:blip>`
+    : `<a:blip r:embed="${svgRelId}"/>`;
+  const imgName = pngRelId ? `SmartArt_${docPrId}.png` : `SmartArt_${docPrId}.svg`;
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${wE}" cy="${hE}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="${X(diagramName(docPrId, docLang))}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}" xmlns:r="${NS.r}"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${imgName}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
-/** Valid OOXML mc:AlternateContent wrapper so readers show EITHER Choice (native SmartArt) OR Fallback (embedded SVG), never both */
+/** Valid OOXML mc:AlternateContent wrapper declaring xmlns:dgm in scope so Word/WPS recognize Requires="dgm" properly. */
 export function alternateContentRun(choiceRun: string, fallbackRun: string): string {
-  return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="dgm">${choiceRun}</mc:Choice><mc:Fallback>${fallbackRun}</mc:Fallback></mc:AlternateContent>`;
+  return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:dgm="${NS.dgm}" Requires="dgm">${choiceRun}</mc:Choice><mc:Fallback>${fallbackRun}</mc:Fallback></mc:AlternateContent>`;
 }
 /** run-level drawing (w:r) that references the five diagram parts */
-export function inlineDrawingRun(m: SAModel, ids: { dm: string; lo: string; qs: string; cs: string }, docPrId: number): string {
-  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${Math.round(m.w * EMU)}" cy="${Math.round(m.h * EMU)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="Схема ${docPrId}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.dgm}"><dgm:relIds xmlns:dgm="${NS.dgm}" xmlns:r="${NS.r}" r:dm="${ids.dm}" r:lo="${ids.lo}" r:qs="${ids.qs}" r:cs="${ids.cs}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+export function inlineDrawingRun(m: SAModel, ids: { dm: string; lo: string; qs: string; cs: string }, docPrId: number, docLang = "ru-RU"): string {
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${Math.round(m.w * EMU)}" cy="${Math.round(m.h * EMU)}"/>${saEffectExtent(m)}<wp:docPr id="${docPrId}" name="${X(diagramName(docPrId, docLang))}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.dgm}"><dgm:relIds xmlns:dgm="${NS.dgm}" xmlns:r="${NS.r}" r:dm="${ids.dm}" r:lo="${ids.lo}" r:qs="${ids.qs}" r:cs="${ids.cs}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
 export function inlineDrawing(m: SAModel, ids: { dm: string; lo: string; qs: string; cs: string }, docPrId: number): string {
   const jc = m.wrap === "center" ? '<w:pPr><w:jc w:val="center"/></w:pPr>' : m.wrap === "right" ? '<w:pPr><w:jc w:val="right"/></w:pPr>' : "";
@@ -566,12 +844,16 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
       const s3d = kids(sp, "scene3d")[0];
       if (s3d) {
         const cam = kids(s3d, "camera")[0];
-        if (cam?.getAttribute("prst") === "perspectiveFront") fxObj.persp = 600;
+        if (cam?.getAttribute("prst")?.startsWith("perspective")) {
+          const fovAttr = cam.getAttribute("fov");
+          fxObj.persp = fovAttr ? Math.max(1, Math.min(179, +fovAttr / 60000)) : 45;
+        }
         const rot = cam ? kids(cam, "rot")[0] : undefined;
         if (rot) {
-          const lat = +(rot.getAttribute("lat") ?? 0) / 60000;
-          const lon = +(rot.getAttribute("lon") ?? 0) / 60000;
-          const rev = +(rot.getAttribute("rev") ?? 0) / 60000;
+          const wrapDeg = (v: string | null) => { const n = (((+(v ?? 0) / 60000) % 360) + 360) % 360; return n > 180 ? n - 360 : n; };
+          const lat = wrapDeg(rot.getAttribute("lat"));
+          const lon = wrapDeg(rot.getAttribute("lon"));
+          const rev = wrapDeg(rot.getAttribute("rev"));
           if (lat) fxObj.rotX = lat;
           if (lon) fxObj.rotY = lon;
           if (rev) fxObj.rotZ = rev;

@@ -9,6 +9,10 @@
 import JSZip from "jszip";
 import type { DocProps } from "./docProps";
 import { pageCmOf, type PageSettings } from "./types";
+import { readShape } from "./shapes/model";
+import { readSA } from "./smartart/dom";
+import { resolve as resolveSA, toSVG as saToSVG } from "./smartart/render";
+import { shapeSVG } from "./shapes/geometry";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escA = (s: string) => esc(s).replace(/"/g, "&quot;");
@@ -443,7 +447,7 @@ export function docBufferToHtml(buf: ArrayBuffer): string {
   const cleaned = asciiRuns.filter((s) => !/^(Root Entry|WordDocument|SummaryInformation|Normal\.dot|Microsoft|Times New Roman|Calibri)/i.test(s));
   return cleaned.length
     ? cleaned.map((l) => `<p>${esc(l)}</p>`).join("")
-    : "<p>Не удалось извлечь текст из бинарного файла .doc. Сохраните его в Microsoft Word как .docx и откройте снова.</p>";
+    : "<p>Не удалось извлечь текст из бинарного файла .doc. Сохраните его в формате .docx и откройте снова.</p>";
 }
 
 /* ==================== LIGHTWEIGHT PDF TEXT EXTRACTOR ==================== */
@@ -468,6 +472,7 @@ export interface PdfExportOptions {
   title: string;
   page: PageSettings;
   props?: Partial<DocProps>;
+  docLang?: string;
   range?: "all" | "current" | "custom";
   currentPage?: number;
   customRange?: string; // e.g. "1-3,5"
@@ -495,7 +500,724 @@ function pdfUtf16Hex(s: string): string {
   return `<${out}>`;
 }
 
-// Transliterate fallback for built-in PDF Helvetica Type1 if non-ASCII; full Unicode kept in metadata & outline!
+const pdfEnc = new TextEncoder();
+const asciiBytes = (s: string) => pdfEnc.encode(s);
+
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of parts) { out.set(p, off); off += p.length; }
+  return out;
+}
+
+function assemblePdfBinary(objs: Uint8Array[], catalogId: number, infoId: number): Blob {
+  const chunks: Uint8Array[] = [];
+  let pos = 0;
+  const push = (b: Uint8Array) => { chunks.push(b); pos += b.length; };
+  push(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+  const offsets: number[] = [0];
+  for (let i = 0; i < objs.length; i++) {
+    offsets.push(pos);
+    push(asciiBytes(`${i + 1} 0 obj\n`));
+    push(objs[i]);
+    push(asciiBytes("\nendobj\n"));
+  }
+  const xrefPos = pos;
+  let xref = `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objs.length; i++) xref += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  xref += `trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R /Info ${infoId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  push(asciiBytes(xref));
+  return new Blob([concatBytes(chunks) as BlobPart], { type: "application/pdf" });
+}
+
+function normalizePdfLang(lang?: string): string {
+  const l = (lang || "ru-RU").replace(/[^A-Za-z0-9-]/g, "");
+  return l || "en-US";
+}
+
+function dataUrlToBytes(url: string): Uint8Array {
+  const idx = url.indexOf(",");
+  const b64 = idx >= 0 ? url.slice(idx + 1) : url;
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function loadImg(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = (e) => reject(e);
+    img.src = src;
+  });
+}
+
+function shadeHex(hex: string, k: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex || "").trim());
+  if (!m) return hex || "#4472c4";
+  const n = parseInt(m[1], 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+/** Exact 3x3 rotation matrix R = Rx(rx) * Ry(ry) * Rz(rz) matching CSS rotateX(rx) rotateY(ry) rotateZ(rz). */
+function rotMatrix3D(rxDeg: number, ryDeg: number, rzDeg: number): [number, number, number, number, number, number, number, number, number] {
+  const rx = (rxDeg * Math.PI) / 180, ry = (ryDeg * Math.PI) / 180, rz = (rzDeg * Math.PI) / 180;
+  const cx = Math.cos(rx), sx = Math.sin(rx);
+  const cy = Math.cos(ry), sy = Math.sin(ry);
+  const cz = Math.cos(rz), sz = Math.sin(rz);
+  // Rx * Ry:
+  // [ cy,       0,     sy    ]
+  // [ sx*sy,    cx,   -sx*cy ]
+  // [ -cx*sy,   sx,    cx*cy ]
+  // (Rx * Ry) * Rz:
+  return [
+    cy * cz,             -cy * sz,             sy,
+    sx * sy * cz + cx * sz, -sx * sy * sz + cx * cz, -sx * cy,
+    -cx * sy * cz + sx * sz, cx * sy * sz + sx * cz,  cx * cy,
+  ];
+}
+
+/** Projects an .aw-shape (including exact 3D rotation, extrusion depth, bevel, shadow, outer 2D rot, flip, and styled text) into a flat pure SVG so PDF export never drops CSS preserve-3d layers. */
+function renderShapeToFlatSvg(el: HTMLElement): { url: string; w: number; h: number } | null {
+  try {
+    const p = readShape(el);
+    if (p.group) return null;
+    const d3 = p.d3;
+    const rx = d3?.rx ?? 0, ry = d3?.ry ?? 0, rz = d3?.rz ?? 0;
+    const depth = d3 ? Math.max(0, Math.min(60, d3.depth || 0)) : 0;
+    const bevel = d3 ? Math.max(0, Math.min(18, d3.bevel || 0)) : 0;
+    const w = Math.max(1, Math.round(p.w));
+    const h = Math.max(1, Math.round(p.h));
+    const hw = w / 2, hh = h / 2;
+    const R = d3 ? rotMatrix3D(rx, ry, rz) : rotMatrix3D(0, 0, 0);
+    // Optional perspective factor along depth so perspective shapes match preview depth cue
+    const fov = d3 && d3.persp > 0 ? Math.min(120, Math.max(5, d3.persp)) : 0;
+    const focal = fov > 0 ? Math.max(220, Math.min(2600, (Math.max(w, h, 180) * 1.1) / Math.tan((fov * Math.PI) / 360))) : 0;
+    const outerRad = (p.rot * Math.PI) / 180;
+    const oCos = Math.cos(outerRad), oSin = Math.sin(outerRad);
+    const projCorner = (lx: number, ly: number, lz: number): [number, number] => {
+      const fx = p.flipH ? -lx : lx;
+      const fy = p.flipV ? -ly : ly;
+      const x1 = R[0] * fx + R[1] * fy + R[2] * lz;
+      const y1 = R[3] * fx + R[4] * fy + R[5] * lz;
+      const z1 = R[6] * fx + R[7] * fy + R[8] * lz;
+      const sc = focal > 0 ? focal / Math.max(80, focal - z1) : 1;
+      const px = x1 * sc, py = y1 * sc;
+      return [px * oCos - py * oSin, px * oSin + py * oCos];
+    };
+    // Exact bounding box across all 8 corners of the extruded 3D box
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const lx of [-hw, hw]) {
+      for (const ly of [-hh, hh]) {
+        for (const lz of [0, -depth]) {
+          const [cxp, cyp] = projCorner(lx, ly, lz);
+          if (cxp < minX) minX = cxp;
+          if (cxp > maxX) maxX = cxp;
+          if (cyp < minY) minY = cyp;
+          if (cyp > maxY) maxY = cyp;
+        }
+      }
+    }
+    const margin = Math.ceil(Math.max(10, bevel + (p.shadow ? 12 : 4) + p.lw * 2));
+    const halfW = Math.ceil(Math.max(Math.abs(minX), Math.abs(maxX), hw)) + margin;
+    const halfH = Math.ceil(Math.max(Math.abs(minY), Math.abs(maxY), hh)) + margin;
+    const W = halfW * 2;
+    const H = halfH * 2;
+    const cx = halfW, cy = halfH;
+
+    // Exact 2x2 face projection matrix (with local flip applied BEFORE 3D rotation)
+    const sxFlip = p.flipH ? -1 : 1;
+    const syFlip = p.flipV ? -1 : 1;
+    const ma = R[0] * sxFlip;
+    const mb = R[3] * sxFlip;
+    const mc = R[1] * syFlip;
+    const md = R[4] * syFlip;
+    // Screen-space extrusion vector for local -Z axis (per 1px of depth)
+    const exDx = -R[2];
+    const exDy = -R[5];
+    const exLen = Math.hypot(exDx, exDy);
+    // Keep slight visual edge when viewing perfectly head-on with depth > 0
+    const stepX = exLen < 0.04 && depth > 0 ? 0.35 : exDx;
+    const stepY = exLen < 0.04 && depth > 0 ? 0.65 : exDy;
+    const frontFacing = R[8] >= 0;
+
+    const innerBody = (fill: string, line: string) =>
+      shapeSVG({ prst: p.prst, w, h, fill, line, lw: p.lw, dash: p.dash, head: p.head, tail: p.tail, opacity: p.opacity, pts: p.pts })
+        .replace(/^<svg[^>]*>/i, "")
+        .replace(/<\/svg>\s*$/i, "");
+
+    const layers: string[] = [];
+    const totalLayers = d3 && depth > 0 ? Math.min(30, Math.max(1, Math.round(depth / 1.5))) : 0;
+    const stepDepth = totalLayers > 0 ? depth / totalLayers : 0;
+    const faceMat = (tx: number, ty: number, sc = 1) =>
+      `matrix(${+(ma * sc).toFixed(4)} ${+(mb * sc).toFixed(4)} ${+(mc * sc).toFixed(4)} ${+(md * sc).toFixed(4)} ${+tx.toFixed(2)} ${+ty.toFixed(2)}) translate(${-hw} ${-hh})`;
+
+    const pushLayer = (i: number) => {
+      const zOff = -i * stepDepth;
+      const sc = focal > 0 ? focal / Math.max(80, focal - zOff * R[8]) : 1;
+      const lx = i * stepDepth * stepX * sc;
+      const ly = i * stepDepth * stepY * sc;
+      const k = 0.52 + (1 - i / Math.max(1, totalLayers)) * 0.2;
+      const sf = p.fill === "none" ? "none" : shadeHex(p.fill, k);
+      const sl = p.line === "none" ? "none" : shadeHex(p.line, 0.5);
+      layers.push(`<g transform="${faceMat(lx, ly, sc)}">${innerBody(sf, sl)}</g>`);
+    };
+
+    const frontBev = bevel > 0 && p.fill !== "none"
+      ? `<rect x="1.5" y="1.5" width="${Math.max(2, w - 3)}" height="${Math.max(2, h - 3)}" rx="4" fill="none" stroke="#ffffff" stroke-opacity="0.38" stroke-width="${Math.min(6, +(bevel * 0.55).toFixed(1))}"/>`
+      : "";
+
+    const stEl = el.querySelector(":scope > .aw-st") as HTMLElement | null;
+    const rawParas = stEl ? Array.from(stEl.querySelectorAll("p")).map((n) => (n.textContent || "").trim()) : [];
+    const lines = rawParas.length ? rawParas.filter(Boolean) : ((stEl?.textContent || "").trim() ? (stEl!.textContent || "").trim().split(/\r?\n/) : []);
+    let textSvg = "";
+    if (lines.length) {
+      const cs = stEl && typeof window !== "undefined" ? (() => { try { return window.getComputedStyle(stEl); } catch { return null; } })() : null;
+      const fontSize = parseFloat(stEl?.style?.fontSize || cs?.fontSize || "") || 14;
+      const fontFamily = (stEl?.style?.fontFamily || cs?.fontFamily || "Segoe UI,Aptos,Arial,sans-serif").replace(/"/g, "'");
+      const fontWeight = stEl?.style?.fontWeight || cs?.fontWeight || "400";
+      const fontStyle = stEl?.style?.fontStyle || cs?.fontStyle || "normal";
+      const align = stEl?.style?.textAlign || cs?.textAlign || "center";
+      const txtAnchor = align === "left" || align === "start" ? "start" : align === "right" || align === "end" ? "end" : "middle";
+      const txPos = txtAnchor === "start" ? 10 : txtAnchor === "end" ? w - 10 : hw;
+      const txtColor = p.tx || p.fill === "none" ? "#111111" : (() => {
+        const m = /^#?([0-9a-f]{6})$/i.exec(p.fill);
+        if (!m) return "#111111";
+        const n = parseInt(m[1], 16);
+        const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+        return lum > 150 ? "#111111" : "#ffffff";
+      })();
+      const lh = fontSize * 1.24;
+      const y0 = hh - ((lines.length - 1) * lh) / 2 + fontSize * 0.34;
+      const tspans = lines.map((ln, idx) => `<tspan x="${+txPos.toFixed(1)}" y="${+(y0 + idx * lh).toFixed(1)}">${esc(ln)}</tspan>`).join("");
+      // Undo horizontal/vertical flip on text so labels remain readable inside flipped shapes
+      const txFlip = p.flipH || p.flipV ? ` transform="translate(${hw} ${hh}) scale(${p.flipH ? -1 : 1} ${p.flipV ? -1 : 1}) translate(${-hw} ${-hh})"` : "";
+      textSvg = `<text${txFlip} font-family="${escA(fontFamily)}" font-size="${+fontSize.toFixed(1)}" font-weight="${escA(fontWeight)}" font-style="${escA(fontStyle)}" text-anchor="${txtAnchor}" fill="${escA(txtColor)}">${tspans}</text>`;
+    }
+
+    const frontFace = `<g transform="${faceMat(0, 0, 1)}">${innerBody(p.fill, p.line)}${frontBev}${textSvg}</g>`;
+    let stack = "";
+    if (frontFacing) {
+      for (let i = totalLayers; i >= 1; i--) pushLayer(i);
+      stack = layers.join("") + frontFace;
+    } else {
+      stack = frontFace;
+      for (let i = 1; i <= totalLayers; i++) pushLayer(i);
+      stack += layers.join("");
+    }
+    const outerTf = `translate(${cx} ${cy})${p.rot ? ` rotate(${+p.rot.toFixed(2)})` : ""}`;
+    const defs = p.shadow ? `<defs><filter id="sh" x="-35%" y="-35%" width="170%" height="170%"><feDropShadow dx="3" dy="4" stdDeviation="2.5" flood-color="#000" flood-opacity=".38"/></filter></defs>` : "";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs}<g${p.shadow ? ' filter="url(#sh)"' : ""} transform="${outerTf}">${stack}</g></svg>`;
+    const b64 = btoa(unescape(encodeURIComponent(svg)));
+    return { url: `data:image/svg+xml;base64,${b64}`, w: W, h: H };
+  } catch {
+    return null;
+  }
+}
+
+function svgToDataUrl(svg: SVGElement, fallbackW: number, fallbackH: number): { url: string; w: number; h: number } {
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  if (!clone.getAttribute("xmlns:xlink")) clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+  const vbRaw = (clone.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+  const rect = svg.getBoundingClientRect();
+  const attrW = parseFloat(clone.getAttribute("width") || "") || 0;
+  const attrH = parseFloat(clone.getAttribute("height") || "") || 0;
+  const w = Math.max(1, Math.round(rect.width || attrW || (vbRaw.length === 4 ? vbRaw[2] : fallbackW)));
+  const h = Math.max(1, Math.round(rect.height || attrH || (vbRaw.length === 4 ? vbRaw[3] : fallbackH)));
+  const xmlRaw = new XMLSerializer().serializeToString(clone);
+  let pad = 0;
+  const vx = vbRaw.length === 4 ? vbRaw[0] : 0;
+  const vy = vbRaw.length === 4 ? vbRaw[1] : 0;
+  const vw = vbRaw.length === 4 ? vbRaw[2] : w;
+  const vh = vbRaw.length === 4 ? vbRaw[3] : h;
+  if (/skewX\(-9\)/.test(xmlRaw)) {
+    pad = Math.max(28, Math.ceil(vh * 0.18 + vw * 0.08));
+  } else if (/rotate\(-2\.5/.test(xmlRaw)) {
+    pad = Math.max(24, Math.ceil(Math.hypot(vw, vh) * 0.03 + 14));
+  } else if (clone.getAttribute("overflow") === "visible" || clone.classList.contains("sa-svg")) {
+    pad = 22;
+  }
+  if (pad > 0) clone.setAttribute("viewBox", `${vx - pad} ${vy - pad} ${vw + pad * 2} ${vh + pad * 2}`);
+  clone.setAttribute("width", String(w + pad * 2));
+  clone.setAttribute("height", String(h + pad * 2));
+  const xml = new XMLSerializer().serializeToString(clone);
+  const b64 = btoa(unescape(encodeURIComponent(xml)));
+  return { url: `data:image/svg+xml;base64,${b64}`, w: w + pad * 2, h: h + pad * 2 };
+}
+
+function inlineComputedStyles(src: Element, dst: Element) {
+  if (!(src instanceof HTMLElement || src instanceof SVGElement) || !(dst instanceof HTMLElement || dst instanceof SVGElement)) return;
+  const cs = window.getComputedStyle(src);
+  if (src instanceof HTMLElement && dst instanceof HTMLElement) {
+    const keep = [
+      "color", "backgroundColor", "fontFamily", "fontSize", "fontWeight", "fontStyle", "fontVariant",
+      "textDecoration", "textAlign", "textIndent", "textTransform", "lineHeight", "letterSpacing",
+      "whiteSpace", "wordBreak", "display", "position", "top", "right", "bottom", "left", "zIndex",
+      "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight", "boxSizing",
+      "marginTop", "marginRight", "marginBottom", "marginLeft",
+      "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+      "borderTop", "borderRight", "borderBottom", "borderLeft", "borderCollapse", "borderSpacing", "borderRadius",
+      "verticalAlign", "opacity", "overflow", "boxShadow", "filter", "transform", "transformOrigin",
+      "transformStyle", "perspective", "perspectiveOrigin", "backfaceVisibility",
+      "columnCount", "columnGap", "columnRule", "listStyleType", "listStylePosition", "direction",
+      "flexDirection", "justifyContent", "alignItems", "gap", "float",
+    ] as const;
+    let css = "";
+    for (const p of keep) {
+      const val = cs[p as keyof CSSStyleDeclaration] as string;
+      if (val && val !== "initial" && val !== "normal" && val !== "none" && !(p.startsWith("margin") && val === "0px") && !(p.startsWith("padding") && val === "0px")) {
+        const kebab = p.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
+        css += `${kebab}:${val};`;
+      } else if (p === "display" || p === "position" || p === "boxSizing" || p === "color" || p === "backgroundColor" || p === "fontFamily" || p === "fontSize" || p === "lineHeight" || p === "textAlign") {
+        const kebab = p.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
+        if (val) css += `${kebab}:${val};`;
+      }
+    }
+    if (css) dst.setAttribute("style", css);
+  }
+  const sKids = src.children;
+  const dKids = dst.children;
+  for (let i = 0; i < Math.min(sKids.length, dKids.length); i++) {
+    inlineComputedStyles(sKids[i], dKids[i]);
+  }
+}
+
+async function renderPageElToJpeg(
+  pageEl: HTMLElement,
+  pageIdx: number,
+  pageWpx: number,
+  pageHpx: number,
+  scale: number,
+): Promise<{ jpeg: Uint8Array; pxW: number; pxH: number } | null> {
+  try {
+    const clone = pageEl.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".fm-layer, .no-print, .sa-toolbar, .shape-handles, .resize-handle").forEach((n) => n.remove());
+    clone.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
+    // Inline computed styles so SVG foreignObject paints identically outside the live stylesheet
+    inlineComputedStyles(pageEl, clone);
+    // Replace non-data image sources with inline data URLs if possible (avoid tainting)
+    clone.querySelectorAll("img").forEach((img) => {
+      const src = img.getAttribute("src") || "";
+      if (/^https?:/i.test(src) && !src.startsWith(window.location.origin)) {
+        img.removeAttribute("src");
+      }
+    });
+    // Replace CSS preserve-3d shapes with flat projected SVGs so SVG foreignObject never collapses 3D layers
+    clone.querySelectorAll<HTMLElement>(".aw-shape[data-d3]").forEach((shEl) => {
+      const flat = renderShapeToFlatSvg(shEl);
+      if (!flat) return;
+      const p = readShape(shEl);
+      const padX = (flat.w - p.w) / 2;
+      const padY = (flat.h - p.h) / 2;
+      shEl.innerHTML = `<img src="${flat.url}" width="${flat.w}" height="${flat.h}" style="position:absolute;left:${-padX}px;top:${-padY}px;width:${flat.w}px;height:${flat.h}px;max-width:none;pointer-events:none;"/>`;
+      shEl.style.overflow = "visible";
+      shEl.style.transform = "none";
+    });
+    // Ensure SVGs carry explicit xmlns and xmlns:xlink
+    clone.querySelectorAll("svg").forEach((s) => {
+      if (!s.getAttribute("xmlns")) s.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      if (!s.getAttribute("xmlns:xlink")) s.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+    });
+
+    const bgColor = window.getComputedStyle(pageEl).backgroundColor || "#ffffff";
+    const wrapper = document.createElement("div");
+    wrapper.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+    wrapper.style.cssText = `width:${pageWpx}px;height:${pageHpx}px;overflow:hidden;position:relative;background:${bgColor};margin:0;padding:0;`;
+
+    clone.style.position = "absolute";
+    clone.style.left = "0px";
+    clone.style.top = `${-pageIdx * pageHpx}px`;
+    clone.style.width = `${pageWpx}px`;
+    clone.style.border = "none";
+    clone.style.boxShadow = "none";
+    clone.style.transform = "none";
+    clone.style.margin = "0";
+    wrapper.appendChild(clone);
+
+    const xml = new XMLSerializer().serializeToString(wrapper);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pageWpx}" height="${pageHpx}" viewBox="0 0 ${pageWpx} ${pageHpx}"><foreignObject x="0" y="0" width="100%" height="100%">${xml}</foreignObject></svg>`;
+    const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    const img = await loadImg(svgUrl);
+
+    const pxW = Math.round(pageWpx * scale);
+    const pxH = Math.round(pageHpx * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = pxW;
+    canvas.height = pxH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, pxW, pxH);
+    ctx.drawImage(img, 0, 0, pxW, pxH);
+    // Triggers SecurityError immediately if canvas was tainted
+    const jpegUrl = canvas.toDataURL("image/jpeg", 0.92);
+    return { jpeg: dataUrlToBytes(jpegUrl), pxW, pxH };
+  } catch {
+    return null;
+  }
+}
+
+/** Structured Canvas 2D renderer supporting full Unicode (Cyrillic/CJK/Arabic), tables, SmartArt SVGs, charts, shapes & images. */
+async function renderHtmlPagesToJpeg(
+  html: string,
+  opts: PdfExportOptions,
+  keepNums: number[],
+): Promise<{ pages: { pageNo: number; jpeg: Uint8Array; pxW: number; pxH: number }[]; totalPages: number; headings: { pageNo: number; title: string; lvl: number }[] }> {
+  const [wCm, hCm] = pageCmOf(opts.page);
+  const pxPerCm = 37.7953;
+  const pageWpx = Math.round(opts.page.landscape ? hCm * pxPerCm : wCm * pxPerCm);
+  const pageHpx = Math.round(opts.page.landscape ? wCm * pxPerCm : hCm * pxPerCm);
+  const scale = 2;
+  const ml = opts.page.margins.l * pxPerCm;
+  const mr = opts.page.margins.r * pxPerCm;
+  const mt = opts.page.margins.t * pxPerCm;
+  const mb = opts.page.margins.b * pxPerCm;
+  const usableW = Math.max(180, pageWpx - ml - mr);
+
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  type Op =
+    | { k: "text"; text: string; size: number; bold: boolean; italic: boolean; color: string; align: CanvasTextAlign; xOff: number; h: number; headingLvl?: number }
+    | { k: "gap"; h: number }
+    | { k: "img"; img: HTMLImageElement; w: number; h: number; align: CanvasTextAlign }
+    | { k: "tableRow"; cells: string[]; colW: number[]; header: boolean; h: number; fontPx: number }
+    | { k: "break" };
+
+  const measureCanvas = document.createElement("canvas");
+  const mctx = measureCanvas.getContext("2d")!;
+  const fontStr = (size: number, bold: boolean, italic: boolean) => `${italic ? "italic " : ""}${bold ? "700 " : "400 "}${size}px "Segoe UI", Aptos, Calibri, Arial, sans-serif`;
+
+  const wrapCanvas = (text: string, size: number, bold: boolean, italic: boolean, maxW: number): string[] => {
+    mctx.font = fontStr(size, bold, italic);
+    const words = text.replace(/\s+/g, " ").trim().split(" ");
+    const out: string[] = [];
+    let cur = "";
+    for (const w of words) {
+      const cand = cur ? `${cur} ${w}` : w;
+      if (mctx.measureText(cand).width > maxW && cur) {
+        out.push(cur);
+        cur = w;
+      } else cur = cand;
+    }
+    if (cur) out.push(cur);
+    return out.length ? out : [""];
+  };
+
+  const ops: Op[] = [];
+  const collectBlock = async (el: Element) => {
+    const tag = el.tagName.toLowerCase();
+    if (el.classList.contains("pgbrk") || el.classList.contains("secbrk")) { ops.push({ k: "break" }); return; }
+    if (el.classList.contains("smartart") || el.classList.contains("aw-chart") || el.classList.contains("aw-shape")) {
+      if (el.classList.contains("aw-shape")) {
+        const flat = renderShapeToFlatSvg(el as HTMLElement);
+        if (flat) {
+          try {
+            const img = await loadImg(flat.url);
+            const fitScale = Math.min(1, usableW / Math.max(1, flat.w));
+            ops.push({ k: "img", img, w: flat.w * fitScale, h: flat.h * fitScale, align: "center" });
+            ops.push({ k: "gap", h: 10 });
+            return;
+          } catch { /* fall through */ }
+        }
+      }
+      if (el.classList.contains("smartart")) {
+        const m = readSA(el as HTMLElement);
+        if (m) {
+          try {
+            const cleanSvg = saToSVG(resolveSA(m, { exportMode: true }), m.uid, { selectable: false });
+            const holder = document.createElement("div");
+            holder.innerHTML = cleanSvg;
+            const svgEl = holder.querySelector("svg");
+            if (svgEl) {
+              const { url, w, h } = svgToDataUrl(svgEl, m.w || usableW, m.h || 220);
+              const img = await loadImg(url);
+              const fitScale = Math.min(1, usableW / Math.max(1, w));
+              ops.push({ k: "img", img, w: w * fitScale, h: h * fitScale, align: "center" });
+              ops.push({ k: "gap", h: 10 });
+              return;
+            }
+          } catch { /* fall through to DOM svg */ }
+        }
+      }
+      const svg = el.querySelector("svg");
+      if (svg) {
+        try {
+          const { url, w, h } = svgToDataUrl(svg, usableW, 220);
+          const img = await loadImg(url);
+          const fitScale = Math.min(1, usableW / Math.max(1, w));
+          ops.push({ k: "img", img, w: w * fitScale, h: h * fitScale, align: "center" });
+          ops.push({ k: "gap", h: 10 });
+          return;
+        } catch { /* fall through */ }
+      }
+      const imgEl = el.querySelector("img");
+      if (imgEl?.getAttribute("src")) {
+        try {
+          const img = await loadImg(imgEl.getAttribute("src")!);
+          const fitScale = Math.min(1, usableW / Math.max(1, img.naturalWidth || usableW));
+          ops.push({ k: "img", img, w: (img.naturalWidth || usableW) * fitScale, h: (img.naturalHeight || 160) * fitScale, align: "center" });
+          ops.push({ k: "gap", h: 10 });
+          return;
+        } catch { /* fall through */ }
+      }
+    }
+    if (tag === "img" && el.getAttribute("src")) {
+      try {
+        const img = await loadImg(el.getAttribute("src")!);
+        const ew = parseFloat((el as HTMLElement).style?.width || "") || parseFloat(el.getAttribute("width") || "") || img.naturalWidth || 200;
+        const eh = parseFloat((el as HTMLElement).style?.height || "") || parseFloat(el.getAttribute("height") || "") || ((img.naturalHeight || 150) * ew) / Math.max(1, img.naturalWidth || 200);
+        const fit = Math.min(1, usableW / Math.max(1, ew));
+        ops.push({ k: "img", img, w: ew * fit, h: eh * fit, align: "left" });
+        ops.push({ k: "gap", h: 8 });
+        return;
+      } catch { /* ignore */ }
+    }
+    if (tag === "table") {
+      const trs = Array.from(el.querySelectorAll("tr"));
+      if (!trs.length) return;
+      const ncols = Math.max(1, ...trs.map((r) => r.children.length));
+      const colW = Array(ncols).fill(usableW / ncols);
+      for (const tr of trs) {
+        const cells = Array.from(tr.children).map((c) => (c.textContent || "").trim());
+        const isHdr = tr.parentElement?.tagName === "THEAD" || tr.children[0]?.tagName === "TH";
+        let maxLines = 1;
+        for (let ci = 0; ci < cells.length; ci++) {
+          maxLines = Math.max(maxLines, wrapCanvas(cells[ci], 13, isHdr, false, colW[ci] - 12).length);
+        }
+        ops.push({ k: "tableRow", cells, colW, header: isHdr, h: Math.max(24, maxLines * 17 + 10), fontPx: 13 });
+      }
+      ops.push({ k: "gap", h: 10 });
+      return;
+    }
+    if (tag === "ul" || tag === "ol") {
+      const lis = Array.from(el.children).filter((c) => c.tagName.toLowerCase() === "li");
+      lis.forEach((li, idx) => {
+        const prefix = tag === "ol" ? `${idx + 1}. ` : "• ";
+        const lines = wrapCanvas(prefix + (li.textContent || "").trim(), 15, false, false, usableW - 22);
+        lines.forEach((ln) => ops.push({ k: "text", text: ln, size: 15, bold: false, italic: false, color: "#111111", align: "left", xOff: 18, h: 21 }));
+      });
+      ops.push({ k: "gap", h: 6 });
+      return;
+    }
+    const hMatch = /^h([1-6])$/.exec(tag);
+    if (hMatch) {
+      const lvl = +hMatch[1];
+      const sz = [26, 21, 18, 16, 15, 14][lvl - 1];
+      const lines = wrapCanvas(el.textContent || "", sz, true, false, usableW);
+      lines.forEach((ln, idx) => ops.push({ k: "text", text: ln, size: sz, bold: true, italic: false, color: lvl <= 3 ? "#0F4761" : "#222222", align: "left", xOff: 0, h: Math.round(sz * 1.35), headingLvl: idx === 0 ? lvl : undefined }));
+      ops.push({ k: "gap", h: 6 });
+      return;
+    }
+    // Generic block: emit embedded SVGs/images inline if mixed, otherwise text
+    const nestedSvg = el.querySelector(":scope > svg, :scope > .smartart, :scope > .aw-chart, :scope > .aw-shape");
+    if (nestedSvg) {
+      for (const ch of Array.from(el.children)) await collectBlock(ch);
+      return;
+    }
+    const txt = (el.textContent || "").trim();
+    if (!txt) { ops.push({ k: "gap", h: 10 }); return; }
+    const st = (el as HTMLElement).style;
+    const align: CanvasTextAlign = st?.textAlign === "center" ? "center" : st?.textAlign === "right" ? "right" : "left";
+    const bold = !!(el.querySelector("b,strong") && el.textContent === el.querySelector("b,strong")?.textContent);
+    const italic = !!(el.querySelector("i,em") && el.textContent === el.querySelector("i,em")?.textContent);
+    const color = st?.color || "#111111";
+    const lines = wrapCanvas(txt, 15, bold, italic, usableW);
+    lines.forEach((ln) => ops.push({ k: "text", text: ln, size: 15, bold, italic, color, align, xOff: 0, h: 21 }));
+    ops.push({ k: "gap", h: 7 });
+  };
+
+  for (const el of Array.from(doc.body.children)) await collectBlock(el);
+
+  const pageOps: Op[][] = [[]];
+  let y = mt;
+  for (const op of ops) {
+    if (op.k === "break") { pageOps.push([]); y = mt; continue; }
+    if (y + op.h > pageHpx - mb && pageOps[pageOps.length - 1].length > 0) {
+      pageOps.push([]);
+      y = mt;
+    }
+    pageOps[pageOps.length - 1].push(op);
+    y += op.h;
+  }
+
+  const totalPages = pageOps.length;
+  const activeNums = keepNums.length ? keepNums.filter((n) => n >= 1 && n <= totalPages) : Array.from({ length: totalPages }, (_, i) => i + 1);
+  const headings: { pageNo: number; title: string; lvl: number }[] = [];
+  const pagesOut: { pageNo: number; jpeg: Uint8Array; pxW: number; pxH: number }[] = [];
+
+  for (const pn of activeNums) {
+    const canvas = document.createElement("canvas");
+    canvas.width = pageWpx * scale;
+    canvas.height = pageHpx * scale;
+    const ctx = canvas.getContext("2d")!;
+    ctx.scale(scale, scale);
+    ctx.fillStyle = opts.page.color && /^#/.test(opts.page.color) ? opts.page.color : "#ffffff";
+    ctx.fillRect(0, 0, pageWpx, pageHpx);
+
+    let cy = mt;
+    for (const op of pageOps[pn - 1]) {
+      if (op.k === "gap") { cy += op.h; continue; }
+      if (op.k === "text") {
+        ctx.font = fontStr(op.size, op.bold, op.italic);
+        ctx.fillStyle = op.color;
+        ctx.textAlign = op.align;
+        ctx.textBaseline = "top";
+        const tx = op.align === "center" ? ml + usableW / 2 : op.align === "right" ? ml + usableW : ml + op.xOff;
+        ctx.fillText(op.text, tx, cy);
+        if (op.headingLvl) headings.push({ pageNo: pn, title: op.text, lvl: op.headingLvl });
+        cy += op.h;
+      } else if (op.k === "img") {
+        const ix = op.align === "center" ? ml + (usableW - op.w) / 2 : ml;
+        ctx.drawImage(op.img, ix, cy, op.w, op.h);
+        cy += op.h;
+      } else if (op.k === "tableRow") {
+        let cx = ml;
+        for (let ci = 0; ci < op.colW.length; ci++) {
+          const cw = op.colW[ci];
+          if (op.header) {
+            ctx.fillStyle = "#e8eff5";
+            ctx.fillRect(cx, cy, cw, op.h);
+          }
+          ctx.strokeStyle = "#8a8a8a";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx, cy, cw, op.h);
+          const lines = wrapCanvas(op.cells[ci] ?? "", op.fontPx, op.header, false, cw - 12);
+          ctx.font = fontStr(op.fontPx, op.header, false);
+          ctx.fillStyle = "#111111";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          lines.forEach((ln, li) => ctx.fillText(ln, cx + 6, cy + 5 + li * 17));
+          cx += cw;
+        }
+        cy += op.h;
+      }
+    }
+
+    if (opts.pageNumbers !== false) {
+      ctx.font = fontStr(12, false, false);
+      ctx.fillStyle = "#595959";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${pn} / ${totalPages}`, pageWpx / 2, pageHpx - Math.max(20, mb / 2));
+    }
+
+    const jpegUrl = canvas.toDataURL("image/jpeg", 0.92);
+    pagesOut.push({ pageNo: pn, jpeg: dataUrlToBytes(jpegUrl), pxW: canvas.width, pxH: canvas.height });
+  }
+  return { pages: pagesOut, totalPages, headings };
+}
+
+function buildImagePagesPdf(
+  rendered: { pageNo: number; jpeg: Uint8Array; pxW: number; pxH: number }[],
+  pageW: number,
+  pageH: number,
+  opts: PdfExportOptions,
+  headings: { pageNo: number; title: string; lvl: number }[],
+): Blob {
+  const objs: Uint8Array[] = [];
+  const addObj = (b: Uint8Array | string) => { objs.push(typeof b === "string" ? asciiBytes(b) : b); return objs.length; };
+  const pagesObjId = addObj("");
+  const pageIds: number[] = [];
+  const pageIdByNo = new Map<number, number>();
+
+  for (const pg of rendered) {
+    const imgHeader = asciiBytes(`<< /Type /XObject /Subtype /Image /Width ${pg.pxW} /Height ${pg.pxH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>\nstream\n`);
+    const imgId = addObj(concatBytes([imgHeader, pg.jpeg, asciiBytes("\nendstream")]));
+    const stream = `q\n${pageW} 0 0 ${pageH} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contentId = addObj(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
+    const pid = addObj(`<< /Type /Page /Parent ${pagesObjId} 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    pageIds.push(pid);
+    pageIdByNo.set(pg.pageNo, pid);
+  }
+  objs[pagesObjId - 1] = asciiBytes(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`);
+
+  let outlinesRef = "";
+  const outlineItems = (opts.bookmarks !== false ? headings : []).filter((h) => pageIdByNo.has(h.pageNo));
+  if (outlineItems.length) {
+    const outId = addObj("");
+    const itemIds: number[] = outlineItems.map(() => addObj(""));
+    outlineItems.forEach((it, i) => {
+      const prev = i > 0 ? `/Prev ${itemIds[i - 1]} 0 R ` : "";
+      const next = i < itemIds.length - 1 ? `/Next ${itemIds[i + 1]} 0 R ` : "";
+      objs[itemIds[i] - 1] = asciiBytes(`<< /Title ${pdfUtf16Hex(it.title)} /Parent ${outId} 0 R ${prev}${next}/Dest [${pageIdByNo.get(it.pageNo)} 0 R /FitH ${pageH}] >>`);
+    });
+    objs[outId - 1] = asciiBytes(`<< /Type /Outlines /First ${itemIds[0]} 0 R /Last ${itemIds[itemIds.length - 1]} 0 R /Count ${itemIds.length} >>`);
+    outlinesRef = ` /Outlines ${outId} 0 R /PageMode /UseOutlines`;
+  }
+
+  let tagRef = "";
+  if (opts.tagged !== false) {
+    const structId = addObj(`<< /Type /StructTreeRoot /K [] >>`);
+    tagRef = ` /MarkInfo << /Marked true >> /StructTreeRoot ${structId} 0 R`;
+  }
+  const lang = normalizePdfLang(opts.docLang);
+  const catalogId = addObj(`<< /Type /Catalog /Pages ${pagesObjId} 0 R /Lang (${lang})${outlinesRef}${tagRef} >>`);
+  const infoId = addObj(`<< /Title ${pdfUtf16Hex(opts.title)} /Author ${pdfUtf16Hex(opts.props?.author || "AuraWord")} /Subject ${pdfUtf16Hex(opts.props?.subject || "")} /Keywords ${pdfUtf16Hex(opts.props?.keywords || "")} /Creator ${pdfUtf16Hex("AuraWord")} /Producer ${pdfUtf16Hex("AuraWord PDF 1.4")} >>`);
+  return assemblePdfBinary(objs, catalogId, infoId);
+}
+
+/** High-fidelity visual PDF 1.4 export preserving SmartArt SVGs, charts, shapes, images, tables, styles & full Unicode. */
+export async function exportVisualPdf(pageEl: HTMLElement | null, html: string, opts: PdfExportOptions & { totalPages?: number }): Promise<Blob> {
+  if (typeof document === "undefined") return exportNativePdf(html, opts);
+  const [wCm, hCm] = pageCmOf(opts.page);
+  const ptPerCm = 28.3465;
+  const pxPerCm = 37.7953;
+  const pageW = +(opts.page.landscape ? hCm * ptPerCm : wCm * ptPerCm).toFixed(2);
+  const pageH = +(opts.page.landscape ? wCm * ptPerCm : hCm * ptPerCm).toFixed(2);
+  const pageWpx = Math.round(opts.page.landscape ? hCm * pxPerCm : wCm * pxPerCm);
+  const pageHpx = Math.round(opts.page.landscape ? wCm * pxPerCm : hCm * pxPerCm);
+
+  // Extract headings for bookmarks
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  const allHeadings = Array.from(doc.body.querySelectorAll("h1,h2,h3,h4,h5,h6")).map((el, i) => ({
+    pageNo: 1 + Math.min(Math.max(0, (opts.totalPages ?? 1) - 1), Math.floor(i / 4)),
+    title: (el.textContent || "").trim(),
+    lvl: +el.tagName[1],
+  })).filter((h) => h.title);
+
+  // Primary path: pixel-exact capture of the live .page DOM (keeps SmartArt, shapes, charts, equations, headers/footers, fonts)
+  if (pageEl && typeof XMLSerializer !== "undefined") {
+    const totalPages = Math.max(1, opts.totalPages ?? Math.round(pageEl.scrollHeight / Math.max(1, pageHpx)));
+    const keepNums = opts.range === "current"
+      ? [Math.max(1, Math.min(totalPages, opts.currentPage ?? 1))]
+      : opts.range === "custom" && opts.customRange
+      ? parsePageRange(opts.customRange, totalPages)
+      : Array.from({ length: totalPages }, (_, i) => i + 1);
+    const rendered: { pageNo: number; jpeg: Uint8Array; pxW: number; pxH: number }[] = [];
+    let ok = true;
+    for (const pn of keepNums) {
+      const r = await renderPageElToJpeg(pageEl, pn - 1, pageWpx, pageHpx, 2);
+      if (!r) { ok = false; break; }
+      rendered.push({ pageNo: pn, ...r });
+    }
+    if (ok && rendered.length) {
+      return buildImagePagesPdf(rendered, pageW, pageH, opts, allHeadings);
+    }
+  }
+
+  // Fallback path: structured Canvas 2D renderer with native Unicode fonts + direct SVG/image compositing
+  try {
+    const estTotal = Math.max(1, opts.totalPages ?? 1);
+    const preKeep = opts.range === "current"
+      ? [Math.max(1, Math.min(estTotal, opts.currentPage ?? 1))]
+      : opts.range === "custom" && opts.customRange
+      ? parsePageRange(opts.customRange, estTotal)
+      : [];
+    const res = await renderHtmlPagesToJpeg(html, opts, preKeep);
+    if (res.pages.length) {
+      return buildImagePagesPdf(res.pages, pageW, pageH, opts, res.headings);
+    }
+  } catch { /* fall through to Node text PDF */ }
+
+  return exportNativePdf(html, opts);
+}
+
+// Transliterate fallback strictly for headless non-browser Type1 Helvetica export
 const CYR_MAP: Record<string, string> = {
   а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ё:"yo",ж:"zh",з:"z",и:"i",й:"y",к:"k",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ф:"f",х:"kh",ц:"ts",ч:"ch",ш:"sh",щ:"sch",ъ:"",ы:"y",ь:"",э:"e",ю:"yu",я:"ya",
   А:"A",Б:"B",В:"V",Г:"G",Д:"D",Е:"E",Ё:"Yo",Ж:"Zh",З:"Z",И:"I",Й:"Y",К:"K",Л:"L",М:"M",Н:"N",О:"O",П:"P",Р:"R",С:"S",Т:"T",У:"U",Ф:"F",Х:"Kh",Ц:"Ts",Ч:"Ch",Ш:"Sh",Щ:"Sch",Ъ:"",Ы:"Y",Ь:"",Э:"E",Ю:"Yu",Я:"Ya",
@@ -537,6 +1259,18 @@ export function exportNativePdf(html: string, opts: PdfExportOptions): Blob {
     const h = /^H([1-6])$/.exec(el.tagName);
     if (el.classList.contains("pgbrk") || el.classList.contains("secbrk")) {
       lines.push({ text: "", size: 11, bold: false, pageBreak: true });
+    } else if (el.classList.contains("smartart")) {
+      const m = readSA(el as HTMLElement);
+      const texts = m
+        ? (() => {
+            const out: string[] = [];
+            const walk = (list: typeof m.nodes) => list.forEach((n) => { if (n.text?.trim()) out.push(n.text.trim()); walk(n.children); });
+            walk(m.nodes);
+            return out;
+          })()
+        : Array.from(el.querySelectorAll("text")).map((t) => (t.textContent || "").trim()).filter((t) => t && t !== "[Текст]" && t !== "[Text]");
+      wrap(texts.length ? `[SmartArt: ${texts.join(" -> ")}]` : "[SmartArt]", 10, true);
+      lines.push({ text: "", size: 6, bold: false });
     } else if (h) {
       const lvl = +h[1];
       wrap(el.textContent || "", [20, 16, 14, 12, 11, 10][lvl - 1], true, lvl);
@@ -581,13 +1315,13 @@ export function exportNativePdf(html: string, opts: PdfExportOptions): Blob {
     : allPages.map((_, i) => i + 1);
   const pages = keepNums.map((n) => ({ pageNo: n, ...allPages[n - 1] }));
 
-  // Build PDF objects
-  const objs: string[] = [];
-  const addObj = (body: string) => { objs.push(body); return objs.length; };
+  // Build PDF objects with exact byte lengths
+  const objs: Uint8Array[] = [];
+  const addObj = (body: string) => { objs.push(asciiBytes(body)); return objs.length; };
 
   const fontReg = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   const fontBold = addObj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
-  const pagesObjId = addObj(""); // placeholder
+  const pagesObjId = addObj("");
   const pageIds: number[] = [];
   const outlineItems: { title: string; pageId: number }[] = [];
 
@@ -605,14 +1339,15 @@ export function exportNativePdf(html: string, opts: PdfExportOptions): Blob {
       stream += `/F1 9 Tf\n1 0 0 1 ${(pageW / 2 - 12).toFixed(1)} ${(Math.max(16, mb / 2)).toFixed(1)} Tm\n(${pg.pageNo} / ${allPages.length}) Tj\n`;
     }
     stream += "ET\n";
-    const contentId = addObj(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
+    const sBytes = asciiBytes(stream);
+    const contentId = addObj(`<< /Length ${sBytes.length} >>\nstream\n${stream}endstream`);
     const pid = addObj(`<< /Type /Page /Parent ${pagesObjId} 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 ${fontReg} 0 R /F2 ${fontBold} 0 R >> >> /Contents ${contentId} 0 R >>`);
     pageIds.push(pid);
     if (opts.bookmarks !== false) {
       for (const h of pg.headings) outlineItems.push({ title: h.title, pageId: pid });
     }
   }
-  objs[pagesObjId - 1] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`;
+  objs[pagesObjId - 1] = asciiBytes(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`);
 
   let outlinesRef = "";
   if (outlineItems.length) {
@@ -622,9 +1357,9 @@ export function exportNativePdf(html: string, opts: PdfExportOptions): Blob {
     outlineItems.forEach((it, i) => {
       const prev = i > 0 ? `/Prev ${itemIds[i - 1]} 0 R ` : "";
       const next = i < itemIds.length - 1 ? `/Next ${itemIds[i + 1]} 0 R ` : "";
-      objs[itemIds[i] - 1] = `<< /Title ${pdfUtf16Hex(it.title)} /Parent ${outId} 0 R ${prev}${next}/Dest [${it.pageId} 0 R /FitH ${pageH}] >>`;
+      objs[itemIds[i] - 1] = asciiBytes(`<< /Title ${pdfUtf16Hex(it.title)} /Parent ${outId} 0 R ${prev}${next}/Dest [${it.pageId} 0 R /FitH ${pageH}] >>`);
     });
-    objs[outId - 1] = `<< /Type /Outlines /First ${itemIds[0]} 0 R /Last ${itemIds[itemIds.length - 1]} 0 R /Count ${itemIds.length} >>`;
+    objs[outId - 1] = asciiBytes(`<< /Type /Outlines /First ${itemIds[0]} 0 R /Last ${itemIds[itemIds.length - 1]} 0 R /Count ${itemIds.length} >>`);
     outlinesRef = ` /Outlines ${outId} 0 R /PageMode /UseOutlines`;
   }
 
@@ -634,19 +1369,8 @@ export function exportNativePdf(html: string, opts: PdfExportOptions): Blob {
     tagRef = ` /MarkInfo << /Marked true >> /StructTreeRoot ${structId} 0 R`;
   }
 
-  const catalogId = addObj(`<< /Type /Catalog /Pages ${pagesObjId} 0 R /Lang (ru-RU)${outlinesRef}${tagRef} >>`);
+  const lang = normalizePdfLang(opts.docLang);
+  const catalogId = addObj(`<< /Type /Catalog /Pages ${pagesObjId} 0 R /Lang (${lang})${outlinesRef}${tagRef} >>`);
   const infoId = addObj(`<< /Title ${pdfUtf16Hex(opts.title)} /Author ${pdfUtf16Hex(opts.props?.author || "AuraWord")} /Subject ${pdfUtf16Hex(opts.props?.subject || "")} /Keywords ${pdfUtf16Hex(opts.props?.keywords || "")} /Creator ${pdfUtf16Hex("AuraWord")} /Producer ${pdfUtf16Hex("AuraWord Native PDF 1.4")} >>`);
-
-  // Assemble PDF binary with xref table
-  let pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
-  const offsets: number[] = [0];
-  objs.forEach((o, i) => {
-    offsets.push(pdf.length);
-    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
-  });
-  const xrefPos = pdf.length;
-  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objs.length; i++) pdf += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
-  pdf += `trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R /Info ${infoId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
-  return new Blob([pdf], { type: "application/pdf" });
+  return assemblePdfBinary(objs, catalogId, infoId);
 }

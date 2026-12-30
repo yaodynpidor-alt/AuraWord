@@ -84,7 +84,14 @@ namespace AuraWord.Installer
 
         public static void EnableDpi()
         {
-            // Keep uniform Windows scaling so fixed-pixel wizard layout never clips fonts on 125%-200% displays.
+            try
+            {
+                SetProcessDPIAware();
+            }
+            catch
+            {
+                // Best-effort on older Windows versions without DPI awareness API.
+            }
         }
     }
 
@@ -734,6 +741,8 @@ namespace AuraWord.Installer
         public WizardFormBase(string windowTitle, bool isUninstall)
         {
             IsUninstallMode = isUninstall;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(760, 504);

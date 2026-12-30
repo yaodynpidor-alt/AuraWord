@@ -12,10 +12,11 @@ export interface RText {
 export interface RItem {
   s: Shp; d: string; tf: string; fill: string | null; stops?: [number, string, number?][]; gradType?: "linear" | "radial";
   pattern?: import("./model").PatternSpec;
-  line: string | null; lw: number; lineAlpha: number; dash?: string;
+  line: string | null; lw: number; lineAlpha: number; dash?: string; rawDash?: string;
   headEnd?: import("./model").ArrowEnd; tailEnd?: import("./model").ArrowEnd;
   opacity: number; fillAlpha: number; gradAngle?: number;
   fx: FxSpec; extrude: number; bevel: number; shadow: number;
+  exVec?: [number, number]; textTf?: string;
   text: RText | null; img?: string; imgSpec?: import("./model").ImgSpec;
   zOrder: number;
   picPlaceholder: boolean; avatarInitials?: string; exportMode?: boolean; selectable: boolean;
@@ -169,15 +170,34 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     }
     // mirror (right-to-left) applies to geometry only
     let tf = "";
+    let textTf = "";
+    let exVec: [number, number] | undefined;
+    const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+    const tcx = m.rtl ? W - cx : cx;
     if (m.rtl) tf += `translate(${W} 0) scale(-1 1) `;
-    if (s.rot) tf += `rotate(${rnd(s.rot)} ${rnd(s.x + s.w / 2)} ${rnd(s.y + s.h / 2)})`;
-    // Apply 3D perspective/rotation pseudo-transform when configured on node fx
+    if (s.rot) {
+      tf += `rotate(${rnd(s.rot)} ${rnd(cx)} ${rnd(cy)})`;
+      textTf += `rotate(${rnd(m.rtl ? -s.rot : s.rot)} ${rnd(tcx)} ${rnd(cy)})`;
+    }
+    // Exact 3x3 rotation matrix R = Rx(rotX) * Ry(rotY) * Rz(rotZ) for node 3D fx
     if (fx.rotX || fx.rotY || fx.rotZ) {
-      const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
-      const sx = Math.max(0.35, Math.cos(((fx.rotY ?? 0) * Math.PI) / 180));
-      const sy = Math.max(0.35, Math.cos(((fx.rotX ?? 0) * Math.PI) / 180));
-      const skewX = Math.sin(((fx.rotY ?? 0) * Math.PI) / 180) * 14;
-      tf += ` translate(${rnd(cx)} ${rnd(cy)}) rotate(${rnd(fx.rotZ ?? 0)}) skewX(${rnd(skewX)}) scale(${rnd(sx)} ${rnd(sy)}) translate(${rnd(-cx)} ${rnd(-cy)})`;
+      const rx = ((fx.rotX ?? 0) * Math.PI) / 180;
+      const ry = ((fx.rotY ?? 0) * Math.PI) / 180;
+      const rz = ((fx.rotZ ?? 0) * Math.PI) / 180;
+      const crx = Math.cos(rx), srx = Math.sin(rx);
+      const cry = Math.cos(ry), sry = Math.sin(ry);
+      const crz = Math.cos(rz), srz = Math.sin(rz);
+      const a = cry * crz;
+      const b = srx * sry * crz + crx * srz;
+      const c = -cry * srz;
+      const d = -srx * sry * srz + crx * crz;
+      const e = sry;
+      const f = -srx * cry;
+      const mTf = (px: number, py: number, flipX = false) =>
+        `translate(${rnd(px)} ${rnd(py)}) matrix(${rnd(a)} ${rnd(flipX ? -b : b)} ${rnd(flipX ? -c : c)} ${rnd(d)} 0 0) translate(${rnd(-px)} ${rnd(-py)})`;
+      tf += (tf ? " " : "") + mTf(cx, cy, false);
+      textTf += (textTf ? " " : "") + mTf(tcx, cy, m.rtl);
+      exVec = [m.rtl ? e : -e, -f];
     }
     const avatarInitials = !!s.pic && !nd?.img && m.layout === "hierPic" && nd?.text?.trim()
       ? nd.text.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("")
@@ -186,8 +206,8 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     const extrude = fx.depth ? Math.min(18, Math.round(fx.depth)) : style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0;
     items.push({
       s, d: pathOf(s), tf: tf.trim(), fill, stops, gradType, pattern: nd?.pattern,
-      line, lw, lineAlpha, dash: dashArray(rawDash, lw), headEnd, tailEnd,
-      opacity, fillAlpha, gradAngle, fx, extrude,
+      line, lw, lineAlpha, dash: dashArray(rawDash, lw), rawDash, headEnd, tailEnd,
+      opacity, fillAlpha, gradAngle, fx, extrude, exVec, textTf: textTf.trim() || undefined,
       bevel: style.bevel && fill && ["node", "child", "accent"].includes(s.role) ? style.bevel : 0,
       shadow: hasShadow, text, img: nd?.img, imgSpec: nd?.imgSpec, zOrder,
       picPlaceholder: !!s.pic && !nd?.img, avatarInitials, exportMode: !!o.exportMode, selectable: sel,
@@ -201,7 +221,7 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     const arr = bySize[it.s.role];
     if (arr && arr.length > 1 && !(it.s.nid && findNode(m.nodes, it.s.nid)?.tx?.size)) {
       const mn = Math.min(...arr.filter((x) => x > 4));
-      if (mn < it.text.size) { it.text.size = mn; it.text.lh = mn * (findNode(m.nodes, it.s.nid ?? "")?.tx?.lh ?? 1.18); const [, ty, , th] = it.text.box; const hTot = it.text.lines.length * it.text.lh; const va = it.text.va; it.text.y0 = (va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2) + mn * 0.92; }
+      if (mn < it.text.size) { it.text.size = mn; it.text.lh = mn * (findNode(m.nodes, it.s.nid ?? "")?.tx?.lh ?? 1.18); const [, ty, , th] = it.text.box; const hTot = it.text.lines.length * it.text.lh + Math.max(0, it.text.lines.length - 1) * (it.text.spaceAfter ?? 0); const va = it.text.va; it.text.y0 = (va === "t" ? ty : va === "b" ? ty + th - hTot : ty + (th - hTot) / 2) + mn * 0.92; }
     }
   }
   if (m.rtl) for (const it of items) if (it.text) { const t = it.text; const [bx, , bw] = t.box; const mx = W - (bx + bw); t.x = t.ta === "l" ? mx + 2 : t.ta === "r" ? mx + bw - 2 : mx + bw / 2; }
@@ -311,8 +331,18 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     const fillAttr = it.pattern ? `url(#${pattern(it.pattern)})` : it.fill === null ? "none" : it.stops ? `url(#${grad(it.stops, it.gradAngle ?? 90, it.gradType ?? "linear")})` : it.fill;
     const strokeAlphaA = it.lineAlpha < 1 ? ` stroke-opacity="${rnd(it.lineAlpha)}"` : "";
     const base = `fill="${fillAttr}"${it.line ? ` stroke="${it.line}" stroke-width="${it.lw}" stroke-linejoin="round"${strokeAlphaA}${it.dash ? ` stroke-dasharray="${it.dash}"` : ""}` : ""}${it.opacity < 1 ? ` opacity="${rnd(it.opacity)}"` : ""}${it.fillAlpha < 1 ? ` fill-opacity="${rnd(it.fillAlpha)}"` : ""}`;
-    const ex = fx.bevel ? 0 : it.extrude;
-    if (ex) for (let e = Math.min(ex, 14); e > 0; e -= 1.5) parts.push(`<path d="${it.d}"${tfA ? ` transform="${it.tf} translate(${rnd(e * 0.45)} ${rnd(e)})"` : ` transform="translate(${rnd(e * 0.45)} ${rnd(e)})"`} fill="${shade(it.fill ?? "#888", 0.38)}"/>`);
+    const ex = it.extrude;
+    const baseHex = it.fill && /^#[0-9a-f]{3,6}$/i.test(it.fill) ? it.fill : (it.stops?.[0]?.[1] && /^#[0-9a-f]{3,6}$/i.test(it.stops[0][1]) ? it.stops[0][1] : "#4472c4");
+    if (ex) {
+      const hasVec = it.exVec && Math.hypot(it.exVec[0], it.exVec[1]) >= 0.04;
+      const vx = hasVec ? it.exVec![0] : 0.45;
+      const vy = hasVec ? it.exVec![1] : 1;
+      for (let e = Math.min(ex, 16); e > 0; e -= 1.5) {
+        const dx = rnd(e * vx), dy = rnd(e * vy);
+        const exTf = it.tf ? `translate(${dx} ${dy}) ${it.tf}` : `translate(${dx} ${dy})`;
+        parts.push(`<path d="${it.d}" transform="${exTf}" fill="${shade(baseHex, 0.48)}"/>`);
+      }
+    }
     if (fx.reflection && (it.fill || it.pattern)) parts.push(`<path d="${it.d}" transform="${it.tf ? it.tf + " " : ""}translate(0 ${rnd(2 * s.y + s.h + 3)}) scale(1 -1)" fill="${fillAttr}" opacity="${rnd(fx.reflAlpha ?? 0.22)}"/>`);
     if (s.role === "line" || s.kind === "line") {
       const mClr = it.line ?? "#888";
@@ -328,23 +358,28 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
         parts.push(`<path d="${it.d}"${tfA} fill="none" stroke="url(#${bg})" stroke-opacity="${bev === 2 ? 0.38 : 0.22}" stroke-width="${bev === 2 ? 7 : 4}" clip-path="url(#${cid})"/>`);
       }
       if (it.img || it.picPlaceholder) {
+        const isMirrored = it.tf.includes("scale(-1 1)");
         if (it.img) {
           const cid = `${u}i${k}`, is = it.imgSpec;
           defs.push(`<clipPath id="${cid}"><path d="${it.d}"${tfA}/></clipPath>`);
           const sc = is?.scale ?? 1, ox = (is?.posX ?? 0) + (is?.cropX ?? 0), oy = (is?.posY ?? 0) + (is?.cropY ?? 0);
           const iw = s.w * sc, ih = s.h * sc;
-          const ix = s.x + (s.w - iw) / 2 + ox, iy = s.y + (s.h - ih) / 2 + oy;
+          const ixBase = s.x + (s.w - iw) / 2 + ox, iy = s.y + (s.h - ih) / 2 + oy;
+          const ix = isMirrored ? r.W - (ixBase + iw) : ixBase;
           if (is?.bg) parts.push(`<path d="${it.d}"${tfA} fill="${esc(is.bg)}"/>`);
-          parts.push(`<image href="${esc(it.img)}" x="${rnd(ix)}" y="${rnd(iy)}" width="${rnd(iw)}" height="${rnd(ih)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"/>`);
+          const imgTf = !isMirrored && it.tf ? ` transform="${it.tf}"` : isMirrored && it.textTf ? ` transform="${it.textTf}"` : "";
+          parts.push(`<image href="${esc(it.img)}" xlink:href="${esc(it.img)}" x="${rnd(ix)}" y="${rnd(iy)}" width="${rnd(iw)}" height="${rnd(ih)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${cid})"${imgTf}/>`);
           if (is?.border) parts.push(`<path d="${it.d}"${tfA} fill="none" stroke="${esc(is.border)}" stroke-width="${rnd(is.borderW ?? 2)}"/>`);
         } else if (it.avatarInitials) {
           const cx = s.x + s.w / 2, cy = s.y + s.h / 2, fs = Math.max(9, Math.min(s.w, s.h) * 0.38);
-          const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
-          parts.push(`<text x="${rnd(px)}" y="${rnd(cy + fs * 0.35)}" font-family="${FF.replace(/"/g, "'")}" font-size="${rnd(fs)}" font-weight="600" text-anchor="middle" fill="#fff" fill-opacity=".95" style="pointer-events:none;user-select:none">${esc(it.avatarInitials)}</text>`);
+          const px = r.W && isMirrored ? r.W - cx : cx;
+          const avTf = it.textTf ? ` transform="${it.textTf}"` : "";
+          parts.push(`<text${avTf} x="${rnd(px)}" y="${rnd(cy + fs * 0.35)}" font-family="${FF.replace(/"/g, "'")}" font-size="${rnd(fs)}" font-weight="600" text-anchor="middle" fill="#fff" fill-opacity=".95" style="pointer-events:none;user-select:none">${esc(it.avatarInitials)}</text>`);
         } else if (!it.exportMode) {
           const cx = s.x + s.w / 2, cy = s.y + s.h / 2, q = Math.min(s.w, s.h) * 0.24;
-          const px = r.W && it.tf.startsWith("translate") ? r.W - cx : cx;
-          parts.push(`<g fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="${rnd(Math.max(1.2, q * 0.12))}" stroke-linecap="round" stroke-linejoin="round"><rect x="${rnd(px - q)}" y="${rnd(cy - q * 0.72)}" width="${rnd(q * 2)}" height="${rnd(q * 1.44)}" rx="${rnd(q * 0.22)}"/><circle cx="${rnd(px + q * 0.44)}" cy="${rnd(cy - q * 0.26)}" r="${rnd(q * 0.16)}"/><path d="M${rnd(px - q * 0.72)} ${rnd(cy + q * 0.48)}L${rnd(px - q * 0.16)} ${rnd(cy - q * 0.08)}L${rnd(px + q * 0.26)} ${rnd(cy + q * 0.28)}L${rnd(px + q * 0.56)} ${rnd(cy + q * 0.02)}L${rnd(px + q * 0.78)} ${rnd(cy + q * 0.48)}"/></g>`);
+          const px = r.W && isMirrored ? r.W - cx : cx;
+          const phTf = it.textTf ? ` transform="${it.textTf}"` : "";
+          parts.push(`<g${phTf} fill="none" stroke="#fff" stroke-opacity=".82" stroke-width="${rnd(Math.max(1.2, q * 0.12))}" stroke-linecap="round" stroke-linejoin="round"><rect x="${rnd(px - q)}" y="${rnd(cy - q * 0.72)}" width="${rnd(q * 2)}" height="${rnd(q * 1.44)}" rx="${rnd(q * 0.22)}"/><circle cx="${rnd(px + q * 0.44)}" cy="${rnd(cy - q * 0.26)}" r="${rnd(q * 0.16)}"/><path d="M${rnd(px - q * 0.72)} ${rnd(cy + q * 0.48)}L${rnd(px - q * 0.16)} ${rnd(cy - q * 0.08)}L${rnd(px + q * 0.26)} ${rnd(cy + q * 0.28)}L${rnd(px + q * 0.56)} ${rnd(cy + q * 0.02)}L${rnd(px + q * 0.78)} ${rnd(cy + q * 0.48)}"/></g>`);
         }
       }
     }
@@ -365,15 +400,20 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
       const anchor = t.ta === "l" ? "start" : t.ta === "r" ? "end" : "middle";
       const stepY = t.lh + (t.spaceAfter ?? 0);
       const tspans = t.lines.map((ln, i) => `<tspan x="${rnd(t.x)}" y="${rnd(t.y0 + i * stepY)}">${esc(ln.replace(/ {2,}/g, (x) => "\u00a0".repeat(x.length))) || "\u00a0"}</tspan>`).join("");
-      const rotVert = t.dir === "vert" ? ` transform="rotate(-90 ${rnd(t.box[0] + t.box[2] / 2)} ${rnd(t.box[1] + t.box[3] / 2)})"` : "";
-      const textEl = `<text${rotVert} font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline || t.strike ? ` text-decoration="${[t.underline ? "underline" : "", t.strike ? "line-through" : ""].filter(Boolean).join(" ")}"` : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`;
+      const tcx = r.W && it.tf.includes("scale(-1 1)") ? r.W - (t.box[0] + t.box[2] / 2) : t.box[0] + t.box[2] / 2;
+      const tcy = t.box[1] + t.box[3] / 2;
+      const rotVert = t.dir === "vert" ? `rotate(-90 ${rnd(tcx)} ${rnd(tcy)})` : "";
+      const fullTextTf = [it.textTf ?? "", rotVert].filter(Boolean).join(" ");
+      const textTfA = fullTextTf ? ` transform="${fullTextTf}"` : "";
+      const textEl = `<text${textTfA} font-family="${t.font ? esc(t.font) + "," : ""}${FF.replace(/"/g, "'")}" font-size="${rnd(t.size)}" text-anchor="${anchor}" fill="${fillT}"${stroke}${flt}${t.bold ? ' font-weight="700"' : ""}${t.italic ? ' font-style="italic"' : ""}${t.underline || t.strike ? ` text-decoration="${[t.underline ? "underline" : "", t.strike ? "line-through" : ""].filter(Boolean).join(" ")}"` : ""}${t.placeholder ? ' opacity=".7"' : ""} style="pointer-events:none;user-select:none">${tspans}</text>`;
       if (r.overlayText) textLayer.push(textEl);
       else parts.push(textEl);
     }
     if (it.selectable && opts.selectable !== false) {
       const x = s.x, y = s.y, w = s.w, h = s.h;
-      const bx = it.tf.startsWith("translate") ? r.W - x - w : x;
-      parts.push(`<rect class="sa-sel" x="${rnd(bx)}" y="${rnd(y)}" width="${rnd(w)}" height="${rnd(h)}"/>`);
+      const bx = it.tf.includes("scale(-1 1)") ? r.W - x - w : x;
+      const selTf = it.textTf ? ` transform="${it.textTf}"` : "";
+      parts.push(`<rect class="sa-sel"${selTf} x="${rnd(bx)}" y="${rnd(y)}" width="${rnd(w)}" height="${rnd(h)}"/>`);
     }
     body.push(`<g class="sa-shp"${s.nid && !s.arrow ? ` data-nid="${s.nid}"` : ""}>${parts.join("")}</g>`);
   }
@@ -381,7 +421,7 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
   let scene = "";
   if (r.scene === "birds") scene = ` transform="translate(${rnd(r.W * 0.06)} 0) skewX(-9) scale(1 .96)"`;
   if (r.scene === "sunset") scene = ` transform="rotate(-2.5 ${r.W / 2} ${r.H / 2})"`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" class="sa-svg" width="${r.W}" height="${r.H}" viewBox="0 0 ${r.W} ${r.H}" role="img"><defs>${defs.join("")}</defs><rect class="sa-bg" width="${r.W}" height="${r.H}" fill="transparent"/><g${scene}>${body.join("")}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="sa-svg" width="${r.W}" height="${r.H}" viewBox="0 0 ${r.W} ${r.H}" overflow="visible" role="img"><defs>${defs.join("")}</defs><rect class="sa-bg" width="${r.W}" height="${r.H}" fill="transparent"/><g${scene}>${body.join("")}</g></svg>`;
 }
 
 export const renderModel = (m: SAModel) => toSVG(resolve(m), m.uid);

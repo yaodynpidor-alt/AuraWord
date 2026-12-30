@@ -11,16 +11,41 @@ export const NS = {
 };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const emu = (px: number) => Math.round(px * PX_EMU);
-const hex = (c: string) => (/^#?[0-9a-f]{6}$/i.test(c) ? c.replace("#", "").toUpperCase() : "000000");
+const hex = (c: string) => {
+  const s = (c || "").trim();
+  let m = /^#?([0-9a-f]{6})$/i.exec(s);
+  if (m) return m[1].toUpperCase();
+  m = /^#?([0-9a-f]{3})$/i.exec(s);
+  if (m) return m[1].split("").map((ch) => ch + ch).join("").toUpperCase();
+  m = /^rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/i.exec(s);
+  if (m) return [m[1], m[2], m[3]].map((v) => Math.max(0, Math.min(255, +v)).toString(16).padStart(2, "0")).join("").toUpperCase();
+  return "4472C4";
+};
+const darkenHex = (c: string, factor = 0.62) => {
+  const n = parseInt(hex(c), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * factor))).toString(16).padStart(2, "0")).join("").toUpperCase();
+};
+const VALID_LIGHTS = new Set(["legacyFlat1", "legacyFlat2", "legacyFlat3", "legacyFlat4", "legacyNormal1", "legacyNormal2", "legacyNormal3", "legacyNormal4", "legacyHarsh1", "legacyHarsh2", "legacyHarsh3", "legacyHarsh4", "threePt", "balanced", "soft", "harsh", "flood", "contrasting", "morning", "sunrise", "sunset", "chilly", "freezing", "flat", "twoPt", "glow", "brightRoom"]);
+const VALID_MATS = new Set(["legacyMatte", "legacyPlastic", "legacyMetal", "legacyWireframe", "matte", "plastic", "metal", "warmMatte", "translucentPowder", "powder", "dkEdge", "softEdge", "clear", "flat", "softmetal"]);
 const DASH: Record<string, string> = { solid: "solid", dash: "dash", dot: "sysDot" };
 const HEAD: Record<string, string> = { triangle: "triangle", open: "arrow", oval: "oval", diamond: "diamond" };
-const norm360 = (d: number) => ((Math.round(d * 60000) % 21600000) + 21600000) % 21600000;
+const norm360 = (d: number) => ((Math.round((Number.isFinite(d) ? d : 0) * 60000) % 21600000) + 21600000) % 21600000;
 
 function scene3d(d: D3): string {
-  const cam = d.persp ? `<a:camera prst="perspectiveFront" fov="${Math.round(d.persp * 60000)}"><a:rot lat="${norm360(d.rx)}" lon="${norm360(d.ry)}" rev="${norm360(d.rz)}"/></a:camera>` : `<a:camera prst="orthographicFront"><a:rot lat="${norm360(d.rx)}" lon="${norm360(d.ry)}" rev="${norm360(d.rz)}"/></a:camera>`;
-  return `<a:scene3d>${cam}<a:lightRig rig="${d.light}" dir="t"/></a:scene3d>`;
+  const rig = VALID_LIGHTS.has(d.light) ? d.light : "threePt";
+  const fov = Math.max(60000, Math.min(10800000, Math.round(d.persp * 60000)));
+  const cam = d.persp
+    ? `<a:camera prst="perspectiveFront" fov="${fov}"><a:rot lat="${norm360(d.rx)}" lon="${norm360(d.ry)}" rev="${norm360(d.rz)}"/></a:camera>`
+    : `<a:camera prst="orthographicFront"><a:rot lat="${norm360(d.rx)}" lon="${norm360(d.ry)}" rev="${norm360(d.rz)}"/></a:camera>`;
+  return `<a:scene3d>${cam}<a:lightRig rig="${rig}" dir="t"/></a:scene3d>`;
 }
-const sp3d = (d: D3) => `<a:sp3d${d.depth ? ` extrusionH="${Math.round(d.depth * 12700)}"` : ""} prstMaterial="${d.mat}">${d.bevel ? `<a:bevelT w="${Math.round(d.bevel * 12700)}" h="${Math.round(d.bevel * 12700)}" prst="circle"/>` : ""}</a:sp3d>`;
+const sp3d = (d: D3, fillColor?: string, lineColor?: string) => {
+  const mat = VALID_MATS.has(d.mat) ? d.mat : "matte";
+  const bev = d.bevel ? `<a:bevelT w="${Math.round(d.bevel * 12700)}" h="${Math.round(d.bevel * 12700)}" prst="circle"/>` : "";
+  const sideBase = fillColor && fillColor !== "none" ? fillColor : lineColor && lineColor !== "none" ? lineColor : "";
+  const extClr = d.depth && sideBase ? `<a:extrusionClr><a:srgbClr val="${darkenHex(sideBase, 0.62)}"/></a:extrusionClr>` : "";
+  return `<a:sp3d${d.depth ? ` extrusionH="${Math.round(d.depth * 12700)}"` : ""} prstMaterial="${mat}">${bev}${extClr}</a:sp3d>`;
+};
 
 function geomXml(p: ShapeProps): string {
   if (p.prst === "custom" && p.pts) {
@@ -37,7 +62,7 @@ function spPr(p: ShapeProps, x: number, y: number): string {
   const fill = p.fill === "none" ? "<a:noFill/>" : `<a:solidFill><a:srgbClr val="${hex(p.fill)}">${alpha}</a:srgbClr></a:solidFill>`;
   const ln = p.line === "none" ? "<a:ln><a:noFill/></a:ln>" : `<a:ln w="${Math.round(p.lw * 12700)}"><a:solidFill><a:srgbClr val="${hex(p.line)}"/></a:solidFill><a:prstDash val="${DASH[p.dash] ?? "solid"}"/><a:round/>${HEAD[p.head] ? `<a:headEnd type="${HEAD[p.head]}"/>` : ""}${HEAD[p.tail] ? `<a:tailEnd type="${HEAD[p.tail]}"/>` : ""}</a:ln>`;
   const fx = p.shadow ? `<a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="40000"/></a:prstClr></a:outerShdw></a:effectLst>` : "";
-  const d3 = p.d3 ? scene3d(p.d3) + sp3d(p.d3) : "";
+  const d3 = p.d3 ? scene3d(p.d3) + sp3d(p.d3, p.fill, p.line) : "";
   return `<wps:spPr><a:xfrm${rot}${fl}><a:off x="${emu(x)}" y="${emu(y)}"/><a:ext cx="${emu(p.w)}" cy="${emu(p.h)}"/></a:xfrm>${geomXml(p)}${fill}${ln}${fx}${d3}</wps:spPr>`;
 }
 /** <wps:wsp> for one shape. `content` = already converted <w:p> children of the text box (or null) */
@@ -45,7 +70,8 @@ export function wspXml(el: HTMLElement, content: string | null, x: number, y: nu
   const p = readShape(el);
   const line = isLinePrst(p.prst);
   const hasText = !line && !!content;
-  return `<wps:wsp><wps:cNvPr id="${id}" name="${esc(p.name || "Фигура")}"/>${line ? "<wps:cNvCnPr/>" : `<wps:cNvSpPr${p.tx ? ' txBox="1"' : ""}/>`}${spPr(p, x, y)}${hasText ? `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` : ""}<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="${p.tx ? "t" : "ctr"}" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp>`;
+  const styleBlock = '<wps:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></wps:style>';
+  return `<wps:wsp><wps:cNvPr id="${id}" name="${esc(p.name || "Фигура")}"/>${line ? "<wps:cNvCnPr/>" : `<wps:cNvSpPr${p.tx ? ' txBox="1"' : ""}/>`}${spPr(p, x, y)}${styleBlock}${hasText ? `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` : ""}<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="${p.tx ? "t" : "ctr"}" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp>`;
 }
 /** whole <w:drawing> for a top-level shape or group (ids via nextId) */
 export function shapeDrawing(el: HTMLElement, textOf: (st: HTMLElement) => string, nextId: () => number): string {
@@ -61,7 +87,13 @@ export function shapeDrawing(el: HTMLElement, textOf: (st: HTMLElement) => strin
     graphic = `<a:graphicData uri="${NS.wps}">${wspXml(el, st ? textOf(st) : null, 0, 0, docId)}</a:graphicData>`;
   }
   const ext = `<wp:extent cx="${emu(p.w)}" cy="${emu(p.h)}"/>`;
-  const eff = (() => { const b = p.rot ? Math.round(emu(Math.abs(p.w - p.h) / 2 * Math.abs(Math.sin((p.rot * Math.PI) / 90)))) : 0; return `<wp:effectExtent l="${b}" t="${b}" r="${b}" b="${b}"/>`; })();
+  const eff = (() => {
+    const bRot = p.rot ? Math.round(emu(Math.abs(p.w - p.h) / 2 * Math.abs(Math.sin((p.rot * Math.PI) / 90)))) : 0;
+    const b3d = p.d3 ? Math.round((p.d3.depth + p.d3.bevel + (Math.abs(p.d3.rx) + Math.abs(p.d3.ry) ? 16 : 0)) * 12700) : 0;
+    const bShd = p.shadow ? 114300 : 0;
+    const b = Math.max(bRot, b3d, bShd);
+    return `<wp:effectExtent l="${b}" t="${b}" r="${b}" b="${b}"/>`;
+  })();
   const docPr = `<wp:docPr id="${docId}" name="${esc(p.name || "Фигура")}" descr="${esc(p.alt)}"/>`;
   const tail = `${docPr}<wp:cNvGraphicFramePr/><a:graphic>${graphic}</a:graphic>`;
   if (p.wrap === "inline") return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${ext}${eff}${tail}</wp:inline></w:drawing>`;
@@ -113,9 +145,39 @@ function parseWsp(wsp: Element, textHtml: (txbxContent: Element) => string, dx =
   };
   const sc = ch(sp, "scene3d"), s3 = ch(sp, "sp3d");
   if (sc || s3) {
-    const rot = ch(ch(sc, "camera"), "rot"); const cam = ch(sc, "camera");
-    const deg = (v: string | null) => { const n = (+(v ?? 0) / 60000) % 360; return n > 180 ? n - 360 : n; };
-    d.d3 = { ...DEFAULT_D3, rx: deg(att(rot, "lat")), ry: deg(att(rot, "lon")), rz: deg(att(rot, "rev")), persp: att(cam, "prst")?.startsWith("perspective") ? +(att(cam, "fov") ?? 2700000) / 60000 : 0, depth: s3 ? +(att(s3, "extrusionH") ?? 0) / 12700 : 0, bevel: s3 && ch(s3, "bevelT") ? +(att(ch(s3, "bevelT"), "w") ?? 0) / 12700 : 0, mat: att(s3, "prstMaterial") ?? "matte", light: att(ch(sc, "lightRig"), "rig") ?? "threePt" };
+    const cam = ch(sc, "camera"); const rot = ch(cam, "rot");
+    const camPrst = att(cam, "prst") ?? "orthographicFront";
+    const CAM_PRESET: Record<string, [number, number, number, number]> = {
+      isometricTopUp: [35, -45, 0, 0], isometricTopDown: [35, 45, 0, 0],
+      isometricBottomUp: [-35, -45, 0, 0], isometricBottomDown: [-35, 45, 0, 0],
+      isometricLeftUp: [35, -45, 0, 0], isometricRightUp: [35, 45, 0, 0],
+      isometricLeftDown: [-35, -45, 0, 0], isometricRightDown: [-35, 45, 0, 0],
+      isometricOffAxis1Left: [20, -25, 0, 0], isometricOffAxis1Right: [20, 25, 0, 0], isometricOffAxis1Top: [25, 0, 0, 0],
+      isometricOffAxis2Left: [-20, -25, 0, 0], isometricOffAxis2Right: [-20, 25, 0, 0], isometricOffAxis2Top: [25, 0, 0, 0],
+      perspectiveLeft: [0, -30, 0, 45], perspectiveRight: [0, 30, 0, 45],
+      perspectiveAbove: [30, 0, 0, 45], perspectiveBelow: [-30, 0, 0, 45],
+      perspectiveAboveLeftFacing: [20, -30, 0, 45], perspectiveAboveRightFacing: [20, 30, 0, 45],
+      perspectiveContrastingLeftFacing: [15, -35, 0, 45], perspectiveContrastingRightFacing: [15, 35, 0, 45],
+      perspectiveHeroicLeftFacing: [-20, -35, 0, 50], perspectiveHeroicRightFacing: [-20, 35, 0, 50],
+      perspectiveRelaxed: [12, 0, 0, 35], perspectiveRelaxedModerately: [20, 0, 0, 40],
+    };
+    const presetAngles = CAM_PRESET[camPrst];
+    const deg = (v: string | null) => { const n = (((+(v ?? 0) / 60000) % 360) + 360) % 360; return n > 180 ? n - 360 : n; };
+    const fovRaw = att(cam, "fov");
+    const persp = camPrst.startsWith("perspective")
+      ? Math.max(1, Math.min(179, fovRaw ? +fovRaw / 60000 : presetAngles?.[3] || 45))
+      : 0;
+    d.d3 = {
+      ...DEFAULT_D3,
+      rx: rot ? deg(att(rot, "lat")) : (presetAngles?.[0] ?? 0),
+      ry: rot ? deg(att(rot, "lon")) : (presetAngles?.[1] ?? 0),
+      rz: rot ? deg(att(rot, "rev")) : (presetAngles?.[2] ?? 0),
+      persp,
+      depth: s3 ? +(att(s3, "extrusionH") ?? 0) / 12700 : 0,
+      bevel: s3 && ch(s3, "bevelT") ? +(att(ch(s3, "bevelT"), "w") ?? 0) / 12700 : 0,
+      mat: att(s3, "prstMaterial") ?? "matte",
+      light: att(ch(sc, "lightRig"), "rig") ?? "threePt",
+    };
   }
   const tb = ch(ch(wsp, "txbx"), "txbxContent");
   return { props: d, html: tb ? textHtml(tb) : "" };

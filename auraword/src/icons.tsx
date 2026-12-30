@@ -234,28 +234,62 @@ const DEFAULT_COLOR: Record<string, string> = {
   mergeDocs: "#2f7d3c",
 };
 
-/** px stroke by rendered size so that 28px, 20px and 16px glyphs share the exact same optical line weight */
-const strokeFor = (size: number) => (size >= 24 ? 1.15 : 1);
-const DOT = /^M[\d.]+ [\d.]+h\.01$/; // "dot" sub-path (list bullets, waffle): rendered as a real ≈2px dot, not as a hairline cap
+/** Optical stroke width in viewBox units so 28px/20px glyphs render cleanly at ≈1px screen thickness across 14–24px without non-scaling-stroke distortion. */
+const strokeFor = (size: number, vb = 20) => {
+  if (size <= 0) return 1;
+  const targetPx = size >= 24 ? 1.0 : size >= 18 ? 1.0 : 0.96;
+  return Math.max(0.9, Math.min(1.45, +((targetPx * vb) / size).toFixed(2)));
+};
+
+const DOT_RE = /^M\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*h\s*\.?0*1$/i;
+const TINY_ARC_RE = /^M\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*a\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s+0\s+1\s+0\s+\.?0*1\s+0\s*z$/i;
+
+function renderSubPath(raw: string, key: string | number, fill: string, stroke: string, strokeW: number, dashArray?: string) {
+  const d = raw.trim();
+  const dot = DOT_RE.exec(d);
+  if (dot) {
+    const cx = parseFloat(dot[1]);
+    const cy = parseFloat(dot[2]);
+    const r = Math.max(0.75, strokeW * 0.95);
+    const dotFill = stroke !== "none" ? stroke : fill;
+    return <circle key={key} cx={cx} cy={cy} r={r} fill={dotFill} stroke="none" />;
+  }
+  const arc = TINY_ARC_RE.exec(d);
+  if (arc) {
+    const mx = parseFloat(arc[1]);
+    const my = parseFloat(arc[2]);
+    const rx = Math.abs(parseFloat(arc[3]));
+    const ry = Math.abs(parseFloat(arc[4]));
+    if (rx > 0 && ry > 0 && Math.abs(rx - ry) < 0.05) {
+      // Zero-span relative arc from top-center clockwise: center sits at (mx, my + ry)
+      return <circle key={key} cx={mx} cy={my + ry} r={rx} fill={fill} stroke={stroke} strokeWidth={stroke === "none" ? undefined : strokeW} strokeDasharray={dashArray} />;
+    }
+  }
+  return <path key={key} d={d} fill={fill} stroke={stroke} strokeWidth={stroke === "none" ? undefined : strokeW} strokeDasharray={dashArray} />;
+}
+
+/** Smooth fractional layer weight multipliers so tiny 14–16px icons stay crisp without bloated overlaps. */
+const normWeight = (lw?: number) => {
+  if (lw === undefined || lw === 1) return 1;
+  if (lw >= 0.9 && lw <= 1.15) return 1;
+  return Math.max(0.8, Math.min(1.4, lw));
+};
 
 /**
- * Renders an icon from ICON_PATHS. Unknown names are a developer error:
- * - dev: throws (visible immediately)
- * - prod: console.error + visibly broken dashed box (never a silent wrong icon)
- * `sw` is in SCREEN PIXELS (non-scaling stroke).
+ * Renders an icon from ICONS28 / ICONS20 / ICON_PATHS. Unknown names are a developer error:
+ * - console.error + visibly broken dashed box (never a silent wrong icon)
  */
 function LayeredIcon({ layers, vb, size, color, sw, className }: { layers: Layer[]; vb: number; size: number; color?: string; sw?: number; className?: string }) {
-  const w = sw ?? strokeFor(size);
-  const scaleVE = vb !== size ? "non-scaling-stroke" : undefined;
+  const baseW = sw !== undefined ? Math.max(0.85, (sw * vb) / size) : strokeFor(size, vb);
   const tok = (t?: string) => (t === undefined ? "none" : t === "k" ? color ?? TOKENS.k : TOKENS[t] ?? t);
   return (
     <svg className={className} width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden focusable="false" style={{ flex: "none", display: "block" }}>
-      {layers.map((l, i) =>
-        l.d.split(/(?=M)/).filter(Boolean).map((p, j) => {
-          const dot = /^M[\d.]+ [\d.]+h\.01$/.test(p.trim());
-          return <path key={i + "-" + j} d={p.trim()} fill={tok(l.f)} stroke={tok(l.s)} strokeWidth={dot ? 2.1 : w * (l.w ?? 1)} strokeDasharray={l.da} vectorEffect={scaleVE} />;
-        })
-      )}
+      {layers.map((l, i) => {
+        const f = tok(l.f);
+        const s = tok(l.s);
+        const lw = +(baseW * normWeight(l.w)).toFixed(2);
+        return l.d.split(/(?=M)/).filter(Boolean).map((p, j) => renderSubPath(p, `${i}-${j}`, f, s, lw, l.da));
+      })}
     </svg>
   );
 }
@@ -273,7 +307,7 @@ export function Icon({ name, size = 20, color, sw, className }: { name: string; 
   }
   const parts = d.split(/(?=M)/).filter(Boolean);
   const c = color ?? DEFAULT_COLOR[name] ?? "currentColor";
-  const w = sw ?? strokeFor(size);
+  const w = sw !== undefined ? Math.max(0.85, (sw * 20) / size) : strokeFor(size, 20);
   return (
     <svg
       className={className}
@@ -289,9 +323,7 @@ export function Icon({ name, size = 20, color, sw, className }: { name: string; 
       focusable="false"
       style={{ flex: "none", display: "block" }}
     >
-      {parts.map((p, i) => (
-        <path key={i} d={p.trim()} vectorEffect={size !== 20 ? "non-scaling-stroke" : undefined} strokeWidth={DOT.test(p.trim()) ? Math.max(2, w * 1.9) : w} />
-      ))}
+      {parts.map((p, i) => renderSubPath(p, i, "none", c, w))}
     </svg>
   );
 }
