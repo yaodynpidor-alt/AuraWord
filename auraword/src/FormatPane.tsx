@@ -20,7 +20,7 @@ import {
   saveCustomColorSet, setFormatPainter, subscribeFormatPainter, togglePresetFav,
   type CustomColorSet, type FormatStylePreset,
 } from "./smartart/presets";
-import { DEFAULT_D3, LIGHTS, MATERIALS, readShape, type Wrap } from "./shapes/model";
+import { DEFAULT_D3, LIGHTS, MATERIALS, TX_WARP_OPTIONS, getTxWarpAdjNum, readShape, setTxWarpAdjNum, txWarpAdjSpec, type Wrap } from "./shapes/model";
 import { shapeName } from "./shapes/geometry";
 import { formatGlyphs } from "./ui";
 import { tr, useUiLang } from "./i18n";
@@ -658,6 +658,61 @@ function ShapeFormatBody({ c, hasPainter, onChange }: { c: AppCtx; hasPainter: b
             {LIGHTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </Row>
+      </Section>
+      <Section title="WordArt / Деформация" defaultOpen={!!(p.txWarp || p.fromWordArt)}>
+        <Row label="Преобразование">
+          <select
+            className="fp-sel"
+            value={p.txWarp ?? ""}
+            onChange={(e) => {
+              const next = e.target.value || undefined;
+              sh.patch({ txWarp: next, txWarpAdj: next ? p.txWarpAdj : undefined, ...(next ? { fromWordArt: true } : {}) });
+              onChange();
+            }}
+          >
+            {TX_WARP_OPTIONS.map(([v, l]) => <option key={v || "none"} value={v}>{l}</option>)}
+            {p.txWarp && !TX_WARP_OPTIONS.some(([v]) => v === p.txWarp) && <option value={p.txWarp}>{p.txWarp}</option>}
+          </select>
+        </Row>
+        {p.txWarp && p.txWarp !== "textNoShape" && (() => {
+          const spec = txWarpAdjSpec(p.txWarp);
+          const curVal = getTxWarpAdjNum(p.txWarpAdj, spec.name, spec.def);
+          return (
+            <Row label={spec.label}>
+              <input
+                type="range"
+                min={spec.min}
+                max={spec.max}
+                step={spec.step}
+                value={Math.max(spec.min, Math.min(spec.max, curVal))}
+                onChange={(e) => {
+                  sh.patch({ txWarpAdj: setTxWarpAdjNum(p.txWarpAdj, spec.name, +e.target.value) });
+                  onChange();
+                }}
+              />
+              <span className="fp-val">{spec.name === "adj" && spec.max > 100000 ? `${Math.round(curVal / 60000)}°` : curVal}</span>
+            </Row>
+          );
+        })()}
+        <Row label="WordArt">
+          <label className="fp-chk">
+            <input type="checkbox" checked={!!p.fromWordArt} onChange={(e) => { sh.patch({ fromWordArt: e.target.checked || undefined }); onChange(); }} />
+            Помечать как WordArt
+          </label>
+        </Row>
+        <Row label="Верт. выравн.">
+          <select className="fp-sel" value={p.bodyAnchor ?? ""} onChange={(e) => { sh.patch({ bodyAnchor: e.target.value || undefined }); onChange(); }}>
+            <option value="">По умолчанию</option>
+            <option value="t">Сверху</option>
+            <option value="ctr">По центру</option>
+            <option value="b">Снизу</option>
+          </select>
+        </Row>
+        {(p.txWarp || p.txWarpAdj || p.fromWordArt) && (
+          <div className="fp-actions-bar" style={{ marginTop: 4 }}>
+            <button type="button" className="btn fp-btn" onClick={() => { sh.patch({ txWarp: undefined, txWarpAdj: undefined, fromWordArt: undefined }); onChange(); }}>Сбросить WordArt</button>
+          </div>
+        )}
       </Section>
       <Section title="Размер и положение">
         <div className="fp-grid2">

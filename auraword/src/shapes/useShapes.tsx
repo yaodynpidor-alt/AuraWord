@@ -32,7 +32,7 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
   const select = useCallback((els: HTMLElement[]) => {
     const ae = document.activeElement as HTMLElement | null;
     if (ae?.closest?.(".aw-st")) ae.blur();
-    S.current.editing?.classList.remove("ed");
+    if (S.current.editing) { S.current.editing.classList.remove("ed"); renderShape(S.current.editing); }
     setEditing(null); setSel(els); mark(els); S.current.onSelect(els.length);
     if (els.length) { document.getSelection()?.removeAllRanges(); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -140,7 +140,7 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
         if (e.shiftKey || e.ctrlKey) next = st.sel.includes(sh) ? st.sel.filter((x) => x !== sh) : [...st.sel, sh];
         else if (!st.sel.includes(sh)) next = [sh];
         if (next !== st.sel) select(next);
-        else if (st.editing) { st.editing.classList.remove("ed"); setEditing(null); }
+        else if (st.editing) { st.editing.classList.remove("ed"); renderShape(st.editing); setEditing(null); }
         (document.activeElement as HTMLElement | null)?.blur?.();
         drag.current = { kind: "move", sx: e.clientX, sy: e.clientY, items: next.map((x) => ({ e: x, p: readShape(x) })), moved: false };
         return;
@@ -215,7 +215,7 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
     };
     const key = (e: KeyboardEvent) => {
       const st = S.current; const a = document.activeElement as HTMLElement | null;
-      if (e.key === "Escape") { if (st.tool) { setTool(null); setDraft(null); document.body.classList.remove("aw-drawing"); return; } if (st.editing) { st.editing.classList.remove("ed"); setEditing(null); (a as HTMLElement)?.blur?.(); return; } if (st.sel.length) select([]); return; }
+      if (e.key === "Escape") { if (st.tool) { setTool(null); setDraft(null); document.body.classList.remove("aw-drawing"); return; } if (st.editing) { st.editing.classList.remove("ed"); renderShape(st.editing); setEditing(null); (a as HTMLElement)?.blur?.(); return; } if (st.sel.length) select([]); return; }
       if (st.editing && (e.key === "Delete" || e.key === "Backspace") && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const tx = st.editing.querySelector<HTMLElement>(":scope > .aw-st");
         const empty = tx ? !tx.textContent?.replace(/\u200b/g, "").trim() : false;

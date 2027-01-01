@@ -118,6 +118,191 @@ const shadeSide = (hex: string, k: number) => {
   return shade(hex, k);
 };
 
+export const TX_WARP_OPTIONS: [string, string][] = [
+  ["", "Нет (обычный текст)"],
+  ["textArchUp", "Дуга вверх"],
+  ["textArchDown", "Дуга вниз"],
+  ["textCircle", "Круг"],
+  ["textButton", "Кнопка"],
+  ["textCurveUp", "Кривая вверх"],
+  ["textCurveDown", "Кривая вниз"],
+  ["textWave1", "Волна 1"],
+  ["textWave2", "Волна 2"],
+  ["textDoubleWave1", "Двойная волна"],
+  ["textWave4", "Волна 4"],
+  ["textSlantUp", "Наклон вверх"],
+  ["textSlantDown", "Наклон вниз"],
+  ["textTriangle", "Треугольник вверх"],
+  ["textTriangleInverted", "Треугольник вниз"],
+  ["textChevron", "Шеврон вверх"],
+  ["textChevronInverted", "Шеврон вниз"],
+  ["textInflate", "Раздувание"],
+  ["textDeflate", "Сжатие"],
+  ["textInflateBottom", "Раздувание снизу"],
+  ["textDeflateBottom", "Сжатие снизу"],
+  ["textInflateTop", "Раздувание сверху"],
+  ["textDeflateTop", "Сжатие сверху"],
+  ["textDeflateInflate", "Вогнуто-выпуклый"],
+  ["textDeflateInflateDeflate", "Двойное сжатие"],
+  ["textCanUp", "Цилиндр вверх"],
+  ["textCanDown", "Цилиндр вниз"],
+  ["textArchUpPour", "Дуга вверх (заливка)"],
+  ["textArchDownPour", "Дуга вниз (заливка)"],
+  ["textCirclePour", "Круг (заливка)"],
+  ["textButtonPour", "Кнопка (заливка)"],
+  ["textRingInside", "Кольцо внутри"],
+  ["textRingOutside", "Кольцо снаружи"],
+  ["textFadeRight", "Затухание вправо"],
+  ["textFadeLeft", "Затухание влево"],
+  ["textFadeUp", "Затухание вверх"],
+  ["textFadeDown", "Затухание вниз"],
+  ["textCascadeUp", "Каскад вверх"],
+  ["textCascadeDown", "Каскад вниз"],
+  ["textStop", "Остановка"],
+  ["textPlain", "Простой WordArt"],
+  ["textNoShape", "Без фигуры"],
+];
+
+/** Default primary a:avLst guide name & value range for a given ST_TextShapeType preset. */
+export function txWarpAdjSpec(prst: string): { name: string; min: number; max: number; step: number; def: number; label: string } {
+  if (/^textArch(Up|Down)(Pour)?$|^textCircle(Pour)?$|^textButton(Pour)?$/i.test(prst)) {
+    return { name: "adj", min: 0, max: 21600000, step: 150000, def: 10800000, label: "Угол дуги" };
+  }
+  if (/^textWave|textDoubleWave/i.test(prst)) {
+    return { name: "adj1", min: 0, max: 25000, step: 500, def: 12500, label: "Амплитуда" };
+  }
+  if (/^textCurve/i.test(prst)) {
+    return { name: "adj", min: 0, max: 100000, step: 1000, def: 50000, label: "Изгиб" };
+  }
+  return { name: "adj", min: 0, max: 100000, step: 1000, def: 50000, label: "Параметр" };
+}
+
+/** Read a numeric guide value from serialized a:avLst (e.g. "adj=val 10800000;adj2=val 5000"). */
+export function getTxWarpAdjNum(raw: string | undefined, name: string, fallback: number): number {
+  if (!raw) return fallback;
+  for (const part of raw.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const k = part.slice(0, eq).trim();
+    if (k !== name) continue;
+    const v = part.slice(eq + 1).trim().replace(/^val\s+/i, "");
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return fallback;
+}
+
+/** Update (or insert) one guide value in serialized a:avLst while preserving any other guides. */
+export function setTxWarpAdjNum(raw: string | undefined, name: string, value: number): string {
+  const entries = (raw || "").split(";").map((s) => s.trim()).filter(Boolean);
+  const formatted = `${name}=val ${Math.round(value)}`;
+  let replaced = false;
+  const out = entries.map((e) => {
+    const eq = e.indexOf("=");
+    if (eq > 0 && e.slice(0, eq).trim() === name) { replaced = true; return formatted; }
+    return e;
+  });
+  if (!replaced) out.push(formatted);
+  return out.join(";");
+}
+
+const escSvg = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+let warpSeq = 0;
+
+/** Build an SVG preview of warped WordArt text (shared by live editor renderShape and PNG fallback export). */
+export function buildTxWarpSvg(opts: {
+  text: string; w: number; h: number; txWarp: string; txWarpAdj?: string;
+  color: string; fontSize?: number; fontFamily?: string; bold?: boolean; italic?: boolean; uid?: string;
+}): string {
+  const w = Math.max(24, opts.w || 180);
+  const h = Math.max(18, opts.h || 64);
+  const txt = (opts.text || "").replace(/\s+/g, " ").trim();
+  if (!txt) return "";
+  const prst = opts.txWarp;
+  const fs = Math.max(8, Math.min(96, opts.fontSize || Math.round(Math.min(h * 0.42, 34))));
+  const ff = (opts.fontFamily || "Aptos Display, Aptos, Calibri, Arial, sans-serif").replace(/"/g, "'");
+  const fw = opts.bold ? "700" : "400";
+  const fstyle = opts.italic ? "italic" : "normal";
+  const col = opts.color || "#000000";
+  const id = (opts.uid || `awp${++warpSeq}`).replace(/[^A-Za-z0-9_-]/g, "");
+  const textAttrs = `font-family="${escSvg(ff)}" font-size="${fs}" font-weight="${fw}" font-style="${fstyle}" fill="${escSvg(col)}"`;
+  const padX = Math.max(6, w * 0.05);
+  const midX = w / 2, midY = h / 2;
+
+  const isArchUp = /^textArchUp(Pour)?$/i.test(prst);
+  const isArchDown = /^textArchDown(Pour)?$/i.test(prst);
+  const isCircle = /^textCircle(Pour)?$|^textRing/i.test(prst);
+  const isButton = /^textButton(Pour)?$/i.test(prst);
+  const isCurveUp = /^textCurveUp$/i.test(prst);
+  const isCurveDown = /^textCurveDown$/i.test(prst);
+  const isWave = /^textWave|^textDoubleWave/i.test(prst);
+
+  if (isArchUp || isArchDown || isCircle || isButton) {
+    const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj", 10800000);
+    // OOXML angle guide is in 60,000ths of a degree (default 10800000 = 180 deg)
+    const bend = Math.max(0.2, Math.min(1.0, Math.abs(rawAdj) / 21600000 || 0.5));
+    const rx = Math.max(12, w * 0.44);
+    const ry = Math.max(10, (isCircle ? h * 0.36 : h * (0.28 + bend * 0.52)));
+    const cy = isArchUp || isButton ? midY + ry * 0.45 : isArchDown ? midY - ry * 0.45 : midY;
+    const d = isArchDown
+      ? `M ${(midX - rx).toFixed(1)},${cy.toFixed(1)} A ${rx.toFixed(1)},${ry.toFixed(1)} 0 0 0 ${(midX + rx).toFixed(1)},${cy.toFixed(1)}`
+      : `M ${(midX - rx).toFixed(1)},${cy.toFixed(1)} A ${rx.toFixed(1)},${ry.toFixed(1)} 0 0 1 ${(midX + rx).toFixed(1)},${cy.toFixed(1)}`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><defs><path id="${id}" d="${d}"/></defs><text ${textAttrs} dominant-baseline="central"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${escSvg(txt)}</textPath></text></svg>`;
+  }
+  if (isCurveUp || isCurveDown) {
+    const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj", 50000);
+    const k = Math.max(0.15, Math.min(1, rawAdj / 100000));
+    const amp = h * 0.48 * k * (isCurveUp ? -1 : 1);
+    const d = `M ${padX.toFixed(1)},${(midY - amp * 0.35).toFixed(1)} Q ${midX.toFixed(1)},${(midY + amp * 1.45).toFixed(1)} ${(w - padX).toFixed(1)},${(midY - amp * 0.35).toFixed(1)}`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><defs><path id="${id}" d="${d}"/></defs><text ${textAttrs} dominant-baseline="central"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${escSvg(txt)}</textPath></text></svg>`;
+  }
+  if (isWave) {
+    const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj1", 12500);
+    const k = Math.max(0.15, Math.min(1.2, rawAdj / 12500));
+    const amp = h * 0.28 * k;
+    const dbl = /DoubleWave|Wave4/i.test(prst);
+    const inv = /Wave2/i.test(prst) ? -1 : 1;
+    const d = dbl
+      ? `M ${padX.toFixed(1)},${midY.toFixed(1)} C ${(w * 0.22).toFixed(1)},${(midY - amp * inv).toFixed(1)} ${(w * 0.36).toFixed(1)},${(midY + amp * inv).toFixed(1)} ${midX.toFixed(1)},${midY.toFixed(1)} C ${(w * 0.64).toFixed(1)},${(midY - amp * inv).toFixed(1)} ${(w * 0.78).toFixed(1)},${(midY + amp * inv).toFixed(1)} ${(w - padX).toFixed(1)},${midY.toFixed(1)}`
+      : `M ${padX.toFixed(1)},${midY.toFixed(1)} C ${(w * 0.3).toFixed(1)},${(midY - amp * 1.5 * inv).toFixed(1)} ${(w * 0.7).toFixed(1)},${(midY + amp * 1.5 * inv).toFixed(1)} ${(w - padX).toFixed(1)},${midY.toFixed(1)}`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><defs><path id="${id}" d="${d}"/></defs><text ${textAttrs} dominant-baseline="central"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${escSvg(txt)}</textPath></text></svg>`;
+  }
+
+  let tf = "";
+  if (/SlantUp|CascadeUp|FadeUp/i.test(prst)) tf = `translate(${midX},${midY}) skewY(-10) translate(${-midX},${-midY})`;
+  else if (/SlantDown|CascadeDown|FadeDown/i.test(prst)) tf = `translate(${midX},${midY}) skewY(10) translate(${-midX},${-midY})`;
+  else if (/Inflate|CanUp/i.test(prst)) tf = `translate(${midX},${midY}) scale(1.04,1.22) translate(${-midX},${-midY})`;
+  else if (/Deflate|CanDown/i.test(prst)) tf = `translate(${midX},${midY}) scale(1.0,0.82) translate(${-midX},${-midY})`;
+  else if (/Triangle|Chevron|Stop/i.test(prst)) tf = `translate(${midX},${midY}) scale(1.02,1.12) translate(${-midX},${-midY})`;
+  const gOpen = tf ? `<g transform="${tf}">` : "";
+  const gClose = tf ? "</g>" : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible">${gOpen}<text x="${midX}" y="${midY}" text-anchor="middle" dominant-baseline="central" ${textAttrs}>${escSvg(txt)}</text>${gClose}</svg>`;
+}
+
+/** Extract primary visual text style from a shape's .aw-st DOM for WordArt SVG preview & PNG fallback. */
+export function extractShapeTextStyle(st: HTMLElement | null, fallbackColor: string): { text: string; color: string; fontSize?: number; fontFamily?: string; bold: boolean; italic: boolean } {
+  if (!st) return { text: "", color: fallbackColor, bold: false, italic: false };
+  const text = (st.textContent || "").replace(/\u200b/g, "").trim();
+  const sample = st.querySelector<HTMLElement>("span,strong,b,em,i,p") ?? st;
+  const spans = Array.from(st.querySelectorAll<HTMLElement>("span,p,strong,b,em,i"));
+  let color = fallbackColor;
+  let fontSize: number | undefined;
+  let fontFamily: string | undefined;
+  let bold = !!st.querySelector("strong,b");
+  let italic = !!st.querySelector("em,i");
+  for (const el of [sample, ...spans]) {
+    if (el.style?.color && color === fallbackColor) color = el.style.color;
+    if (el.style?.fontSize && !fontSize) {
+      const m = /^([\d.]+)\s*(pt|px)$/i.exec(el.style.fontSize.trim());
+      if (m) fontSize = m[2].toLowerCase() === "pt" ? Math.round(+m[1] * (4 / 3)) : Math.round(+m[1]);
+    }
+    if (el.style?.fontFamily && !fontFamily) fontFamily = el.style.fontFamily;
+    if (el.style?.fontWeight && /^(bold|[6-9]00)$/i.test(el.style.fontWeight.trim())) bold = true;
+    if (el.style?.fontStyle && /^italic$/i.test(el.style.fontStyle.trim())) italic = true;
+  }
+  return { text, color, fontSize, fontFamily, bold, italic };
+}
+
 /** (re)build the visual of one shape / group from its data-* attributes */
 export function renderShape(el: HTMLElement) {
   const p = readShape(el);
@@ -129,7 +314,7 @@ export function renderShape(el: HTMLElement) {
   st.zIndex = String(p.wrap === "behind" ? -100 + p.z : 1 + p.z);
   const sy = p.flipV ? -1 : 1, sx = p.flipH ? -1 : 1;
   st.transform = p.rot ? `rotate(${p.rot}deg)` : "";
-  if (p.group) { el.querySelectorAll(":scope > .aw-shape").forEach((c) => renderShape(c as HTMLElement)); return; }
+  if (p.group) { el.classList.remove("has-warp"); el.querySelector(":scope > .aw-warp")?.remove(); el.querySelectorAll(":scope > .aw-shape").forEach((c) => renderShape(c as HTMLElement)); return; }
   let sv = el.querySelector(":scope > .aw-sv") as HTMLElement | null;
   if (!sv) { sv = document.createElement("div"); sv.className = "aw-sv"; sv.setAttribute("contenteditable", "false"); el.insertBefore(sv, el.firstChild); }
   const one = (fill: string, line: string) => shapeSVG({ prst: p.prst, w: p.w, h: p.h, fill, line, lw: p.lw, dash: p.dash, head: p.head, tail: p.tail, opacity: p.opacity, pts: p.pts });
@@ -169,8 +354,42 @@ export function renderShape(el: HTMLElement) {
     let t = el.querySelector(":scope > .aw-st") as HTMLElement | null;
     if (!t) { t = document.createElement("div"); t.className = "aw-st"; t.setAttribute("contenteditable", "true"); t.innerHTML = "<p><br></p>"; el.appendChild(t); }
     t.classList.toggle("tx", p.tx);
-    t.style.color = p.tx || p.fill === "none" ? "#000" : contrast(p.fill);
-  } else el.querySelector(":scope > .aw-st")?.remove();
+    const baseTextColor = p.tx || p.fill === "none" ? "#000" : contrast(p.fill);
+    t.style.color = baseTextColor;
+    // Apply preserved bodyPr alignment, vertical direction, and insets
+    if (p.bodyAnchor === "t") t.style.justifyContent = "flex-start";
+    else if (p.bodyAnchor === "b") t.style.justifyContent = "flex-end";
+    else if (p.bodyAnchor === "ctr") t.style.justifyContent = "center";
+    else t.style.justifyContent = "";
+    if (p.bodyVert && /^(vert|eaVert|wordArtVert)/.test(p.bodyVert)) t.style.writingMode = "vertical-rl";
+    else if (p.bodyVert === "vert270") t.style.writingMode = "vertical-lr";
+    else t.style.writingMode = "";
+    if (p.bodyIns) {
+      const ins = p.bodyIns.split(",").map((v) => Math.max(0, Math.round((parseInt(v, 10) || 0) / PX_EMU)));
+      if (ins.length === 4) t.style.padding = `${ins[1]}px ${ins[2]}px ${ins[3]}px ${ins[0]}px`;
+    } else t.style.padding = "";
+    t.style.transform = p.bodyRot ? `rotate(${p.bodyRot}deg)` : "";
+
+    // Render live WordArt warp SVG layer when a:prstTxWarp is present
+    const hasWarp = !!p.txWarp && p.txWarp !== "textNoShape";
+    const ts = hasWarp ? extractShapeTextStyle(t, baseTextColor) : null;
+    const warpSvg = hasWarp && ts?.text
+      ? buildTxWarpSvg({ text: ts.text, w: p.w, h: p.h, txWarp: p.txWarp!, txWarpAdj: p.txWarpAdj, color: ts.color, fontSize: ts.fontSize, fontFamily: ts.fontFamily, bold: ts.bold, italic: ts.italic })
+      : "";
+    let warpDiv = el.querySelector(":scope > .aw-warp") as HTMLElement | null;
+    if (warpSvg) {
+      if (!warpDiv) { warpDiv = document.createElement("div"); warpDiv.className = "aw-warp"; warpDiv.setAttribute("contenteditable", "false"); el.insertBefore(warpDiv, t); }
+      warpDiv.innerHTML = warpSvg;
+      el.classList.add("has-warp");
+    } else {
+      warpDiv?.remove();
+      el.classList.remove("has-warp");
+    }
+  } else {
+    el.classList.remove("has-warp");
+    el.querySelector(":scope > .aw-warp")?.remove();
+    el.querySelector(":scope > .aw-st")?.remove();
+  }
   el.setAttribute("aria-label", p.alt || p.name || "Фигура");
 }
 const contrast = (raw: string) => {

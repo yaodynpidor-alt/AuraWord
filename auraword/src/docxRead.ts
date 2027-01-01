@@ -317,7 +317,16 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const id = r.getAttribute("Id"), tgt = r.getAttribute("Target");
     if (id && tgt) rels[id] = { target: tgt, ext: r.getAttribute("TargetMode") === "External", type: r.getAttribute("Type") ?? "" };
   });
-  const partPath = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
+  const partPath = (t: string) => {
+    const clean = t.split(/[?#]/)[0];
+    const raw = clean.startsWith("/") ? clean.slice(1) : "word/" + clean;
+    const out: string[] = [];
+    for (const seg of raw.split("/")) {
+      if (seg === "..") out.pop();
+      else if (seg && seg !== ".") out.push(seg);
+    }
+    return out.join("/");
+  };
   const resolveRelPath = (ownerPath: string, target: string) => {
     const base = target.startsWith("/") ? target.slice(1) : ownerPath.replace(/[^/]*$/, "") + target;
     return base.split("/").reduce((a: string[], seg) => { if (seg === "..") a.pop(); else if (seg && seg !== ".") a.push(seg); return a; }, []).join("/");
@@ -510,7 +519,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     if (!id || imgData.has(id) || !rels[id]) return;
     const f = zip.file(partPath(rels[id].target));
     if (!f) return;
-    const ext = rels[id].target.split(".").pop()!.toLowerCase();
+    const ext = (rels[id].target.split(/[?#]/)[0].split(".").pop() ?? "").toLowerCase();
     const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : ext === "webp" ? "image/webp" : ext === "svg" ? "image/svg+xml" : "";
     if (mime) imgData.set(id, `data:${mime};base64,${await f.async("base64")}`);
   };

@@ -439,6 +439,24 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   for (const k of ["fn", "en"] as NoteKind[]) noteItems[k] = Array.from(root.querySelectorAll<HTMLElement>(`.${k}-area p.note-item`));
   const stats: Record<string, number> = { paragraphs: 0, tables: 0, images: 0, lists: 0, hyperlinks: 0, smartart: 0, shapes: 0, textboxes: 0, equations: 0, unsupported: 0 };
   let media = 0, chartN = 0;
+  /* Reserve paths of kept package parts & opaque-referenced media so newly generated image{N}.* never overwrite them */
+  const reservedMedia = new Set<string>();
+  for (const p of o.kept?.parts ?? []) {
+    if (/^word\/media\//i.test(p.path)) reservedMedia.add(p.path.toLowerCase());
+  }
+  for (const ob of o.kept?.opaque ?? []) {
+    for (const r of ob.rels) {
+      if (!r.external && r.path && /^word\/media\//i.test(r.path)) reservedMedia.add(r.path.toLowerCase());
+    }
+  }
+  const nextMedia = (ext: string): { n: number; path: string } => {
+    const e = ext.toLowerCase();
+    let n = ++media;
+    while (reservedMedia.has(`word/media/image${n}.${e}`) || fileMap.has(`word/media/image${n}.${e}`)) n = ++media;
+    const relPath = `media/image${n}.${e}`;
+    reservedMedia.add(`word/${relPath}`);
+    return { n, path: relPath };
+  };
   /* REV-01: ids already used by imported revisions are never reused for new ones */
   const usedRev = new Set<number>();
   root.querySelectorAll("[data-rev-id]").forEach((e) => { const n = parseInt(e.getAttribute("data-rev-id") || "", 10); if (!Number.isNaN(n)) usedRev.add(n); });
@@ -459,7 +477,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const rkey = el.getAttribute("data-aw-raster-key") || "";
     const pngBytes = rkey ? o.svgPngMap?.get(rkey) : undefined;
     if (pngBytes && pngBytes.length > 0) {
-      const nPng = ++media, pngPath = `media/image${nPng}.png`;
+      const { n: nPng, path: pngPath } = nextMedia("png");
       pkg.addFile("word/" + pngPath, pngBytes); defaults.add("png");
       const pngRelId = pkg.addRel("image", pngPath);
       if (el.getAttribute("data-aw-flat-png") === "1" && pngBytes.length > 100) {
@@ -498,7 +516,23 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const w = cssPx(el.style?.width) ?? textW / 15 / 2, h = cssPx(el.style?.minHeight) ?? 50;
     const waFill = el.getAttribute("data-wa-fill") || (el.style?.color && el.style.color !== "transparent" ? el.style.color : "") || (el.getAttribute("data-wa-grad") || "").split(",")[0] || "";
     const waWarp = wordart ? (el.getAttribute("data-txwarp") || el.getAttribute("data-wa-warp") || undefined) : undefined;
-    writeShape(t, { prst, w: Math.round(Math.min(w, textW / 15)), h: Math.round(h), wrap: "inline", fill: wordart ? "none" : "#" + (cssColor(el.style?.backgroundColor) ?? "FFFFFF"), line: wordart ? "none" : "#" + (cssColor(el.style?.borderColor) ?? "333333"), lw: 0.75, tx: true, name: wordart ? "WordArt" : tbLabel(), ...(wordart ? { fromWordArt: true, ...(waWarp ? { txWarp: waWarp } : {}) } : {}) });
+    const waWarpAdj = wordart ? (el.getAttribute("data-txwarp-adj") || undefined) : undefined;
+    const bodyRotAttr = el.getAttribute("data-body-rot");
+    const bodyRot = bodyRotAttr !== null ? parseFloat(bodyRotAttr) : undefined;
+    writeShape(t, {
+      prst, w: Math.round(Math.min(w, textW / 15)), h: Math.round(h), wrap: "inline",
+      fill: wordart ? "none" : "#" + (cssColor(el.style?.backgroundColor) ?? "FFFFFF"),
+      line: wordart ? "none" : "#" + (cssColor(el.style?.borderColor) ?? "333333"),
+      lw: 0.75, tx: true, name: wordart ? "WordArt" : tbLabel(),
+      bodyAnchor: el.getAttribute("data-body-anchor") || undefined,
+      bodyVert: el.getAttribute("data-body-vert") || undefined,
+      bodyRot: bodyRot !== undefined && Number.isFinite(bodyRot) ? bodyRot : undefined,
+      bodyIns: el.getAttribute("data-body-ins") || undefined,
+      bodyWrap: el.getAttribute("data-body-wrap") || undefined,
+      autofit: el.getAttribute("data-autofit") || undefined,
+      grad: el.getAttribute("data-grad") || undefined,
+      ...(wordart ? { fromWordArt: true, ...(waWarp ? { txWarp: waWarp } : {}), ...(waWarpAdj ? { txWarpAdj: waWarpAdj } : {}) } : {}),
+    });
     const st = document.createElement("div"); st.className = "aw-st"; st.innerHTML = el.innerHTML;
     if (wordart) {
       const innerEls = st.querySelectorAll<HTMLElement>("p,span");
@@ -585,11 +619,11 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     let w = Math.max(16, Number.isFinite(wPx) ? wPx : 120), h = Math.max(16, Number.isFinite(hPx) ? hPx : 80);
     if (w > maxW) { h = Math.max(16, (h * maxW) / w); w = maxW; }
     const safePng = pngBytes && pngBytes.length > 0 ? pngBytes : MINIMAL_PNG_BYTES;
-    const nPng = ++media, pngPath = `media/image${nPng}.png`;
+    const { n: nPng, path: pngPath } = nextMedia("png");
     pkg.addFile("word/" + pngPath, safePng); defaults.add("png");
     const pngRid = pkg.addRel("image", pngPath);
     // Always preserve the original SVG vector part, its relationship, and the PNG fallback (ECMA-376 + MS-ODRAWXML asvg:svgBlip).
-    const nSvg = ++media, svgPath = `media/image${nSvg}.svg`;
+    const { path: svgPath } = nextMedia("svg");
     pkg.addFile("word/" + svgPath, svgBytes); defaults.add("svg");
     const svgRid = pkg.addRel("image", svgPath);
     const fx = blipEffectsXml(imgEl);
@@ -694,7 +728,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     let w = cssPx(img.style?.width) ?? (parseFloat(img.getAttribute("width") || "") || null), h = cssPx(img.style?.height) ?? (parseFloat(img.getAttribute("height") || "") || null);
     if (w && !h) h = (w * nat[1]) / nat[0]; else if (h && !w) w = (h * nat[0]) / nat[1]; else if (!w || !h) { w = nat[0]; h = nat[1]; }
     const maxW = (textW / 15); if (w! > maxW) { h = (h! * maxW) / w!; w = maxW; }
-    const n = ++media, path = `media/image${n}.${d.ext}`;
+    const { n, path } = nextMedia(d.ext);
     pkg.addFile("word/" + path, d.bytes); defaults.add(d.ext);
     const rid = pkg.addRel("image", path);
     const cx = Math.max(9525, Math.round(w! * 9525)), cy = Math.max(9525, Math.round(h! * 9525)), id = pkg.nextDocPrId(), picId = pkg.nextDocPrId();

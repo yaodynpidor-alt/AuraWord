@@ -760,6 +760,10 @@ kbd { background: #f3f3f3; border: 1px solid #ccc; border-radius: 3px; padding: 
 .editor .aw-shape > .aw-st { position: absolute; inset: 0; padding: 4px 7px; overflow: hidden; display: flex; flex-direction: column; justify-content: center; text-align: center; pointer-events: none; cursor: move; font-size: 12pt; line-height: 1.1; outline: 0; }
 .editor .aw-shape > .aw-st.tx { justify-content: flex-start; text-align: left; }
 .editor .aw-shape > .aw-st p, .editor .aw-shape > .aw-st div { margin: 0; }
+.editor .aw-shape > .aw-warp { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.editor .aw-shape > .aw-warp svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.editor .aw-shape.has-warp:not(.ed) > .aw-st { opacity: 0; pointer-events: none; }
+.editor .aw-shape.has-warp.ed > .aw-warp { opacity: 0.14; }
 .editor .aw-shape.ed > .aw-st { pointer-events: auto; cursor: text; user-select: text; -webkit-user-select: text; overflow: visible; }
 .editor .aw-shape.ed { outline: 1px dashed #0f6cbd; }
 .editor .aw-shape.sel:not(.ed) { cursor: move; }

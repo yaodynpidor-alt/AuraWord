@@ -43,9 +43,10 @@ const HANDLED = [/^\[Content_Types\]\.xml$/, /^_rels\//, /^docProps\/(core|app)\
 const dirOf = (p: string) => p.slice(0, p.lastIndexOf("/") + 1);
 /** resolve an OPC relationship target against the folder of its source part */
 export function resolveTarget(sourceDir: string, target: string): string {
-  if (target.startsWith("/")) return target.slice(1);
+  const clean = target.split(/[?#]/)[0];
+  if (clean.startsWith("/")) return clean.slice(1);
   const out = sourceDir.split("/").filter(Boolean);
-  for (const seg of target.split("/")) { if (seg === "..") out.pop(); else if (seg && seg !== ".") out.push(seg); }
+  for (const seg of clean.split("/")) { if (seg === "..") out.pop(); else if (seg && seg !== ".") out.push(seg); }
   return out.join("/");
 }
 const relsPathOf = (part: string) => `${dirOf(part)}_rels/${part.slice(part.lastIndexOf("/") + 1)}.rels`;

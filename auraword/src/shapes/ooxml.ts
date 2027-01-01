@@ -1,6 +1,6 @@
 /* DrawingML WordprocessingShape / WordprocessingGroup  ⇄  AuraWord floating objects.
  * Export = real <wp:anchor|wp:inline> + <wps:wsp> (preset geometry, fill, ln, effectLst, scene3d, sp3d, txbx) or <wpg:wgp>. Never a picture. */
-import { readShape, isShape, type ShapeProps, type Wrap, type D3, writeShape, renderShape, DEFAULT_D3, PX_EMU } from "./model";
+import { readShape, isShape, type ShapeProps, type Wrap, type D3, writeShape, renderShape, DEFAULT_D3, PX_EMU, buildTxWarpSvg, extractShapeTextStyle } from "./model";
 import { isLinePrst, shapeSVG, shapeBevelSVG } from "./geometry";
 
 export const NS = {
@@ -200,10 +200,17 @@ function singleShapeSvgInner(el: HTMLElement): string {
       const hVal = hex(p.fill), n = parseInt(hVal, 16);
       return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? "#000000" : "#FFFFFF";
     })();
-    const lines = txt.split(/\n+/);
-    const fs = 14, lh = 18;
-    const startY = (h - (lines.length - 1) * lh) / 2;
-    parts.push(lines.map((ln, idx) => `<text x="${w / 2}" y="${(startY + idx * lh).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="Calibri,Arial,sans-serif" font-size="${fs}" fill="${col}">${esc(ln)}</text>`).join(""));
+    if (p.txWarp && p.txWarp !== "textNoShape") {
+      const ts = extractShapeTextStyle(st, col);
+      const warpDoc = buildTxWarpSvg({ text: ts.text, w, h, txWarp: p.txWarp, txWarpAdj: p.txWarpAdj, color: ts.color, fontSize: ts.fontSize, fontFamily: ts.fontFamily, bold: ts.bold, italic: ts.italic });
+      const inner = warpDoc.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+      if (inner) parts.push(inner);
+    } else {
+      const lines = txt.split(/\n+/);
+      const fs = 14, lh = 18;
+      const startY = (h - (lines.length - 1) * lh) / 2;
+      parts.push(lines.map((ln, idx) => `<text x="${w / 2}" y="${(startY + idx * lh).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="Calibri,Arial,sans-serif" font-size="${fs}" fill="${col}">${esc(ln)}</text>`).join(""));
+    }
   }
   const xf: string[] = [];
   if (p.rot) xf.push(`rotate(${p.rot} ${w / 2} ${h / 2})`);
@@ -248,7 +255,9 @@ export function shapeDrawing(el: HTMLElement, textOf: (st: HTMLElement) => strin
   let graphic: string;
   if (p.group) {
     const kids = Array.from(el.querySelectorAll(":scope > .aw-shape")) as HTMLElement[];
-    graphic = `<a:graphicData uri="${NS.wpg}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${finalCx}" cy="${cyE}"/><a:chOff x="0" y="0"/><a:chExt cx="${finalCx}" cy="${cyE}"/></a:xfrm></wpg:grpSpPr>${kids.map((k) => { const kp = readShape(k); const st = k.querySelector(":scope > .aw-st") as HTMLElement | null; return wspXml(k, st ? textOf(st) : null, kp.x, kp.y, nextId()); }).join("")}</wpg:wgp></a:graphicData>`;
+    const gRot = p.rot ? ` rot="${norm360(p.rot)}"` : "";
+    const gFl = (p.flipH ? ' flipH="1"' : "") + (p.flipV ? ' flipV="1"' : "");
+    graphic = `<a:graphicData uri="${NS.wpg}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm${gRot}${gFl}><a:off x="0" y="0"/><a:ext cx="${finalCx}" cy="${cyE}"/><a:chOff x="0" y="0"/><a:chExt cx="${finalCx}" cy="${cyE}"/></a:xfrm></wpg:grpSpPr>${kids.map((k) => { const kp = readShape(k); const st = k.querySelector(":scope > .aw-st") as HTMLElement | null; return wspXml(k, st ? textOf(st) : null, kp.x, kp.y, nextId()); }).join("")}</wpg:wgp></a:graphicData>`;
   } else {
     const st = el.querySelector(":scope > .aw-st") as HTMLElement | null;
     graphic = `<a:graphicData uri="${NS.wps}">${wspXml(el, st ? textOf(st) : null, 0, 0, nextId())}</a:graphicData>`;
@@ -508,7 +517,8 @@ export function shapeFromDrawing(drawing: Element, textHtml: (txbxContent: Eleme
     const W = px(att(gext, "cx")) || px(att(ext, "cx")), H = px(att(gext, "cy")) || px(att(ext, "cy"));
     const cxPx = px(att(cext, "cx")), cyPx = px(att(cext, "cy"));
     const sx = cxPx > 0 ? W / cxPx : 1, sy = cyPx > 0 ? H / cyPx : 1;
-    writeShape(holder, { prst: "group", x, y, w: W, h: H, wrap: wrap === "inline" ? "inline" : wrap, z, name: att(ch(host, "docPr"), "name") ?? "Группа" });
+    const gRot = gx?.getAttribute("rot") ? Math.round((+gx.getAttribute("rot")! / 60000) * 100) / 100 : 0;
+    writeShape(holder, { prst: "group", x, y, w: W, h: H, rot: gRot, flipH: gx?.getAttribute("flipH") === "1", flipV: gx?.getAttribute("flipV") === "1", wrap: wrap === "inline" ? "inline" : wrap, z, name: att(ch(host, "docPr"), "name") ?? "Группа", alt: att(ch(host, "docPr"), "descr") ?? "" });
     holder.classList.add("aw-group");
     let n = 0;
     const collect = (container: Element, baseX: number, baseY: number, scaleX: number, scaleY: number, chOffX: number, chOffY: number) => {
@@ -546,11 +556,21 @@ export function shapeFromDrawing(drawing: Element, textHtml: (txbxContent: Eleme
     if (n === 0) return null;
   } else {
     const r = parseWsp(wsp!, textHtml); if (!r) return null;
-    Object.assign(r.props, { x, y, wrap, z, w: r.props.w || px(att(ext, "cx")), h: r.props.h || px(att(ext, "cy")), alt: att(ch(host, "docPr"), "descr") ?? "" });
+    Object.assign(r.props, { x, y, wrap, z, w: r.props.w || px(att(ext, "cx")), h: r.props.h || px(att(ext, "cy")), alt: att(ch(host, "docPr"), "descr") || r.props.alt || "" });
     writeShape(holder, r.props); holder.dataset.html = r.html;
     
   }
-  const finish = (e: HTMLElement) => { const html = e.dataset.html ?? ""; delete e.dataset.html; if (!e.classList.contains("aw-group")) { renderShape(e); const st = e.querySelector(":scope > .aw-st"); if (st && html) st.innerHTML = html; } };
+  const finish = (e: HTMLElement) => {
+    const html = e.dataset.html ?? ""; delete e.dataset.html;
+    if (!e.classList.contains("aw-group")) {
+      let st = e.querySelector(":scope > .aw-st") as HTMLElement | null;
+      if (html && !isLinePrst(readShape(e).prst)) {
+        if (!st) { st = document.createElement("div"); st.className = "aw-st"; st.setAttribute("contenteditable", "true"); e.appendChild(st); }
+        st.innerHTML = html;
+      }
+      renderShape(e);
+    }
+  };
   holder.querySelectorAll<HTMLElement>(".aw-shape").forEach(finish); finish(holder); if (holder.classList.contains("aw-group")) renderShape(holder);
   return holder.outerHTML;
 }

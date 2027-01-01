@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Big, ColorGrid, Group, MenuItem, MenuSep, Pop } from "../ui";
 import { CM, type AppCtx } from "../types";
 import { SHAPE_CATS, shapeSVG, isLinePrst, shapeName } from "./geometry";
-import { readShape, D3_PRESETS, LIGHTS, MATERIALS, DEFAULT_D3, type Wrap } from "./model";
+import { readShape, D3_PRESETS, LIGHTS, MATERIALS, DEFAULT_D3, TX_WARP_OPTIONS, type Wrap } from "./model";
 import type { ShapesApi } from "./useShapes";
 import { guessFormat, parseMath, mathMLDoc, toOMML, TEMPLATES, type MathFormat } from "../math/math";
 import { PRESETS } from "../math/equation";
@@ -197,6 +197,27 @@ export function ShapeFormat({ c }: { c: AppCtx }) {
               <MenuItem icon="cube3d" label="Параметры объёмной фигуры…" onClick={() => { close(); d3Dialog(); }} />
               <MenuItem icon="close" label="Сбросить эффекты" disabled={!first?.shadow && !first?.d3 && first?.opacity === 100} onClick={() => { close(); sh.patch({ shadow: false, opacity: 100, d3: undefined }); }} />
               <div className="px-2 pt-1 pb-2 text-[11px] text-[#616161]">В файл записываются настоящие DrawingML scene3d / sp3d; окончательный рендер выполняет Word или LibreOffice.</div>
+            </div>
+          )}
+        </Pop>
+        <Pop trigger={({ toggle, open }) => <Big open={open} icon="wordart" label={"Эффекты\nтекста"} chev disabled={none} onClick={toggle} />}>
+          {(close) => (
+            <div style={{ width: 250, maxHeight: 340, overflowY: "auto" }}>
+              <div className="px-2 pb-1 text-[12px] text-[#616161]">Преобразование WordArt</div>
+              {TX_WARP_OPTIONS.slice(0, 20).map(([v, l]) => (
+                <MenuItem
+                  key={v || "none"}
+                  label={l}
+                  checked={(first?.txWarp ?? "") === v}
+                  onClick={() => {
+                    close();
+                    const next = v || undefined;
+                    sh.patch({ txWarp: next, txWarpAdj: next ? first?.txWarpAdj : undefined, ...(next ? { fromWordArt: true } : {}) });
+                  }}
+                />
+              ))}
+              <MenuSep />
+              <MenuItem label="Сбросить преобразование" disabled={!first?.txWarp && !first?.fromWordArt} onClick={() => { close(); sh.patch({ txWarp: undefined, txWarpAdj: undefined, fromWordArt: undefined }); }} />
             </div>
           )}
         </Pop>
