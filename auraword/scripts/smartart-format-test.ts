@@ -5,7 +5,7 @@ const dom = new JSDOM("<!doctype html><body></body>");
 const { LAYOUTS, layoutById } = await import("../src/smartart/layouts");
 const { mkNode, defaultModel, resetNodeFormat, findNode, eachNode, ops, clone } = await import("../src/smartart/model");
 const { resolve, toSVG } = await import("../src/smartart/render");
-const { dataXml, drawingXml, layoutXml, colorsXml, styleXml, parseDiagram } = await import("../src/smartart/ooxml");
+const { dataXml, drawingXml, layoutXml, colorsXml, styleXml, parseDiagram, smartArtModelB64 } = await import("../src/smartart/ooxml");
 
 let fail = 0, checks = 0;
 const ok = (c: boolean, msg: string) => { checks++; if (!c) { fail++; console.log("FAIL", msg); } };
@@ -111,7 +111,7 @@ for (const l of LAYOUTS) {
   imgNode.geom = { dx: 10, dy: -6, dw: 20, dh: 12, rot: 15, z: 3, pad: 8 };
   const m = defaultModel("picAccent", [imgNode]);
   const data = dataXml(m, "rId1");
-  const back = parseDiagram({ data, layout: layoutXml(m), colors: colorsXml(m), style: styleXml(m) }, { w: 576, h: 360 });
+  const back = parseDiagram({ data, layout: layoutXml(m), colors: colorsXml(m), style: styleXml(m) }, { w: 576, h: 360 }, undefined, smartArtModelB64(m));
   const B = back.nodes[0];
   ok(B.img === imgNode.img && B.imgSpec?.scale === 1.25 && B.imgSpec.cropX === 25 && B.imgSpec.cropY === -10 && B.imgSpec.border === "#0f6cbd", "image + crop spec preserved in lossless round-trip");
   ok(B.geom?.dx === 10 && B.geom.dy === -6 && B.geom.dw === 20 && B.geom.dh === 12 && B.geom.rot === 15 && B.geom.z === 3 && B.geom.pad === 8, "geometric overrides preserved in lossless round-trip");

@@ -237,9 +237,65 @@ export function useSmartArt(ed: Ed, toast: (m: string) => void) {
   /* ---- insert / remove object ---- */
   const insert = (layoutId: string) => {
     const m: SAModel = defaultModel(layoutId, sampleNodes(layoutById(layoutId)));
-    ed.insertHTML(saHTML(m) + "<p><br></p>");
     const root = ed.ref.current;
-    const e = Array.from(root?.querySelectorAll<HTMLElement>(".smartart") ?? []).find((x) => readSA(x)?.uid === m.uid) ?? null;
+    let e: HTMLElement | null = null;
+    if (root) {
+      const wrap = document.createElement("div");
+      wrap.innerHTML = saHTML(m);
+      const saEl = wrap.firstElementChild as HTMLElement | null;
+      const pAfter = document.createElement("p");
+      pAfter.innerHTML = "<br>";
+      if (saEl) {
+        const sel = window.getSelection();
+        let range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        if (!range || !root.contains(range.commonAncestorContainer)) {
+          root.appendChild(saEl);
+          root.appendChild(pAfter);
+        } else {
+          range.deleteContents();
+          let node: Node | null = range.startContainer;
+          let hostP: HTMLElement | null = null;
+          while (node && node !== root) {
+            if (node.nodeType === 1 && (node as HTMLElement).tagName === "P") { hostP = node as HTMLElement; break; }
+            node = node.parentNode;
+          }
+          if (hostP && hostP.parentNode) {
+            const parent = hostP.parentNode;
+            const after = range.cloneRange();
+            after.setEndAfter(hostP.lastChild ?? hostP);
+            const tail = after.extractContents();
+            const isEmpty = (el: HTMLElement) => !el.textContent?.replace(/\u200b/g, "").trim() && !el.querySelector("img,table,.smartart,.aw-shape");
+            const ref = hostP;
+            if (isEmpty(ref)) {
+              parent.insertBefore(saEl, ref);
+              parent.insertBefore(pAfter, ref);
+              ref.remove();
+            } else {
+              parent.insertBefore(saEl, ref.nextSibling);
+              const nextP = document.createElement("p");
+              if (tail.textContent?.trim() || tail.querySelector?.("*")) {
+                nextP.appendChild(tail);
+                parent.insertBefore(nextP, saEl.nextSibling);
+              } else {
+                parent.insertBefore(pAfter, saEl.nextSibling);
+              }
+            }
+          } else {
+            const frag = document.createDocumentFragment();
+            frag.appendChild(saEl);
+            frag.appendChild(pAfter);
+            range.insertNode(frag);
+          }
+        }
+        e = saEl;
+        ed.bump();
+        ed.computeStats();
+      }
+    }
+    if (!e) {
+      ed.insertHTML(saHTML(m) + "<p><br></p>");
+      e = Array.from(root?.querySelectorAll<HTMLElement>(".smartart") ?? []).find((x) => readSA(x)?.uid === m.uid) ?? null;
+    }
     if (e) { select(e, null); toast(`Вставлена графика SmartArt: «${layoutById(layoutId).name}»`); }
     return e;
   };

@@ -91,8 +91,9 @@ ok(dangling === 0, "no dangling relationship targets");
 const again = await readDocxNative(out.data);
 ok(again.kept!.parts.some((p) => p.path === "customXml/item1.xml"), "second round: parts are still there (idempotent)");
 ok(/Отредактированный текст/.test(again.html), "edited text round-trips");
-/* a package WITHOUT preserved parts must not change (no regression) */
+/* a package WITHOUT preserved foreign parts only carries AuraWord's generated cross-platform fontTable.xml */
 const plain = await readDocxNative(await mk());
-ok(plain.kept!.parts.length === 0 && plain.kept!.lost.length === 0, "plain AuraWord package: nothing to keep, nothing lost");
+const unexpectedKept = plain.kept!.parts.filter((p) => p.path !== "word/fontTable.xml");
+ok(unexpectedKept.length === 0 && plain.kept!.lost.length === 0, "plain AuraWord package: nothing unexpected to keep, nothing lost");
 console.log(fail ? `\n${fail} FAILED of ${checks}` : `\nALL PASSED (${checks} checks)`);
 process.exit(fail ? 1 : 0);

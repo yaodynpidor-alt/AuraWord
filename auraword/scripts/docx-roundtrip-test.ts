@@ -63,7 +63,7 @@ console.log("writer stats", JSON.stringify(stats));
 
 // ---------------- read back ----------------
 const { loadSAFrag } = await import("../src/docx");
-const back = await readDocxNative(data, { smartArt: async (frag, read) => { const m = await loadSAFrag(frag, read); return m ? saHTML(m) : null; } });
+const back = await readDocxNative(data, { smartArt: async (frag, read, readPartRel, customModelB64) => { const m = await loadSAFrag(frag, read, readPartRel, customModelB64); return m ? saHTML(m) : null; } });
 const rb = back.html;
 ok(/<h1>Заголовок <em>один<\/em><\/h1>/.test(rb), "heading + inline italic restored: " + rb.slice(0, 120));
 ok(/text-align:justify/.test(rb) && /margin-left:40px/.test(rb) && /text-indent:-20px/.test(rb) && /line-height:1.5/.test(rb), "paragraph formatting restored");

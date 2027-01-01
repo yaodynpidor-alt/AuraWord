@@ -302,8 +302,23 @@ export function eachNode(nodes: SANode[], fn: (n: SANode, level: number) => void
 /* ---------------- colour helpers ---------------- */
 export const THEME = { dk1: "#000000", lt1: "#ffffff", dk2: "#0e2841", lt2: "#e8e8e8", accent1: "#156082", accent2: "#e97132", accent3: "#196b24", accent4: "#0f9ed5", accent5: "#a02b93", accent6: "#4ea72e" } as const;
 export const ACCENTS = [THEME.accent1, THEME.accent2, THEME.accent3, THEME.accent4, THEME.accent5, THEME.accent6];
-const h2r = (h: string): [number, number, number] => { const s = h.replace("#", ""); const f = s.length === 3 ? s.split("").map((c) => c + c).join("") : s; return [parseInt(f.slice(0, 2), 16), parseInt(f.slice(2, 4), 16), parseInt(f.slice(4, 6), 16)]; };
-const r2h = (r: number, g: number, b: number) => "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+const NAMED_COLORS: Record<string, [number, number, number]> = {
+  black: [0, 0, 0], white: [255, 255, 255], red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255],
+  yellow: [255, 255, 0], cyan: [0, 255, 255], magenta: [255, 0, 255], gray: [128, 128, 128], grey: [128, 128, 128],
+  orange: [255, 165, 0], purple: [128, 0, 128], navy: [0, 0, 128], teal: [0, 128, 128], silver: [192, 192, 192],
+  maroon: [128, 0, 0], olive: [128, 128, 0], lime: [0, 255, 0], aqua: [0, 255, 255], fuchsia: [255, 0, 255],
+};
+const h2r = (raw: string): [number, number, number] => {
+  const s = (raw || "").trim().toLowerCase();
+  if (NAMED_COLORS[s]) return NAMED_COLORS[s];
+  const rgb = /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/.exec(s);
+  if (rgb) return [Math.min(255, Math.max(0, +rgb[1])), Math.min(255, Math.max(0, +rgb[2])), Math.min(255, Math.max(0, +rgb[3]))];
+  const clean = s.startsWith("#") ? s.slice(1) : s;
+  const f = /^[0-9a-f]{3}$/.test(clean) ? clean.split("").map((c) => c + c).join("") : /^[0-9a-f]{6}/.test(clean) ? clean.slice(0, 6) : "";
+  if (!f) return [68, 114, 196];
+  return [parseInt(f.slice(0, 2), 16), parseInt(f.slice(2, 4), 16), parseInt(f.slice(4, 6), 16)];
+};
+const r2h = (r: number, g: number, b: number) => "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, Number.isFinite(v) ? v : 0))).toString(16).padStart(2, "0")).join("");
 export const mix = (a: string, b: string, t: number) => { const x = h2r(a), y = h2r(b); return r2h(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t); };
 export const tint = (c: string, t: number) => mix(c, "#ffffff", t);
 export const shade = (c: string, t: number) => mix(c, "#000000", t);

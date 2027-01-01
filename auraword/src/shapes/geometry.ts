@@ -74,7 +74,7 @@ export function shapeSegs(prst: string, w: number, h: number): Seg[] {
     case "decagon": return [S(ngon(10, w, h))];
     case "dodecagon": return [S(ngon(12, w, h))];
     case "pie": return [S(`M${cx},${cy}L${w},${cy}A${cx},${cy} 0 1 1 ${cx},0Z`)];
-    case "chord": { const a1 = Math.PI / 4, p1 = [cx + cx * Math.cos(a1), cy + cy * Math.sin(a1)]; return [S(`M${f(p1[0])},${f(p1[1])}A${cx},${cy} 0 1 1 ${cx},${h * 0 + f(0)}Z`)]; }
+    case "chord": { const a1 = Math.PI / 4, p1 = [cx + cx * Math.cos(a1), cy + cy * Math.sin(a1)]; return [S(`M${f(p1[0])},${f(p1[1])}A${cx},${cy} 0 1 1 ${cx},0Z`)]; }
     case "teardrop": return [S(`M${w},0L${w},${cy}A${cx},${cy} 0 1 1 ${cx},0Z`)];
     case "frame": { const t = m * 0.125; return [S(rect(0, 0, w, h) + rect(t, t, w - 2 * t, h - 2 * t), { eo: true })]; }
     case "halfFrame": { const t = m * 0.33; return [S(poly([[0, 0], [w, 0], [w * 0.68, t], [t, t], [t, h * 0.68], [0, h]]))]; }
@@ -101,7 +101,7 @@ export function shapeSegs(prst: string, w: number, h: number): Seg[] {
     case "moon": return [S("M62,0C24,0 2,24 2,50C2,76 24,100 62,100C34,84 34,16 62,0Z", { norm: true })];
     case "cloud": case "cloudCallout": {
       const cl = S("M24,84C6,84 3,60 18,54C8,36 26,20 40,28C46,10 74,8 80,28C98,24 104,50 88,58C98,76 84,90 70,82C62,94 38,96 24,84Z", { norm: true });
-      return prst === "cloud" ? [cl] : [{ ...cl, norm: false, d: cl.d }, S(ell(w * 0.2, h * 1.02, w * 0.06, h * 0.06)), S(ell(w * 0.1, h * 1.16, w * 0.035, h * 0.035))].map((s, i) => (i === 0 ? { ...s, norm: true } : s));
+      return prst === "cloud" ? [cl] : [cl, S(ell(w * 0.2, h * 1.02, w * 0.06, h * 0.06)), S(ell(w * 0.1, h * 1.16, w * 0.035, h * 0.035))];
     }
     case "arc": return [S(`M${cx},0A${cx},${cy} 0 0 1 ${w},${cy}`, { fill: false })];
     case "leftBracket": return [S(`M${w},0Q0,0 0,${f(Math.min(w, h / 6))}V${f(h - Math.min(w, h / 6))}Q0,${h} ${w},${h}`, { fill: false })];
@@ -126,7 +126,7 @@ export function shapeSegs(prst: string, w: number, h: number): Seg[] {
     case "rightArrowCallout": { const bw = w * 0.5; return [S(P([[0, 0], [bw / w, 0], [bw / w, 0.3], [0.78, 0.3], [0.78, 0.1], [1, 0.5], [0.78, 0.9], [0.78, 0.7], [bw / w, 0.7], [bw / w, 1], [0, 1]], w, h))]; }
     case "mathPlus": { const t = m * 0.2; return [S(poly([[cx - t / 2, h * 0.1], [cx + t / 2, h * 0.1], [cx + t / 2, cy - t / 2], [w * 0.9, cy - t / 2], [w * 0.9, cy + t / 2], [cx + t / 2, cy + t / 2], [cx + t / 2, h * 0.9], [cx - t / 2, h * 0.9], [cx - t / 2, cy + t / 2], [w * 0.1, cy + t / 2], [w * 0.1, cy - t / 2], [cx - t / 2, cy - t / 2]]))]; }
     case "mathMinus": return [S(rect(w * 0.1, cy - h * 0.12, w * 0.8, h * 0.24))];
-    case "mathMultiply": { const t = m * 0.12; const o = (a: number, b: number) => [cx + a, cy + b]; return [S(poly([o(-t * 1.4, -cy * 0.9 + t), o(0, -t), o(t * 1.4, -cy * 0.9 + t), o(cx * 0.9 - t, -t * 1.4 - 0), o(t, 0), o(cx * 0.9 - t, t * 1.4), o(t * 1.4, cy * 0.9 - t), o(0, t), o(-t * 1.4, cy * 0.9 - t), o(-cx * 0.9 + t, t * 1.4), o(-t, 0), o(-cx * 0.9 + t, -t * 1.4)]).replace(/NaN/g, "0"))]; }
+    case "mathMultiply": { const t = Math.max(0.5, m * 0.12); const o = (a: number, b: number) => [cx + a, cy + b]; return [S(poly([o(-t * 1.4, -cy * 0.9 + t), o(0, -t), o(t * 1.4, -cy * 0.9 + t), o(cx * 0.9 - t, -t * 1.4), o(t, 0), o(cx * 0.9 - t, t * 1.4), o(t * 1.4, cy * 0.9 - t), o(0, t), o(-t * 1.4, cy * 0.9 - t), o(-cx * 0.9 + t, t * 1.4), o(-t, 0), o(-cx * 0.9 + t, -t * 1.4)]))]; }
     case "mathDivide": return [S(rect(w * 0.1, cy - h * 0.06, w * 0.8, h * 0.12) + ell(cx, h * 0.2, m * 0.1, m * 0.1) + ell(cx, h * 0.8, m * 0.1, m * 0.1))];
     case "mathEqual": return [S(rect(w * 0.1, h * 0.25, w * 0.8, h * 0.17) + rect(w * 0.1, h * 0.58, w * 0.8, h * 0.17))];
     case "mathNotEqual": return [S(rect(w * 0.1, h * 0.25, w * 0.8, h * 0.14) + rect(w * 0.1, h * 0.61, w * 0.8, h * 0.14) + poly([[w * 0.62, h * 0.05], [w * 0.74, h * 0.1], [w * 0.38, h * 0.95], [w * 0.26, h * 0.9]]))];
@@ -167,10 +167,12 @@ export function shapeSegs(prst: string, w: number, h: number): Seg[] {
 }
 
 let uid = 0;
+const uidPrefix = () => Math.random().toString(36).slice(2, 6);
+const sessionTag = uidPrefix();
 /** SVG markup of a shape (no 3D) */
 export function shapeSVG(o: { prst: string; w: number; h: number; fill: string; line: string; lw: number; dash?: string; head?: string; tail?: string; opacity?: number; pts?: string }): string {
   const { prst, w, h } = o;
-  const id = "ah" + ++uid;
+  const id = `ah${sessionTag}_${++uid}`;
   const dash = o.dash === "dash" ? `stroke-dasharray="${o.lw * 4} ${o.lw * 3}"` : o.dash === "dot" ? `stroke-dasharray="${o.lw} ${o.lw * 2}"` : "";
   const stroke = o.line === "none" ? "none" : o.line, lw = o.line === "none" ? 0 : o.lw;
   const arrow = (end: string, s: "start" | "end") => (end && end !== "none" ? ` marker-${s}="url(#${id}${s})"` : "");
@@ -200,7 +202,7 @@ export function shapeBevelSVG(o: { prst: string; w: number; h: number; bevel: nu
   const w = Math.max(1, o.w), h = Math.max(1, o.h);
   const segs = shapeSegs(prst, w, h).filter((s) => s.fill !== false);
   if (!segs.length) return "";
-  const id = "bv" + ++uid;
+  const id = `bv${sessionTag}_${++uid}`;
   const clipPaths = segs.map((s) => `<path d="${s.d}"${s.eo ? ' clip-rule="evenodd"' : ""}${s.norm ? ` transform="scale(${f(w / 100)} ${f(h / 100)})"` : ""}/>`).join("");
   const glossy = mat === "plastic" || mat === "metal" || mat === "softmetal" || mat === "clear";
   const bright = light === "brightRoom" || light === "flood" || light === "balanced" || light === "soft";

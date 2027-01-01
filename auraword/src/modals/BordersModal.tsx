@@ -65,7 +65,7 @@ export function BordersModal({ ctx, onClose }: { ctx: AppCtx; onClose: () => voi
   const patObj = PATTERNS.find((p) => p.v === pattern);
 
   const applyToEl = (el: HTMLElement) => {
-    if (tab === "border" || preset !== "none" || sides.t || sides.b || sides.l || sides.r) {
+    if (tab === "border") {
       el.style.borderTop = sides.t ? borderDecl : "none";
       el.style.borderBottom = sides.b ? borderDecl : "none";
       el.style.borderLeft = sides.l ? borderDecl : "none";

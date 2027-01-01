@@ -93,7 +93,8 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
     } else if (wrap === "topBottom") {
       img.style.float = "none"; img.style.display = "block"; img.style.margin = `${dist}px auto`; img.style.position = ""; img.style.zIndex = "";
     } else if (wrap === "behind") {
-      img.style.position = "relative"; img.style.zIndex = "-1"; img.style.opacity = String(Math.min(opacity / 100, 0.55));
+      img.style.position = "relative"; img.style.zIndex = "-1";
+      img.style.opacity = opacity < 100 ? String(opacity / 100) : "0.55";
     } else if (wrap === "front") {
       img.style.position = "relative"; img.style.zIndex = "10";
     } else {
@@ -121,6 +122,8 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     try {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       const oldKb = img.src.startsWith("data:") ? Math.round((img.src.length * 0.75) / 1024) : 0;
       const next = canvas.toDataURL("image/jpeg", quality / 100);
@@ -267,14 +270,40 @@ export interface ChartData {
 }
 
 const CHART_PALETTE = ["#1f5fbf", "#e67e22", "#2e9c5a", "#c4314b", "#7c3aed", "#0d9488"];
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function renderChartSvg(d: ChartData, W = 540, H = 300): string {
-  const padL = 48, padR = 20, padT = d.title ? 36 : 18, padB = d.showLegend ? 54 : 34;
+  const isBar = d.kind === "bar";
+  const maxCatLen = d.categories.reduce((m, c) => Math.max(m, (c || "").length), 0);
+  const padL = isBar ? Math.min(130, Math.max(56, Math.round(maxCatLen * 6.5 + 14))) : 48;
+  const padR = isBar && d.showLabels ? 36 : 20;
+  const padT = d.title ? 36 : 18;
+  const legItems = d.kind === "pie" || d.kind === "doughnut"
+    ? d.categories.map((cat, i) => ({ name: cat, color: CHART_PALETTE[i % CHART_PALETTE.length] }))
+    : d.series.map((s) => ({ name: s.name, color: s.color }));
+  // Pre-compute wrapped legend rows so legends never overflow horizontally past W
+  const legRows: { x: number; row: number; name: string; color: string }[] = [];
+  if (d.showLegend) {
+    let lx = padL, row = 0;
+    legItems.forEach((it) => {
+      const iw = 24 + Math.max(40, (it.name || "").length * 6.2);
+      if (lx > padL && lx + iw > W - 12) { lx = padL; row++; }
+      legRows.push({ x: lx, row, name: it.name, color: it.color });
+      lx += iw;
+    });
+  }
+  const legRowCount = legRows.length ? legRows[legRows.length - 1].row + 1 : 0;
+  const legH = d.showLegend ? legRowCount * 16 + 10 : 0;
+  const padB = (isBar ? 28 : 34) + legH;
   const plotW = Math.max(80, W - padL - padR);
   const plotH = Math.max(80, H - padT - padB);
-  const allVals = d.series.flatMap((s) => s.values);
-  const maxV = Math.max(1, ...allVals, 0) * 1.1;
+  const allVals = d.series.flatMap((s) => s.values.filter((v) => Number.isFinite(v)));
+  const rawMax = Math.max(0, ...allVals);
+  const rawMin = Math.min(0, ...allVals);
+  const span = Math.max(1, (rawMax - rawMin) * 1.1 || 1);
+  const maxV = rawMax === 0 && rawMin < 0 ? 0 : rawMin + span;
+  const minV = rawMin < 0 ? rawMin * 1.1 : 0;
+  const vRange = Math.max(1e-6, maxV - minV);
   const parts: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#fff;border:1px solid #d9dee5;border-radius:4px;max-width:100%">`];
   if (d.title) parts.push(`<text x="${W / 2}" y="22" text-anchor="middle" font-family="Calibri,Arial,sans-serif" font-size="14" font-weight="700" fill="#222">${esc(d.title)}</text>`);
 
@@ -284,26 +313,44 @@ export function renderChartSvg(d: ChartData, W = 540, H = 300): string {
     const cx = W / 2, cy = padT + plotH / 2, r = Math.min(plotW, plotH) / 2 - 8;
     let ang = -Math.PI / 2;
     vals.forEach((v, i) => {
-      const slice = (Math.max(0, v) / sum) * Math.PI * 2;
-      const x1 = cx + r * Math.cos(ang), y1 = cy + r * Math.sin(ang);
-      const x2 = cx + r * Math.cos(ang + slice), y2 = cy + r * Math.sin(ang + slice);
-      const large = slice > Math.PI ? 1 : 0;
+      const posV = Math.max(0, v);
+      if (posV <= 0) return;
+      const slice = (posV / sum) * Math.PI * 2;
       const col = CHART_PALETTE[i % CHART_PALETTE.length];
-      parts.push(`<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${col}" stroke="#fff" stroke-width="1.5"/>`);
-      if (d.showLabels && slice > 0.25) {
-        const ma = ang + slice / 2;
-        parts.push(`<text x="${(cx + r * 0.62 * Math.cos(ma)).toFixed(1)}" y="${(cy + r * 0.62 * Math.sin(ma)).toFixed(1)}" text-anchor="middle" font-size="10" fill="#fff" font-weight="700">${Math.round((v / sum) * 100)}%</text>`);
+      if (slice >= Math.PI * 2 - 1e-4) {
+        parts.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}" stroke="#fff" stroke-width="1.5"/>`);
+        if (d.showLabels) parts.push(`<text x="${cx}" y="${d.kind === "doughnut" ? (cy - r * 0.72).toFixed(1) : (cy + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">100%</text>`);
+      } else {
+        const x1 = cx + r * Math.cos(ang), y1 = cy + r * Math.sin(ang);
+        const x2 = cx + r * Math.cos(ang + slice), y2 = cy + r * Math.sin(ang + slice);
+        const large = slice > Math.PI ? 1 : 0;
+        parts.push(`<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${col}" stroke="#fff" stroke-width="1.5"/>`);
+        if (d.showLabels && slice > 0.25) {
+          const ma = ang + slice / 2;
+          parts.push(`<text x="${(cx + r * 0.62 * Math.cos(ma)).toFixed(1)}" y="${(cy + r * 0.62 * Math.sin(ma)).toFixed(1)}" text-anchor="middle" font-size="10" fill="#fff" font-weight="700">${Math.round((posV / sum) * 100)}%</text>`);
+        }
       }
       ang += slice;
     });
     if (d.kind === "doughnut") parts.push(`<circle cx="${cx}" cy="${cy}" r="${(r * 0.52).toFixed(1)}" fill="#fff"/>`);
   } else {
+    const valToY = (v: number) => padT + plotH - ((v - minV) / vRange) * plotH;
+    const valToX = (v: number) => padL + ((v - minV) / vRange) * plotW;
+    const zeroY = valToY(0);
+    const zeroX = valToX(0);
     // Grid & axes
     for (let g = 0; g <= 4; g++) {
-      const gy = padT + plotH - (plotH * g) / 4;
-      const gv = Math.round((maxV * g) / 4);
-      if (d.showGrid) parts.push(`<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${padL + plotW}" y2="${gy.toFixed(1)}" stroke="#e5e8ec" stroke-width="1"/>`);
-      parts.push(`<text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#666">${gv}</text>`);
+      const gvRaw = minV + (vRange * g) / 4;
+      const gv = Math.abs(gvRaw) < 1e-6 ? 0 : Math.round(gvRaw * 10) / 10;
+      if (isBar) {
+        const gx = valToX(gvRaw);
+        if (d.showGrid) parts.push(`<line x1="${gx.toFixed(1)}" y1="${padT}" x2="${gx.toFixed(1)}" y2="${padT + plotH}" stroke="${gv === 0 ? "#94a3b8" : "#e5e8ec"}" stroke-width="1"/>`);
+        parts.push(`<text x="${gx.toFixed(1)}" y="${padT + plotH + 14}" text-anchor="middle" font-size="10" fill="#666">${gv}</text>`);
+      } else {
+        const gy = valToY(gvRaw);
+        if (d.showGrid) parts.push(`<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${padL + plotW}" y2="${gy.toFixed(1)}" stroke="${gv === 0 ? "#94a3b8" : "#e5e8ec"}" stroke-width="1"/>`);
+        parts.push(`<text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#666">${gv}</text>`);
+      }
     }
     const nCat = Math.max(1, d.categories.length);
     const nSer = Math.max(1, d.series.length);
@@ -314,49 +361,56 @@ export function renderChartSvg(d: ChartData, W = 540, H = 300): string {
       d.series.forEach((s, si) => {
         s.values.forEach((v, ci) => {
           const x = padL + ci * grpW + grpW * 0.14 + si * barW;
-          const h = (Math.max(0, v) / maxV) * plotH;
-          const y = padT + plotH - h;
+          const vy = valToY(v);
+          const y = Math.min(vy, zeroY);
+          const h = Math.abs(vy - zeroY);
           parts.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(barW - 1).toFixed(1)}" height="${h.toFixed(1)}" fill="${s.color}"/>`);
-          if (d.showLabels) parts.push(`<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="middle" font-size="9" fill="#333">${v}</text>`);
+          if (d.showLabels) parts.push(`<text x="${(x + barW / 2).toFixed(1)}" y="${(v >= 0 ? y - 3 : y + h + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="#333">${v}</text>`);
         });
       });
-    } else if (d.kind === "bar") {
+    } else if (isBar) {
       const grpH = plotH / nCat;
       const barH = Math.max(5, (grpH * 0.72) / nSer);
       d.series.forEach((s, si) => {
         s.values.forEach((v, ci) => {
           const y = padT + ci * grpH + grpH * 0.14 + si * barH;
-          const w = (Math.max(0, v) / maxV) * plotW;
-          parts.push(`<rect x="${padL}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${(barH - 1).toFixed(1)}" fill="${s.color}"/>`);
+          const vx = valToX(v);
+          const x = Math.min(vx, zeroX);
+          const w = Math.abs(vx - zeroX);
+          parts.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${(barH - 1).toFixed(1)}" fill="${s.color}"/>`);
+          if (d.showLabels) parts.push(`<text x="${(v >= 0 ? x + w + 4 : x - 4).toFixed(1)}" y="${(y + barH / 2 + 3).toFixed(1)}" text-anchor="${v >= 0 ? "start" : "end"}" font-size="9" fill="#333">${v}</text>`);
         });
+      });
+      d.categories.forEach((cat, ci) => {
+        const cy = padT + (ci + 0.5) * grpH;
+        parts.push(`<text x="${padL - 8}" y="${(cy + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#444">${esc(cat)}</text>`);
       });
     } else {
       d.series.forEach((s) => {
-        const pts = s.values.map((v, ci) => [padL + ((ci + 0.5) / nCat) * plotW, padT + plotH - (Math.max(0, v) / maxV) * plotH]);
+        const pts = s.values.map((v, ci) => [padL + ((ci + 0.5) / nCat) * plotW, valToY(v)]);
         if (d.kind === "area" && pts.length) {
-          const poly = `${padL + (0.5 / nCat) * plotW},${padT + plotH} ${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} ${pts[pts.length - 1][0].toFixed(1)},${padT + plotH}`;
+          const poly = `${padL + (0.5 / nCat) * plotW},${zeroY.toFixed(1)} ${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} ${pts[pts.length - 1][0].toFixed(1)},${zeroY.toFixed(1)}`;
           parts.push(`<polygon points="${poly}" fill="${s.color}" fill-opacity="0.22"/>`);
         }
         if (d.kind !== "scatter") parts.push(`<polyline points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.2"/>`);
         pts.forEach(([x, y], ci) => {
           parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${s.color}"/>`);
-          if (d.showLabels) parts.push(`<text x="${x.toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-size="9" fill="#333">${s.values[ci]}</text>`);
+          if (d.showLabels) parts.push(`<text x="${x.toFixed(1)}" y="${(s.values[ci] >= 0 ? y - 6 : y + 12).toFixed(1)}" text-anchor="middle" font-size="9" fill="#333">${s.values[ci]}</text>`);
         });
       });
     }
-    if (d.kind !== "bar") {
+    if (!isBar) {
       d.categories.forEach((cat, ci) => {
         const cx = padL + ((ci + 0.5) / nCat) * plotW;
         parts.push(`<text x="${cx.toFixed(1)}" y="${padT + plotH + 14}" text-anchor="middle" font-size="10" fill="#444">${esc(cat)}</text>`);
       });
     }
   }
-  if (d.showLegend) {
-    const legItems = d.kind === "pie" || d.kind === "doughnut" ? d.categories.map((cat, i) => ({ name: cat, color: CHART_PALETTE[i % CHART_PALETTE.length] })) : d.series.map((s) => ({ name: s.name, color: s.color }));
-    let lx = padL;
-    legItems.forEach((it) => {
-      parts.push(`<rect x="${lx}" y="${H - 18}" width="10" height="10" fill="${it.color}"/><text x="${lx + 14}" y="${H - 9}" font-size="10" fill="#333">${esc(it.name)}</text>`);
-      lx += 24 + Math.max(40, it.name.length * 6.5);
+  if (d.showLegend && legRows.length) {
+    const legTop = H - legH + 2;
+    legRows.forEach((it) => {
+      const ly = legTop + it.row * 16;
+      parts.push(`<rect x="${it.x}" y="${ly}" width="10" height="10" fill="${it.color}"/><text x="${it.x + 14}" y="${ly + 9}" font-size="10" fill="#333">${esc(it.name)}</text>`);
     });
   }
   parts.push("</svg>");
@@ -382,7 +436,7 @@ export function ChartModal({ c, editEl, onClose }: { c: AppCtx; editEl?: HTMLEle
   });
 
   const insert = () => {
-    const json = JSON.stringify(data).replace(/"/g, "&quot;");
+    const json = esc(JSON.stringify(data));
     const svg = renderChartSvg(data);
     if (editEl) {
       editEl.setAttribute("data-chart", JSON.stringify(data));

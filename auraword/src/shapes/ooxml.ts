@@ -1,7 +1,7 @@
 /* DrawingML WordprocessingShape / WordprocessingGroup  ⇄  AuraWord floating objects.
  * Export = real <wp:anchor|wp:inline> + <wps:wsp> (preset geometry, fill, ln, effectLst, scene3d, sp3d, txbx) or <wpg:wgp>. Never a picture. */
 import { readShape, isShape, type ShapeProps, type Wrap, type D3, writeShape, renderShape, DEFAULT_D3, PX_EMU } from "./model";
-import { isLinePrst } from "./geometry";
+import { isLinePrst, shapeSVG, shapeBevelSVG } from "./geometry";
 
 export const NS = {
   wps: "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
@@ -54,7 +54,7 @@ function geomXml(p: ShapeProps): string {
 }
 function spPr(p: ShapeProps, x: number, y: number): string {
   const rot = p.rot ? ` rot="${norm360(p.rot)}"` : "", fl = (p.flipH ? ' flipH="1"' : "") + (p.flipV ? ' flipV="1"' : "");
-  const alpha = p.opacity < 100 ? `<a:alpha val="${p.opacity * 1000}"/>` : "";
+  const alpha = p.opacity < 100 ? `<a:alpha val="${Math.round(p.opacity * 1000)}"/>` : "";
   const fill = p.fill === "none" ? "<a:noFill/>" : `<a:solidFill><a:srgbClr val="${hex(p.fill)}">${alpha}</a:srgbClr></a:solidFill>`;
   const ln = p.line === "none" ? "<a:ln><a:noFill/></a:ln>" : `<a:ln w="${Math.round(p.lw * 12700)}"><a:solidFill><a:srgbClr val="${hex(p.line)}"/></a:solidFill><a:prstDash val="${DASH[p.dash] ?? "solid"}"/><a:round/>${HEAD[p.head] ? `<a:headEnd type="${HEAD[p.head]}"/>` : ""}${HEAD[p.tail] ? `<a:tailEnd type="${HEAD[p.tail]}"/>` : ""}</a:ln>`;
   const fx = p.shadow ? `<a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="40000"/></a:prstClr></a:outerShdw></a:effectLst>` : "";
@@ -69,20 +69,99 @@ export function wspXml(el: HTMLElement, content: string | null, x: number, y: nu
   const styleBlock = '<wps:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></wps:style>';
   return `<wps:wsp><wps:cNvPr id="${id}" name="${esc(p.name || "Фигура")}"/>${line ? "<wps:cNvCnPr/>" : `<wps:cNvSpPr${p.tx ? ' txBox="1"' : ""}/>`}${spPr(p, x, y)}${styleBlock}${hasText ? `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` : ""}<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="${p.tx ? "t" : "ctr"}" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp>`;
 }
-/** whole <w:drawing> for a top-level shape or group (ids via nextId) */
-export function shapeDrawing(el: HTMLElement, textOf: (st: HTMLElement) => string, nextId: () => number): string {
+function shapeHexShade(c: string, k: number): string {
+  const h = hex(c);
+  const n = parseInt(h, 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  if (lum < 0.16 && k < 1) {
+    const t = Math.max(0.1, Math.min(0.32, (k - 0.5) * 0.6));
+    return "#" + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v + (255 - v) * t))).toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  return "#" + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function singleShapeSvgInner(el: HTMLElement): string {
+  const p = readShape(el);
+  const w = Math.max(1, p.w), h = Math.max(1, p.h);
+  const one = (fill: string, line: string) => shapeSVG({ prst: p.prst, w, h, fill, line, lw: p.lw, dash: p.dash, head: p.head, tail: p.tail, opacity: p.opacity, pts: p.pts });
+  const parts: string[] = [];
+  if (p.d3 && p.d3.depth > 0) {
+    const steps = Math.min(28, Math.max(2, Math.ceil(p.d3.depth)));
+    const dx = Math.sin(((p.d3.ry || -20) * Math.PI) / 180) * p.d3.depth * 0.6;
+    const dy = Math.sin(((p.d3.rx || 18) * Math.PI) / 180) * p.d3.depth * 0.6 + p.d3.depth * 0.35;
+    for (let i = steps; i >= 1; i--) {
+      const f = i / steps;
+      const k = 0.86 - f * 0.18;
+      const sf = p.fill === "none" ? "none" : shapeHexShade(p.fill, k);
+      const sl = p.fill !== "none" ? sf : p.line === "none" ? "none" : shapeHexShade(p.line, Math.max(0.68, k));
+      parts.push(`<g transform="translate(${(dx * f).toFixed(2)},${(dy * f).toFixed(2)})">${one(sf, sl)}</g>`);
+    }
+  }
+  parts.push(one(p.fill, p.line));
+  if (p.d3 && p.d3.bevel > 0 && p.fill !== "none" && !isLinePrst(p.prst)) {
+    parts.push(shapeBevelSVG({ prst: p.prst, w, h, bevel: p.d3.bevel, mat: p.d3.mat, light: p.d3.light }));
+  }
+  const st = el.querySelector(":scope > .aw-st") as HTMLElement | null;
+  const txt = st?.textContent?.trim();
+  if (txt && !isLinePrst(p.prst)) {
+    const col = p.tx || p.fill === "none" ? "#000000" : (() => {
+      const hVal = hex(p.fill), n = parseInt(hVal, 16);
+      return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? "#000000" : "#FFFFFF";
+    })();
+    const lines = txt.split(/\n+/);
+    const fs = 14, lh = 18;
+    const startY = (h - (lines.length - 1) * lh) / 2;
+    parts.push(lines.map((ln, idx) => `<text x="${w / 2}" y="${(startY + idx * lh).toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="Calibri,Arial,sans-serif" font-size="${fs}" fill="${col}">${esc(ln)}</text>`).join(""));
+  }
+  const xf: string[] = [];
+  if (p.rot) xf.push(`rotate(${p.rot} ${w / 2} ${h / 2})`);
+  if (p.flipH || p.flipV) xf.push(`translate(${p.flipH ? w : 0} ${p.flipV ? h : 0}) scale(${p.flipH ? -1 : 1} ${p.flipV ? -1 : 1})`);
+  return xf.length ? `<g transform="${xf.join(" ")}">${parts.join("")}</g>` : parts.join("");
+}
+/** Render a shape or group (including 3D extrusion, bevel, shadow, rotation, text) into a self-contained SVG for crisp 2x PNG fallback rasterization. */
+export function shapeToFlatSvg(el: HTMLElement): { svg: string; w: number; h: number; pad: number } {
+  const p = readShape(el);
+  const w = Math.max(2, Math.round(p.w || 120));
+  const h = Math.max(2, Math.round(p.h || 80));
+  const pad = Math.max(
+    p.shadow ? 12 : 4,
+    p.d3 ? Math.ceil(Math.abs(p.d3.depth || 0) + Math.abs(p.d3.bevel || 0) + 16) : 0,
+    p.rot ? Math.ceil(Math.hypot(w, h) * 0.15) : 0,
+  );
+  const body = p.group
+    ? Array.from(el.querySelectorAll(":scope > .aw-shape")).map((k) => {
+        const ke = k as HTMLElement;
+        const kp = readShape(ke);
+        return `<g transform="translate(${kp.x},${kp.y})">${singleShapeSvgInner(ke)}</g>`;
+      }).join("")
+    : singleShapeSvgInner(el);
+  const filterDef = p.shadow ? `<defs><filter id="sh" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="3" dy="4" stdDeviation="3" flood-color="#000000" flood-opacity="0.38"/></filter></defs>` : "";
+  const wrapAttr = p.shadow ? ` filter="url(#sh)"` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w + pad * 2}" height="${h + pad * 2}" viewBox="${-pad} ${-pad} ${w + pad * 2} ${h + pad * 2}">${filterDef}<g${wrapAttr}>${body}</g></svg>`;
+  return { svg, w: w + pad * 2, h: h + pad * 2, pad };
+}
+export interface ShapeFallback {
+  pngRelId: string;
+  svgRelId?: string;
+  picId: number;
+}
+/** whole <w:drawing> (or <mc:AlternateContent> with PNG fallback) for a top-level shape or group (ids via nextId) */
+export function shapeDrawing(el: HTMLElement, textOf: (st: HTMLElement) => string, nextId: () => number, fallback?: ShapeFallback): string {
   const p = readShape(el);
   const docId = nextId();
+  const isLine = isLinePrst(p.prst);
+  const cxE = isLine ? Math.max(0, emu(p.w)) : Math.max(PX_EMU, emu(p.w || 1));
+  const cyE = isLine ? Math.max(0, emu(p.h)) : Math.max(PX_EMU, emu(p.h || 1));
+  const finalCx = cxE === 0 && cyE === 0 ? PX_EMU : cxE;
   let graphic: string;
   if (p.group) {
     const kids = Array.from(el.querySelectorAll(":scope > .aw-shape")) as HTMLElement[];
-    const W = emu(p.w), H = emu(p.h);
-    graphic = `<a:graphicData uri="${NS.wpg}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${W}" cy="${H}"/><a:chOff x="0" y="0"/><a:chExt cx="${W}" cy="${H}"/></a:xfrm></wpg:grpSpPr>${kids.map((k) => { const kp = readShape(k); const st = k.querySelector(":scope > .aw-st") as HTMLElement | null; return wspXml(k, st ? textOf(st) : null, kp.x, kp.y, nextId()); }).join("")}</wpg:wgp></a:graphicData>`;
+    graphic = `<a:graphicData uri="${NS.wpg}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${finalCx}" cy="${cyE}"/><a:chOff x="0" y="0"/><a:chExt cx="${finalCx}" cy="${cyE}"/></a:xfrm></wpg:grpSpPr>${kids.map((k) => { const kp = readShape(k); const st = k.querySelector(":scope > .aw-st") as HTMLElement | null; return wspXml(k, st ? textOf(st) : null, kp.x, kp.y, nextId()); }).join("")}</wpg:wgp></a:graphicData>`;
   } else {
     const st = el.querySelector(":scope > .aw-st") as HTMLElement | null;
-    graphic = `<a:graphicData uri="${NS.wps}">${wspXml(el, st ? textOf(st) : null, 0, 0, docId)}</a:graphicData>`;
+    graphic = `<a:graphicData uri="${NS.wps}">${wspXml(el, st ? textOf(st) : null, 0, 0, nextId())}</a:graphicData>`;
   }
-  const ext = `<wp:extent cx="${emu(p.w)}" cy="${emu(p.h)}"/>`;
+  const ext = `<wp:extent cx="${finalCx}" cy="${cyE}"/>`;
   const eff = (() => {
     const bRot = p.rot ? Math.round(emu(Math.abs(p.w - p.h) / 2 * Math.abs(Math.sin((p.rot * Math.PI) / 90)))) : 0;
     const b3d = p.d3 ? Math.round((p.d3.depth + p.d3.bevel + (Math.abs(p.d3.rx) + Math.abs(p.d3.ry) ? 16 : 0)) * 12700) : 0;
@@ -92,12 +171,27 @@ export function shapeDrawing(el: HTMLElement, textOf: (st: HTMLElement) => strin
   })();
   const docPr = `<wp:docPr id="${docId}" name="${esc(p.name || "Фигура")}" descr="${esc(p.alt)}"/>`;
   const tail = `${docPr}<wp:cNvGraphicFramePr/><a:graphic>${graphic}</a:graphic>`;
-  if (p.wrap === "inline") return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${ext}${eff}${tail}</wp:inline></w:drawing>`;
-  const floatSide = p.wrap === "left" || p.wrap === "right";
-  const posH = floatSide ? `<wp:positionH relativeFrom="column"><wp:align>${p.wrap}</wp:align></wp:positionH>` : `<wp:positionH relativeFrom="margin"><wp:posOffset>${emu(p.x)}</wp:posOffset></wp:positionH>`;
-  const posV = floatSide ? `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` : `<wp:positionV relativeFrom="margin"><wp:posOffset>${emu(p.y)}</wp:posOffset></wp:positionV>`;
-  const wrap = floatSide ? '<wp:wrapSquare wrapText="bothSides"/>' : "<wp:wrapNone/>";
-  return `<w:drawing><wp:anchor distT="0" distB="0" distL="${floatSide ? 114300 : 0}" distR="${floatSide ? 114300 : 0}" simplePos="0" relativeHeight="${251658240 + Math.max(0, p.z) * 1024}" behindDoc="${p.wrap === "behind" ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${posH}${posV}${ext}${eff}${wrap}${tail}</wp:anchor></w:drawing>`;
+  const wrapHost = (innerExt: string, innerEff: string, innerTail: string) => {
+    if (p.wrap === "inline") return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${innerExt}${innerEff}${innerTail}</wp:inline></w:drawing>`;
+    const floatSide = p.wrap === "left" || p.wrap === "right";
+    const posH = floatSide ? `<wp:positionH relativeFrom="column"><wp:align>${p.wrap}</wp:align></wp:positionH>` : `<wp:positionH relativeFrom="margin"><wp:posOffset>${emu(p.x)}</wp:posOffset></wp:positionH>`;
+    const posV = floatSide ? `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` : `<wp:positionV relativeFrom="margin"><wp:posOffset>${emu(p.y)}</wp:posOffset></wp:positionV>`;
+    const wrap = floatSide ? '<wp:wrapSquare wrapText="bothSides"/>' : "<wp:wrapNone/>";
+    return `<w:drawing><wp:anchor distT="0" distB="0" distL="${floatSide ? 114300 : 0}" distR="${floatSide ? 114300 : 0}" simplePos="0" relativeHeight="${251658240 + Math.max(0, p.z) * 1024}" behindDoc="${p.wrap === "behind" ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${posH}${posV}${innerExt}${innerEff}${wrap}${innerTail}</wp:anchor></w:drawing>`;
+  };
+  const nativeDrawing = wrapHost(ext, eff, tail);
+  if (!fallback) return nativeDrawing;
+  const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+  const ASVG = "http://schemas.microsoft.com/office/drawing/2016/svg/main";
+  const fbDocId = nextId();
+  const blip = fallback.svgRelId
+    ? `<a:blip r:embed="${fallback.pngRelId}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG}" r:embed="${fallback.svgRelId}"/></a:ext></a:extLst></a:blip>`
+    : `<a:blip r:embed="${fallback.pngRelId}"/>`;
+  const fbTail = `<wp:docPr id="${fbDocId}" name="${esc(p.name || "Фигура")}" descr="${esc(p.alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${PIC}"><pic:pic xmlns:pic="${PIC}"><pic:nvPicPr><pic:cNvPr id="${fallback.picId}" name="shape_${fallback.picId}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${finalCx}" cy="${cyE}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+  const fbDrawing = wrapHost(ext, `<wp:effectExtent l="0" t="0" r="0" b="0"/>`, fbTail);
+  const req = p.group ? "wpg" : "wps";
+  const nsDecl = p.group ? `xmlns:wpg="${NS.wpg}" xmlns:wps="${NS.wps}"` : `xmlns:wps="${NS.wps}"`;
+  return `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice ${nsDecl} Requires="${req}">${nativeDrawing}</mc:Choice><mc:Fallback>${fbDrawing}</mc:Fallback></mc:AlternateContent>`;
 }
 
 /* ------------------------------------------------------------------ reader */
@@ -170,7 +264,7 @@ function parseWsp(wsp: Element, textHtml: (txbxContent: Element) => string, dx =
       rz: rot ? deg(att(rot, "rev")) : (presetAngles?.[2] ?? 0),
       persp,
       depth: s3 ? +(att(s3, "extrusionH") ?? 0) / 12700 : 0,
-      bevel: s3 && ch(s3, "bevelT") ? +(att(ch(s3, "bevelT"), "w") ?? 0) / 12700 : 0,
+      bevel: s3 && ch(s3, "bevelT") ? +(att(ch(s3, "bevelT"), "w") ?? 76200) / 12700 : 0,
       mat: att(s3, "prstMaterial") ?? "matte",
       light: att(ch(sc, "lightRig"), "rig") ?? "threePt",
     };

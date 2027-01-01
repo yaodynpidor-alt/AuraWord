@@ -359,9 +359,9 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                   <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 12 }}>
                     <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Режим экспорта SmartArt в DOCX</div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
-                      <label><input type="radio" checked={a.docxMode === "office"} onChange={() => a.onSetDocxMode("office")} /> Office SmartArt (нативные части OOXML)</label>
-                      <label><input type="radio" checked={a.docxMode === "compat"} onChange={() => a.onSetDocxMode("compat")} /> Совместимость (группа фигур + модель)</label>
-                      <label><input type="radio" checked={a.docxMode === "visual"} onChange={() => a.onSetDocxMode("visual")} /> Максимальная визуальная совместимость (AlternateContent)</label>
+                      <label><input type="radio" checked={a.docxMode === "visual"} onChange={() => a.onSetDocxMode("visual")} /> Универсальный: 1:1 в Word, WPS, LibreOffice, Google Docs (редактируется в AuraWord)</label>
+                      <label><input type="radio" checked={a.docxMode === "compat"} onChange={() => a.onSetDocxMode("compat")} /> Редактируемые фигуры Word/WPS (без перевёрстки + PNG-фоллбэк)</label>
+                      <label><input type="radio" checked={a.docxMode === "office"} onChange={() => a.onSetDocxMode("office")} /> Нативный SmartArt Word (эксперим. — возможна перевёрстка в Word/WPS)</label>
                     </div>
                   </div>
                 )}

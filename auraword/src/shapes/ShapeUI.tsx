@@ -48,7 +48,7 @@ export function ShapeOverlay({ sh }: { sh: ShapesApi }) {
         return (
           <div key={i} className="sh-box sh-ui" style={{ left: b.left, top: b.top, width: b.w, height: b.h, transform: `rotate(${b.rot}deg)`, pointerEvents: "none" }}>
             {single && !b.line && <><span className="sh-rot-line" /><span className="sh-rot sh-ui" title="Повернуть (Shift — шаг 15°)" onPointerDown={sh.beginRotate} /></>}
-            {single && HND.filter(([hx, hy]) => !(b.line && hy !== 0 && hx !== 0 && false)).map(([hx, hy]) => (
+            {single && HND.filter(([hx, hy]) => !(b.line && (hx === 0 || hy === 0))).map(([hx, hy]) => (
               <span key={hx + "," + hy} className="sh-h sh-ui" style={{ left: `${(hx + 1) * 50}%`, top: `${(hy + 1) * 50}%`, cursor: hx && hy ? (hx * hy > 0 ? "nwse-resize" : "nesw-resize") : hx ? "ew-resize" : "ns-resize" }} onPointerDown={(ev) => sh.beginResize(ev, hx, hy)} />
             ))}
           </div>

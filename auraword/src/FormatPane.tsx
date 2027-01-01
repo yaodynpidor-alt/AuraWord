@@ -644,7 +644,10 @@ function ShapeFormatBody({ c, hasPainter, onChange }: { c: AppCtx; hasPainter: b
         <Row label="Тень"><label className="fp-chk"><input type="checkbox" checked={p.shadow} onChange={(e) => { sh.patch({ shadow: e.target.checked }); onChange(); }} /> Внешняя тень</label></Row>
         <Row label="Поворот X"><input type="range" min={-60} max={60} value={d3.rx} onChange={(e) => { sh.patch({ d3: { ...d3, rx: +e.target.value } }); onChange(); }} /><span className="fp-val">{d3.rx}°</span></Row>
         <Row label="Поворот Y"><input type="range" min={-60} max={60} value={d3.ry} onChange={(e) => { sh.patch({ d3: { ...d3, ry: +e.target.value } }); onChange(); }} /><span className="fp-val">{d3.ry}°</span></Row>
+        <Row label="Поворот Z"><input type="range" min={-180} max={180} value={d3.rz} onChange={(e) => { sh.patch({ d3: { ...d3, rz: +e.target.value } }); onChange(); }} /><span className="fp-val">{d3.rz}°</span></Row>
+        <Row label="Перспектива"><input type="range" min={0} max={120} value={d3.persp} onChange={(e) => { sh.patch({ d3: { ...d3, persp: +e.target.value } }); onChange(); }} /><span className="fp-val">{d3.persp}°</span></Row>
         <Row label="Глубина"><input type="range" min={0} max={40} value={d3.depth} onChange={(e) => { sh.patch({ d3: { ...d3, depth: +e.target.value } }); onChange(); }} /><span className="fp-val">{d3.depth} пт</span></Row>
+        <Row label="Фаска"><input type="range" min={0} max={16} value={d3.bevel} onChange={(e) => { sh.patch({ d3: { ...d3, bevel: +e.target.value } }); onChange(); }} /><span className="fp-val">{d3.bevel} пт</span></Row>
         <Row label="Материал">
           <select className="fp-sel" value={d3.mat} onChange={(e) => { sh.patch({ d3: { ...d3, mat: e.target.value } }); onChange(); }}>
             {MATERIALS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

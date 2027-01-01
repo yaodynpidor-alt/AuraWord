@@ -245,7 +245,7 @@ export function insertLogicalRow(
     const el = document.createElement(isHeader ? "th" : "td");
     el.innerHTML = "<br>";
     const src = srcRow?.cells[Math.min(i, (srcRow.cells.length || 1) - 1)] ?? null;
-    if (src && src.style.borderTop) cloneCellStyle(src, el);
+    if (src) cloneCellStyle(src, el);
     tr.appendChild(el);
     if (!first) first = el;
   }

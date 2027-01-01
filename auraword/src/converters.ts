@@ -556,12 +556,31 @@ function loadImg(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function shadeHex(hex: string, k: number): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec((hex || "").trim());
-  if (!m) return hex || "#4472c4";
-  const n = parseInt(m[1], 16);
-  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
+export function shadeHex(hex: string, k: number): string {
+  const s = (hex || "").trim();
+  const m6 = /^#?([0-9a-f]{6})$/i.exec(s);
+  const m3 = /^#?([0-9a-f]{3})$/i.exec(s);
+  const mr = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+  let r: number, g: number, b: number;
+  if (m6) { const n = parseInt(m6[1], 16); r = (n >> 16) & 255; g = (n >> 8) & 255; b = n & 255; }
+  else if (m3) { const h = m3[1]; r = parseInt(h[0] + h[0], 16); g = parseInt(h[1] + h[1], 16); b = parseInt(h[2] + h[2], 16); }
+  else if (mr) { r = +mr[1]; g = +mr[2]; b = +mr[3]; }
+  else return hex || "#4472c4";
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  if (lum < 0.16 && k < 1) {
+    const lift = Math.max(0.1, Math.min(0.32, (k - 0.5) * 0.6));
+    const c = [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v + (255 - v) * lift))));
+    return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+  }
+  const c = [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v * k))));
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+function utf8ToBase64(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
 }
 
 /** Exact 3x3 rotation matrix R = Rx(rx) * Ry(ry) * Rz(rz) matching CSS rotateX(rx) rotateY(ry) rotateZ(rz). */
@@ -713,15 +732,16 @@ function renderShapeToFlatSvg(el: HTMLElement): { url: string; w: number; h: num
     const outerTf = `translate(${cx} ${cy})${p.rot ? ` rotate(${+p.rot.toFixed(2)})` : ""}`;
     const defs = p.shadow ? `<defs><filter id="sh" x="-35%" y="-35%" width="170%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="b"/><feOffset in="b" dx="3" dy="4" result="o"/><feFlood flood-color="#000" flood-opacity=".38" result="c"/><feComposite in="c" in2="o" operator="in" result="sh"/><feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>` : "";
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs}<g${p.shadow ? ' filter="url(#sh)"' : ""} transform="${outerTf}">${stack}</g></svg>`;
-    const b64 = btoa(unescape(encodeURIComponent(svg)));
+    const b64 = utf8ToBase64(svg);
     return { url: `data:image/svg+xml;base64,${b64}`, w: W, h: H };
   } catch {
     return null;
   }
 }
 
-function svgToDataUrl(svg: SVGElement, fallbackW: number, fallbackH: number): { url: string; w: number; h: number } {
+function svgToDataUrl(svg: SVGElement, fallbackW: number, fallbackH: number): { url: string; w: number; h: number; padX: number; padY: number } {
   const clone = svg.cloneNode(true) as SVGSVGElement;
+  clone.querySelectorAll(".sa-sel").forEach((n) => n.remove());
   if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   if (!clone.getAttribute("xmlns:xlink")) clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
   const vbRaw = (clone.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
@@ -743,12 +763,14 @@ function svgToDataUrl(svg: SVGElement, fallbackW: number, fallbackH: number): { 
   } else if (clone.getAttribute("overflow") === "visible" || clone.classList.contains("sa-svg")) {
     pad = 22;
   }
+  const padX = pad > 0 ? pad * (w / Math.max(1, vw)) : 0;
+  const padY = pad > 0 ? pad * (h / Math.max(1, vh)) : 0;
   if (pad > 0) clone.setAttribute("viewBox", `${vx - pad} ${vy - pad} ${vw + pad * 2} ${vh + pad * 2}`);
-  clone.setAttribute("width", String(w + pad * 2));
-  clone.setAttribute("height", String(h + pad * 2));
+  clone.setAttribute("width", String(w + padX * 2));
+  clone.setAttribute("height", String(h + padY * 2));
   const xml = new XMLSerializer().serializeToString(clone);
-  const b64 = btoa(unescape(encodeURIComponent(xml)));
-  return { url: `data:image/svg+xml;base64,${b64}`, w: w + pad * 2, h: h + pad * 2 };
+  const b64 = utf8ToBase64(xml);
+  return { url: `data:image/svg+xml;base64,${b64}`, w: w + padX * 2, h: h + padY * 2, padX, padY };
 }
 
 function inlineComputedStyles(src: Element, dst: Element) {
@@ -756,7 +778,9 @@ function inlineComputedStyles(src: Element, dst: Element) {
   const cs = window.getComputedStyle(src);
   if (src instanceof HTMLElement && dst instanceof HTMLElement) {
     const keep = [
-      "color", "backgroundColor", "fontFamily", "fontSize", "fontWeight", "fontStyle", "fontVariant",
+      "color", "backgroundColor", "backgroundImage", "backgroundSize", "backgroundPosition", "backgroundRepeat",
+      "backgroundClip", "webkitBackgroundClip", "webkitTextFillColor", "webkitTextStroke", "textShadow", "clipPath",
+      "fontFamily", "fontSize", "fontWeight", "fontStyle", "fontVariant",
       "textDecoration", "textAlign", "textIndent", "textTransform", "lineHeight", "letterSpacing",
       "whiteSpace", "wordBreak", "display", "position", "top", "right", "bottom", "left", "zIndex",
       "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight", "boxSizing",
@@ -772,7 +796,7 @@ function inlineComputedStyles(src: Element, dst: Element) {
     for (const p of keep) {
       const val = cs[p as keyof CSSStyleDeclaration] as string;
       if (val && val !== "initial" && val !== "normal" && val !== "none" && !(p.startsWith("margin") && val === "0px") && !(p.startsWith("padding") && val === "0px")) {
-        const kebab = p.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
+        const kebab = p.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()).replace(/^webkit-/, "-webkit-");
         css += `${kebab}:${val};`;
       } else if (p === "display" || p === "position" || p === "boxSizing" || p === "color" || p === "backgroundColor" || p === "fontFamily" || p === "fontSize" || p === "lineHeight" || p === "textAlign") {
         const kebab = p.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase());
@@ -797,16 +821,36 @@ async function renderPageElToJpeg(
 ): Promise<{ jpeg: Uint8Array; pxW: number; pxH: number } | null> {
   try {
     const clone = pageEl.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll(".fm-layer, .no-print, .sa-toolbar, .shape-handles, .resize-handle").forEach((n) => n.remove());
-    clone.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
-    // Inline computed styles so SVG foreignObject paints identically outside the live stylesheet
+    // Inline computed styles BEFORE removing overlay nodes so child indices match pageEl 1:1
     inlineComputedStyles(pageEl, clone);
+    clone.querySelectorAll(".fm-layer, .no-print, .sa-toolbar, .shape-handles, .resize-handle, .sa-sel").forEach((n) => n.remove());
+    clone.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
     // Replace non-data image sources with inline data URLs if possible (avoid tainting)
     clone.querySelectorAll("img").forEach((img) => {
       const src = img.getAttribute("src") || "";
       if (/^https?:/i.test(src) && !src.startsWith(window.location.origin)) {
         img.removeAttribute("src");
       }
+    });
+    // Replace SmartArt nodes with clean standalone export-mode SVG images (no .sa-sel, no placeholders, no nested-SVG-in-foreignObject quirks)
+    clone.querySelectorAll<HTMLElement>(".smartart[data-sa]").forEach((saEl) => {
+      const m = readSA(saEl);
+      if (!m) return;
+      try {
+        const cleanSvg = saToSVG(resolveSA(m, { exportMode: true }), m.uid, { selectable: false });
+        const holder = document.createElement("div");
+        holder.innerHTML = cleanSvg;
+        const svgEl = holder.querySelector("svg");
+        if (!svgEl) return;
+        const boxW = parseFloat(saEl.style.width || "") || m.w;
+        const boxH = parseFloat(saEl.style.height || "") || m.h;
+        svgEl.setAttribute("width", String(boxW));
+        svgEl.setAttribute("height", String(boxH));
+        const { url, w, h, padX, padY } = svgToDataUrl(svgEl, boxW, boxH);
+        saEl.innerHTML = `<img src="${url}" width="${w}" height="${h}" style="position:absolute;left:${-padX}px;top:${-padY}px;width:${w}px;height:${h}px;max-width:none;pointer-events:none;"/>`;
+        saEl.style.overflow = "visible";
+        saEl.style.outline = "none";
+      } catch { /* keep cleaned DOM SVG fallback (with .sa-sel already removed) */ }
     });
     // Replace CSS preserve-3d shapes with flat projected SVGs so SVG foreignObject never collapses 3D layers
     clone.querySelectorAll<HTMLElement>(".aw-shape[data-d3]").forEach((shEl) => {
@@ -818,8 +862,10 @@ async function renderPageElToJpeg(
       shEl.innerHTML = `<img src="${flat.url}" width="${flat.w}" height="${flat.h}" style="position:absolute;left:${-padX}px;top:${-padY}px;width:${flat.w}px;height:${flat.h}px;max-width:none;pointer-events:none;"/>`;
       shEl.style.overflow = "visible";
       shEl.style.transform = "none";
+      shEl.style.filter = "none";
+      shEl.style.perspective = "none";
     });
-    // Ensure SVGs carry explicit xmlns and xmlns:xlink
+    // Ensure remaining SVGs carry explicit xmlns and xmlns:xlink
     clone.querySelectorAll("svg").forEach((s) => {
       if (!s.getAttribute("xmlns")) s.setAttribute("xmlns", "http://www.w3.org/2000/svg");
       if (!s.getAttribute("xmlns:xlink")) s.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
@@ -980,11 +1026,14 @@ async function renderHtmlPagesToJpeg(
     if (tag === "table") {
       const trs = Array.from(el.querySelectorAll("tr"));
       if (!trs.length) return;
-      const ncols = Math.max(1, ...trs.map((r) => r.children.length));
-      const colW = Array(ncols).fill(usableW / ncols);
+      const spanOf = (c: Element) => Math.max(1, parseInt(c.getAttribute("colspan") || "1", 10) || 1);
+      const ncols = Math.max(1, ...trs.map((r) => Array.from(r.children).reduce((acc, c) => acc + spanOf(c), 0)));
+      const unitW = usableW / ncols;
       for (const tr of trs) {
-        const cells = Array.from(tr.children).map((c) => (c.textContent || "").trim());
-        const isHdr = tr.parentElement?.tagName === "THEAD" || tr.children[0]?.tagName === "TH";
+        const rowCells = Array.from(tr.children);
+        const cells = rowCells.map((c) => (c.textContent || "").trim());
+        const colW = rowCells.map((c) => spanOf(c) * unitW);
+        const isHdr = tr.parentElement?.tagName === "THEAD" || rowCells[0]?.tagName === "TH";
         let maxLines = 1;
         for (let ci = 0; ci < cells.length; ci++) {
           maxLines = Math.max(maxLines, wrapCanvas(cells[ci], 13, isHdr, false, colW[ci] - 12).length);
@@ -1058,6 +1107,48 @@ async function renderHtmlPagesToJpeg(
     ctx.scale(scale, scale);
     ctx.fillStyle = opts.page.color && /^#/.test(opts.page.color) ? opts.page.color : "#ffffff";
     ctx.fillRect(0, 0, pageWpx, pageHpx);
+
+    // Draw page borders (honoring pageBorderCfg.spacePt and firstOnly)
+    const bCfg = opts.page.pageBorderCfg;
+    if (bCfg && (!bCfg.firstOnly || pn === 1)) {
+      const sp = Math.max(0, (bCfg.spacePt ?? 24) * (96 / 72));
+      const bw = Math.max(1, (bCfg.widthPt ?? 1) * (96 / 72));
+      ctx.save();
+      ctx.strokeStyle = bCfg.color || "#333333";
+      ctx.lineWidth = bw;
+      if (bCfg.style === "dashed") ctx.setLineDash([bw * 4, bw * 2.5]);
+      else if (bCfg.style === "dotted") ctx.setLineDash([bw, bw * 2]);
+      const bx0 = sp, by0 = sp, bx1 = pageWpx - sp, by1 = pageHpx - sp;
+      ctx.beginPath();
+      if (bCfg.sides.t) { ctx.moveTo(bx0, by0); ctx.lineTo(bx1, by0); }
+      if (bCfg.sides.r) { ctx.moveTo(bx1, by0); ctx.lineTo(bx1, by1); }
+      if (bCfg.sides.b) { ctx.moveTo(bx0, by1); ctx.lineTo(bx1, by1); }
+      if (bCfg.sides.l) { ctx.moveTo(bx0, by0); ctx.lineTo(bx0, by1); }
+      ctx.stroke();
+      ctx.restore();
+    } else if (opts.page.borders && !bCfg) {
+      ctx.save();
+      ctx.strokeStyle = "#333333";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(24, 24, pageWpx - 48, pageHpx - 48);
+      ctx.restore();
+    }
+
+    // Draw text watermark in fallback Canvas 2D renderer
+    const wm = opts.page.watermark;
+    if (wm && wm.kind === "text" && wm.text) {
+      ctx.save();
+      ctx.translate(pageWpx / 2, pageHpx / 2);
+      if (wm.diagonal !== false) ctx.rotate((-35 * Math.PI) / 180);
+      ctx.globalAlpha = Math.max(0.05, Math.min(1, wm.opacity ?? 0.3));
+      ctx.fillStyle = wm.color || "#a0a0a0";
+      const wmPx = Math.round((wm.sizePt ?? 72) * (96 / 72));
+      ctx.font = `700 ${wmPx}px Calibri, Arial, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(wm.text, 0, 0);
+      ctx.restore();
+    }
 
     let cy = mt;
     for (const op of pageOps[pn - 1]) {

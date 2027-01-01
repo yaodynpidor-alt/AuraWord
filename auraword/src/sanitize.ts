@@ -19,10 +19,10 @@ const SAFE_CLASS = /^[A-Za-z0-9_-]+$/;
 const SAFE_ID = /^\p{L}[\p{L}\p{N}_:.-]{0,80}$/u; // Unicode letters: bookmark names may be Cyrillic / German
 /** data-* attributes are inert strings written by AuraWord's own subsystems (shape model, SmartArt, math…); only data-field is validated */
 const DATA_NAME = /^data-[a-z0-9][a-z0-9-]*$/;
-const FIELD_KINDS = new Set(["page", "numpages", "section", "sectionpages", "date", "time", "filename", "title", "author", "savedate", "createdate", "subject", "keywords", "comments"]);
+const FIELD_KINDS = new Set(["page", "numpages", "section", "sectionpages", "date", "time", "filename", "title", "author", "savedate", "createdate", "subject", "keywords", "comments", "printdate", "edittime", "numwords", "numchars", "filesize", "lastsavedby", "username", "userinitials", "template", "docproperty", "symbol", "styleref", "quote", "revnum", "info", "formula", "="]);
 
 const STYLE_PROPS = new Set("color background background-color font font-family font-size font-weight font-style font-variant font-variant-caps font-stretch text-decoration text-decoration-line text-decoration-color text-decoration-style text-align text-indent text-transform text-shadow line-height letter-spacing word-spacing white-space vertical-align margin margin-top margin-right margin-bottom margin-left padding padding-top padding-right padding-bottom padding-left border border-top border-right border-bottom border-left border-color border-style border-width border-collapse border-spacing width height min-width min-height max-width list-style list-style-type display float clear direction unicode-bidi writing-mode page-break-before page-break-after page-break-inside break-before break-after break-inside orphans widows tab-size opacity".split(" "));
-const STYLE_PROPS_INTERNAL = new Set([...STYLE_PROPS, ...("position top left right bottom z-index transform transform-origin transform-style perspective filter mix-blend-mode box-shadow border-radius background-image background-size background-position background-repeat overflow flex-direction inset object-fit object-position backface-visibility fill stroke stroke-width".split(" "))]);
+const STYLE_PROPS_INTERNAL = new Set([...STYLE_PROPS, ...("position top left right bottom z-index transform transform-origin transform-style perspective filter mix-blend-mode box-shadow border-radius border-image background-image background-size background-position background-repeat background-clip -webkit-background-clip -webkit-text-fill-color -webkit-text-stroke -webkit-text-stroke-width -webkit-text-stroke-color -webkit-box-reflect clip-path column-count column-gap column-rule shape-outside shape-margin overflow flex-direction inset object-fit object-position backface-visibility fill fill-opacity stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stop-color stop-opacity paint-order pointer-events user-select dominant-baseline text-anchor vector-effect hyphens".split(" "))]);
 
 /** true for a URL that is safe to keep for the given attribute */
 export function safeUrl(raw: string, kind: "href" | "img", internal: boolean): boolean {
@@ -95,7 +95,7 @@ function cleanAttrs(el: Element, tag: string, ns: "html" | "svg" | "math", mode:
       else if (n === "id" && internal) keep = SAFE_ID.test(v);
       else if (n.startsWith("data-") && internal) {
         keep = DATA_NAME.test(n);
-        if (n === "data-field") keep = FIELD_KINDS.has(v);
+        if (n === "data-field") keep = FIELD_KINDS.has(v.trim().toLowerCase());
       } else if (internal && INTERNAL_ATTRS.has(n)) keep = n !== "class" && n !== "id";
       else if (GLOBAL_ATTRS.has(n)) keep = true;
       else if (TAG_ATTRS[tag]?.includes(n)) keep = true;

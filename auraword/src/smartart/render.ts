@@ -100,7 +100,7 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     const colored = !!fill && fill.toLowerCase() !== "#ffffff" && ["node", "child", "accent", "conn"].includes(s.role);
     let stops: [number, string, number?][] | undefined;
     let gradType: "linear" | "radial" | undefined;
-    if (fill && colored && !(nd && (nd.fill || nd.pattern))) {
+    if (fill && colored && !(nd && nd.pattern)) {
       const g = style.grad;
       if (g === 1) stops = [[0, tint(fill, 0.2)], [1, fill]];
       else if (g === 2) stops = [[0, tint(fill, 0.35)], [0.55, fill], [1, shade(fill, 0.12)]];
@@ -121,6 +121,11 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
     const fillAlpha = nd?.alpha !== undefined ? Math.max(0, Math.min(1, nd.alpha)) : 1;
     const sel = !!s.nid && !s.arrow;
     const hasShadow = style.shadow && ["node", "child", "accent"].includes(s.role) && fill ? style.shadow : 0;
+    if (style.glow && !fx.glow && fill && ["node", "child", "accent"].includes(s.role)) {
+      fx.glow = tint(fill, 0.35);
+      fx.glowSize = 4;
+      fx.glowAlpha = 0.55;
+    }
     let text: RText | null = null;
     if (!s.noText && !o.noText) {
       const [tx, ty, tw, th] = textBox(s);
@@ -203,7 +208,7 @@ export function resolve(m: SAModel, o: RenderOpts = {}): Resolved {
       ? nd.text.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("")
       : undefined;
     const zOrder = nd?.geom?.z ?? 0;
-    const extrude = fx.depth ? Math.min(18, Math.round(fx.depth)) : style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0;
+    const extrude = fx.depth ? Math.min(40, Math.round(fx.depth)) : style.extrude && fill && ["node", "child", "accent"].includes(s.role) ? style.extrude : 0;
     items.push({
       s, d: pathOf(s), tf: tf.trim(), fill, stops, gradType, pattern: nd?.pattern,
       line, lw, lineAlpha, dash: dashArray(rawDash, lw), rawDash, headEnd, tailEnd,
@@ -292,11 +297,28 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     }
     return id;
   };
+  const hashKey = (str: string) => {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  };
+  const toHexColor = (raw: string | null | undefined): string | null => {
+    if (!raw) return null;
+    const s = raw.trim();
+    if (/^#[0-9a-f]{3}$/i.test(s)) return "#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    if (/^#[0-9a-f]{6}$/i.test(s)) return s;
+    const m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+    if (m) return "#" + [m[1], m[2], m[3]].map((v) => Math.max(0, Math.min(255, +v)).toString(16).padStart(2, "0")).join("");
+    return null;
+  };
   const filters = new Set<string>();
   const dropShadow = (dx: string | number, dy: string | number, blur: string | number, clr: string, alpha: string | number) =>
     `<feGaussianBlur in="SourceAlpha" stdDeviation="${blur}" result="b"/><feOffset in="b" dx="${dx}" dy="${dy}" result="o"/><feFlood flood-color="${esc(clr)}" flood-opacity="${alpha}" result="c"/><feComposite in="c" in2="o" operator="in" result="sh"/><feMerge><feMergeNode in="sh"/><feMergeNode in="SourceGraphic"/></feMerge>`;
   const filt = (kind: string, arg = ""): string => {
-    const id = `${u}f_${kind}${arg ? "_" + arg.replace(/[^a-z0-9]/gi, "") : ""}`;
+    const id = `${u}f_${kind}${arg ? "_" + hashKey(arg) : ""}`;
     if (filters.has(id)) return id;
     filters.add(id);
     if (kind === "sh") defs.push(`<filter id="${id}" x="-25%" y="-25%" width="155%" height="170%">${dropShadow(2, 3, 2.5, "#000", ".38")}</filter>`);
@@ -312,6 +334,70 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     if (kind === "soft") defs.push(`<filter id="${id}" x="-15%" y="-15%" width="130%" height="130%"><feMorphology in="SourceAlpha" operator="erode" radius="${+arg * 0.7}" result="e"/><feGaussianBlur in="e" stdDeviation="${arg}" result="b"/><feComposite in="SourceGraphic" in2="b" operator="in"/></filter>`);
     return id;
   };
+  const composeFx = (fx: FxSpec, fallbackShadow: number): string => {
+    const shMode = fx.shadow ?? (fallbackShadow === 1 ? "outer" : fallbackShadow === 2 ? "inner" : "");
+    const hasCustomOuter = shMode === "outer" && (fx.shadowBlur !== undefined || fx.shadowDist !== undefined || fx.shadowAngle !== undefined || fx.shadowColor || fx.shadowAlpha !== undefined);
+    const activeCount = (fx.glow ? 1 : 0) + (fx.soft ? 1 : 0) + (shMode === "outer" || shMode === "inner" ? 1 : 0);
+    if (activeCount === 0) return "";
+    if (activeCount === 1) {
+      if (fx.glow) return filt("glow", `${fx.glow}|${rnd(fx.glowSize ?? 5)}|${rnd(fx.glowAlpha ?? 0.7)}`);
+      if (fx.soft) return filt("soft", String(fx.soft));
+      if (hasCustomOuter) {
+        const dist = fx.shadowDist ?? 3.6, ang = ((fx.shadowAngle ?? 56) * Math.PI) / 180;
+        const dx = rnd(Math.cos(ang) * dist), dy = rnd(Math.sin(ang) * dist);
+        return filt("cish", `${dx}|${dy}|${rnd(fx.shadowBlur ?? 2.5)}|${fx.shadowColor ?? "#000000"}|${rnd(fx.shadowAlpha ?? 0.38)}`);
+      }
+      return filt(shMode === "outer" ? "sh" : "ish");
+    }
+    const sig = JSON.stringify([shMode, fx.shadowBlur, fx.shadowDist, fx.shadowAngle, fx.shadowColor, fx.shadowAlpha, fx.glow, fx.glowSize, fx.glowAlpha, fx.soft]);
+    const id = `${u}fx_${hashKey(sig)}`;
+    if (filters.has(id)) return id;
+    filters.add(id);
+    const ops: string[] = [];
+    let cur = "SourceGraphic";
+    let curAlpha = "SourceAlpha";
+    if (fx.soft) {
+      const sr = rnd(fx.soft);
+      ops.push(`<feMorphology in="${curAlpha}" operator="erode" radius="${rnd(fx.soft * 0.7)}" result="se"/>`);
+      ops.push(`<feGaussianBlur in="se" stdDeviation="${sr}" result="sb"/>`);
+      ops.push(`<feComposite in="${cur}" in2="sb" operator="in" result="sg"/>`);
+      cur = "sg";
+      curAlpha = "sb";
+    }
+    const under: string[] = [];
+    if (shMode === "outer") {
+      const dist = fx.shadowDist ?? 3.6, ang = ((fx.shadowAngle ?? 56) * Math.PI) / 180;
+      const dx = hasCustomOuter ? rnd(Math.cos(ang) * dist) : 2;
+      const dy = hasCustomOuter ? rnd(Math.sin(ang) * dist) : 3;
+      const blur = hasCustomOuter ? rnd(fx.shadowBlur ?? 2.5) : 2.5;
+      const clr = hasCustomOuter ? fx.shadowColor ?? "#000000" : "#000000";
+      const alpha = hasCustomOuter ? rnd(fx.shadowAlpha ?? 0.38) : 0.38;
+      ops.push(`<feGaussianBlur in="${curAlpha}" stdDeviation="${blur}" result="shb"/>`);
+      ops.push(`<feOffset in="shb" dx="${dx}" dy="${dy}" result="sho"/>`);
+      ops.push(`<feFlood flood-color="${esc(clr)}" flood-opacity="${alpha}" result="shc"/>`);
+      ops.push(`<feComposite in="shc" in2="sho" operator="in" result="sh"/>`);
+      under.push(`<feMergeNode in="sh"/>`);
+    }
+    if (fx.glow) {
+      const rad = rnd(fx.glowSize ?? 5), alpha = rnd(fx.glowAlpha ?? 0.7);
+      ops.push(`<feGaussianBlur in="${curAlpha}" stdDeviation="${rad}" result="glb"/>`);
+      ops.push(`<feFlood flood-color="${esc(fx.glow)}" flood-opacity="${alpha}" result="glc"/>`);
+      ops.push(`<feComposite in="glc" in2="glb" operator="in" result="gl"/>`);
+      under.push(`<feMergeNode in="gl"/>`);
+    }
+    let innerNode = "";
+    if (shMode === "inner") {
+      ops.push(`<feOffset dx="0" dy="3" in="${curAlpha}" result="io"/>`);
+      ops.push(`<feGaussianBlur in="io" stdDeviation="2.5" result="ib"/>`);
+      ops.push(`<feComposite in="${curAlpha}" in2="ib" operator="out" result="iinv"/>`);
+      ops.push(`<feFlood flood-color="#000" flood-opacity=".32" result="ic"/>`);
+      ops.push(`<feComposite in="ic" in2="iinv" operator="in" result="ish"/>`);
+      innerNode = `<feMergeNode in="ish"/>`;
+    }
+    ops.push(`<feMerge>${under.join("")}<feMergeNode in="${cur}"/>${innerNode}</feMerge>`);
+    defs.push(`<filter id="${id}" x="-45%" y="-45%" width="190%" height="200%">${ops.join("")}</filter>`);
+    return id;
+  };
   const body: string[] = [];
   const textLayer: string[] = [];
   let k = 0;
@@ -321,25 +407,26 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
     const parts: string[] = [];
     const tfA = it.tf ? ` transform="${it.tf}"` : "";
     const fx = it.fx;
-    let fid = "";
-    if (fx.glow) fid = filt("glow", `${fx.glow}|${rnd(fx.glowSize ?? 5)}|${rnd(fx.glowAlpha ?? 0.7)}`);
-    else if (fx.soft) fid = filt("soft", String(fx.soft));
-    else if (fx.shadow === "outer" && (fx.shadowBlur !== undefined || fx.shadowDist !== undefined || fx.shadowAngle !== undefined || fx.shadowColor || fx.shadowAlpha !== undefined)) {
-      const dist = fx.shadowDist ?? 3.6, ang = ((fx.shadowAngle ?? 56) * Math.PI) / 180;
-      const dx = rnd(Math.cos(ang) * dist), dy = rnd(Math.sin(ang) * dist);
-      fid = filt("cish", `${dx}|${dy}|${rnd(fx.shadowBlur ?? 2.5)}|${fx.shadowColor ?? "#000000"}|${rnd(fx.shadowAlpha ?? 0.38)}`);
-    } else if ((fx.shadow ?? (it.shadow === 1 ? "outer" : it.shadow === 2 ? "inner" : "")) === "outer") fid = filt("sh");
-    else if ((fx.shadow ?? (it.shadow === 2 ? "inner" : "")) === "inner") fid = filt("ish");
-    const fillAttr = it.pattern ? `url(#${pattern(it.pattern)})` : it.fill === null ? "none" : it.stops ? `url(#${grad(it.stops, it.gradAngle ?? 90, it.gradType ?? "linear")})` : it.fill;
+    const fid = composeFx(fx, it.shadow);
+    const flatGradFallback = it.stops && (s.w < 0.5 || s.h < 0.5) ? it.stops[0]?.[1] ?? it.fill : null;
+    const fillAttr = it.pattern
+      ? `url(#${pattern(it.pattern)})`
+      : it.fill === null
+        ? "none"
+        : flatGradFallback
+          ? flatGradFallback
+          : it.stops
+            ? `url(#${grad(it.stops, it.gradAngle ?? 90, it.gradType ?? "linear")})`
+            : it.fill;
     const strokeAlphaA = it.lineAlpha < 1 ? ` stroke-opacity="${rnd(it.lineAlpha)}"` : "";
     const base = `fill="${fillAttr}"${it.line ? ` stroke="${it.line}" stroke-width="${it.lw}" stroke-linejoin="round"${strokeAlphaA}${it.dash ? ` stroke-dasharray="${it.dash}"` : ""}` : ""}${it.opacity < 1 ? ` opacity="${rnd(it.opacity)}"` : ""}${it.fillAlpha < 1 ? ` fill-opacity="${rnd(it.fillAlpha)}"` : ""}`;
     const ex = it.extrude;
-    const baseHex = it.fill && /^#[0-9a-f]{3,6}$/i.test(it.fill) ? it.fill : (it.stops?.[0]?.[1] && /^#[0-9a-f]{3,6}$/i.test(it.stops[0][1]) ? it.stops[0][1] : "#4472c4");
+    const baseHex = toHexColor(it.fill) ?? toHexColor(it.stops?.[0]?.[1]) ?? "#4472c4";
     if (ex) {
       const hasVec = it.exVec && Math.hypot(it.exVec[0], it.exVec[1]) >= 0.04;
       const vx = hasVec ? it.exVec![0] : 0.45;
       const vy = hasVec ? it.exVec![1] : 1;
-      const maxEx = Math.min(ex, 16);
+      const maxEx = Math.min(ex, 40);
       const isDark = lum(baseHex) < 0.16;
       for (let e = maxEx; e > 0; e -= 1) {
         const t = e / maxEx;
@@ -349,7 +436,16 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
         parts.push(`<path d="${it.d}" transform="${exTf}" fill="${sideClr}" stroke="${sideClr}" stroke-width="0.6" stroke-linejoin="round"/>`);
       }
     }
-    if (fx.reflection && (it.fill || it.pattern)) parts.push(`<path d="${it.d}" transform="${it.tf ? it.tf + " " : ""}translate(0 ${rnd(2 * s.y + s.h + 3)}) scale(1 -1)" fill="${fillAttr}" opacity="${rnd(fx.reflAlpha ?? 0.22)}"/>`);
+    if (fx.reflection && (it.fill || it.pattern)) {
+      const reflY = s.y + s.h + 3;
+      const reflH = Math.max(4, s.h * 0.55);
+      const rMid = `${u}rm${k}`;
+      const rGid = `${u}rg${k}`;
+      defs.push(`<linearGradient id="${rGid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="${rnd(fx.reflAlpha ?? 0.34)}"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`);
+      defs.push(`<mask id="${rMid}" maskUnits="userSpaceOnUse" x="${rnd(s.x - s.w * 0.6)}" y="${rnd(reflY - 2)}" width="${rnd(s.w * 2.2)}" height="${rnd(reflH + 4)}"><rect x="${rnd(s.x - s.w * 0.6)}" y="${rnd(reflY)}" width="${rnd(s.w * 2.2)}" height="${rnd(reflH)}" fill="url(#${rGid})"/></mask>`);
+      const reflTf = `translate(0 ${rnd(2 * (s.y + s.h) + 3)}) scale(1 -1)${it.tf ? " " + it.tf : ""}`;
+      parts.push(`<g mask="url(#${rMid})"><path d="${it.d}" transform="${reflTf}" fill="${fillAttr}"/></g>`);
+    }
     if (s.role === "line" || s.kind === "line") {
       const mClr = it.line ?? "#888";
       const ms = it.headEnd ? ` marker-start="url(#${marker(it.headEnd, mClr, true)})"` : "";
@@ -426,7 +522,7 @@ export function toSVG(r: Resolved, uid: string, opts: { selectable?: boolean } =
       const x = s.x, y = s.y, w = s.w, h = s.h;
       const bx = it.tf.includes("scale(-1 1)") ? r.W - x - w : x;
       const selTf = it.textTf ? ` transform="${it.textTf}"` : "";
-      parts.push(`<rect class="sa-sel"${selTf} x="${rnd(bx)}" y="${rnd(y)}" width="${rnd(w)}" height="${rnd(h)}"/>`);
+      parts.push(`<rect class="sa-sel"${selTf} x="${rnd(bx)}" y="${rnd(y)}" width="${rnd(w)}" height="${rnd(h)}" fill="none" stroke="none" display="none"/>`);
     }
     body.push(`<g class="sa-shp"${s.nid && !s.arrow ? ` data-nid="${s.nid}"` : ""}>${parts.join("")}</g>`);
   }

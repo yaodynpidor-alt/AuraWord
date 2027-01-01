@@ -380,9 +380,16 @@ export function TableTools({ editorRef, ed, zoom, disabled, onSelectTable, selec
     const grid = buildCellGrid(activeTable);
     if (!grid.maxR || !grid.maxC) return;
     const tr = document.createElement("tr");
+    const lastRow = activeTable.rows[activeTable.rows.length - 1];
     for (let c = 0; c < grid.maxC; c++) {
       const td = document.createElement("td");
       td.innerHTML = "<br>";
+      const src = lastRow?.cells[Math.min(c, Math.max(0, lastRow.cells.length - 1))];
+      if (src && src.tagName !== "TH") {
+        for (const prop of ["borderTop", "borderBottom", "borderLeft", "borderRight", "padding", "verticalAlign", "backgroundColor"] as const) {
+          if (src.style[prop]) td.style[prop] = src.style[prop];
+        }
+      }
       tr.appendChild(td);
     }
     (activeTable.tBodies[0] ?? activeTable).appendChild(tr);

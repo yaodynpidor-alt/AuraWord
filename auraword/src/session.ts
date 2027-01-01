@@ -133,6 +133,16 @@ export const recents = {
 /* ---- browser Save (File System Access API, Chromium): lets Ctrl+S write to the same file like the desktop app ---- */
 export interface FsHandle { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(d: Blob | Uint8Array): Promise<void>; close(): Promise<void> }> }
 type W = { showSaveFilePicker?: (o: unknown) => Promise<FsHandle>; showOpenFilePicker?: (o: unknown) => Promise<FsHandle[]> };
-export const hasFsAccess = () => typeof window !== "undefined" && typeof (window as unknown as W).showSaveFilePicker === "function";
+const isCrossOriginFrame = (): boolean => {
+  try {
+    return window.self !== window.top && window.top!.location.origin !== window.location.origin;
+  } catch {
+    return true;
+  }
+};
+export const hasFsAccess = () =>
+  typeof window !== "undefined" &&
+  typeof (window as unknown as W).showSaveFilePicker === "function" &&
+  !isCrossOriginFrame();
 export const pickSaveHandle = (name: string) => (window as unknown as W).showSaveFilePicker!({ suggestedName: name, types: [{ description: "Документ Word", accept: { "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"] } }] });
 export const pickOpenHandle = async () => (await (window as unknown as W).showOpenFilePicker!({ multiple: false, types: [{ description: "Документы", accept: { "application/octet-stream": [".docx", ".dotx", ".dotm", ".doc", ".rtf", ".odt", ".html", ".htm", ".txt", ".md", ".pdf"] } }] }))[0];

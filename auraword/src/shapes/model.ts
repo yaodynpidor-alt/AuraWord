@@ -101,7 +101,7 @@ export function renderShape(el: HTMLElement) {
   const d3 = p.d3;
   sv.style.transform = ""; sv.style.transformStyle = ""; sv.style.filter = "";
   if (d3) {
-    const layers = d3.depth > 0 ? Math.min(32, Math.max(1, Math.round(d3.depth / 1.5))) : 0;
+    const layers = d3.depth > 0 ? Math.min(48, Math.max(1, Math.ceil(d3.depth))) : 0;
     const stepZ = layers > 0 ? d3.depth / layers : 0;
     const bright = d3.light === "brightRoom" || d3.light === "flood" || d3.light === "balanced" || d3.light === "soft";
     const darkRig = d3.light === "harsh" || d3.light === "contrasting";
@@ -125,9 +125,10 @@ export function renderShape(el: HTMLElement) {
     sv.style.transform = `perspective(${perspPx}px) rotateX(${d3.rx}deg) rotateY(${d3.ry}deg) rotateZ(${d3.rz}deg)`;
     sv.dataset.is3d = "1";
   } else delete sv.dataset.is3d;
-  if (sx < 0 || sy < 0) html = `<div class="aw-ex" style="transform:scale(${sx},${sy});position:absolute;inset:0">${html}</div>`;
+  if (sx < 0 || sy < 0) html = `<div class="aw-ex" style="${d3 ? "transform-style:preserve-3d;" : ""}transform:scale(${sx},${sy});position:absolute;inset:0">${html}</div>`;
   sv.innerHTML = html;
-  if (p.shadow) sv.style.filter = "drop-shadow(3px 4px 3px rgba(0,0,0,.4))";
+  sv.style.filter = "";
+  el.style.filter = p.shadow ? "drop-shadow(3px 4px 3px rgba(0,0,0,.4))" : "";
   if (!isLinePrst(p.prst)) {
     let t = el.querySelector(":scope > .aw-st") as HTMLElement | null;
     if (!t) { t = document.createElement("div"); t.className = "aw-st"; t.setAttribute("contenteditable", "true"); t.innerHTML = "<p><br></p>"; el.appendChild(t); }
@@ -136,7 +137,18 @@ export function renderShape(el: HTMLElement) {
   } else el.querySelector(":scope > .aw-st")?.remove();
   el.setAttribute("aria-label", p.alt || p.name || "Фигура");
 }
-const contrast = (hex: string) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex); if (!m) return "#000"; const n = parseInt(m[1], 16); const y = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)); return y > 150 ? "#000" : "#fff"; };
+const contrast = (raw: string) => {
+  const s = (raw || "").trim();
+  let r: number, g: number, b: number;
+  const m6 = /^#?([0-9a-f]{6})$/i.exec(s);
+  const m3 = /^#?([0-9a-f]{3})$/i.exec(s);
+  const mr = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+  if (m6) { const n = parseInt(m6[1], 16); r = (n >> 16) & 255; g = (n >> 8) & 255; b = n & 255; }
+  else if (m3) { const h = m3[1]; r = parseInt(h[0] + h[0], 16); g = parseInt(h[1] + h[1], 16); b = parseInt(h[2] + h[2], 16); }
+  else if (mr) { r = +mr[1]; g = +mr[2]; b = +mr[3]; }
+  else return "#000";
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#000" : "#fff";
+};
 
 let seq = 0;
 export function nextZ(root: HTMLElement): number { let z = 0; root.querySelectorAll<HTMLElement>(":scope .aw-shape").forEach((e) => { z = Math.max(z, num(e.dataset.z, 0)); }); return z + 1; }

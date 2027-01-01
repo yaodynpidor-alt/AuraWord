@@ -5,6 +5,9 @@ import { loadPastePrefs, savePastePrefs, transformPasteHtml, type PasteMode, typ
 import { tryAutoCorrectOnKey } from "./autocorrect";
 import { matchSymbolShortcut } from "./fonts";
 import { applySemanticStyleToBlock, getStyleById, matchStyleShortcut } from "./stylesStore";
+import { readSA, writeSA } from "./smartart/dom";
+import { renderShape } from "./shapes/model";
+import { guessFormat, mathMLDoc, parseMath, type MathFormat } from "./math/math";
 
 export interface PasteOptionsState {
   mode: PasteMode;
@@ -1170,6 +1173,12 @@ export function useEditor(toast: (m: string) => void) {
             for (let k = 0; k < cols; k++) {
               const td = document.createElement("td");
               td.innerHTML = "<br>";
+              const src = lastRow.cells[Math.min(k, Math.max(0, lastRow.cells.length - 1))];
+              if (src && src.tagName !== "TH") {
+                for (const prop of ["borderTop", "borderBottom", "borderLeft", "borderRight", "padding", "verticalAlign", "backgroundColor"] as const) {
+                  if (src.style[prop]) td.style[prop] = src.style[prop];
+                }
+              }
               tr.appendChild(td);
             }
             (table.tBodies[0] ?? table).appendChild(tr);
@@ -1311,6 +1320,21 @@ export function useEditor(toast: (m: string) => void) {
     if (!root) return;
     const clean = html && html.trim() ? sanitizeInternal(html) : "";
     root.innerHTML = clean.trim() ? clean : "<p><br></p>";
+    root.querySelectorAll<HTMLElement>(".smartart[data-sa]").forEach((el) => {
+      const m = readSA(el);
+      if (m) writeSA(el, m, false);
+    });
+    root.querySelectorAll<HTMLElement>(".aw-shape").forEach((el) => {
+      if (!el.parentElement?.closest(".aw-group")) renderShape(el);
+    });
+    root.querySelectorAll<HTMLElement>(".aw-math[data-src]").forEach((el) => {
+      if (el.hasAttribute("data-omml") && el.querySelector("math")) return;
+      const src = el.getAttribute("data-src") || "";
+      if (!src) return;
+      const rawFmt = el.getAttribute("data-fmt");
+      const fmt: MathFormat = rawFmt === "latex" || rawFmt === "linear" ? rawFmt : guessFormat(src);
+      el.innerHTML = mathMLDoc(parseMath(src, fmt), el.getAttribute("data-display") === "1");
+    });
     if (fresh) { dismissPasteOptions(); const h = H.current; if (h.timer) window.clearTimeout(h.timer); h.timer = 0; h.stack = []; h.idx = -1; h.size = 0; saved.current = null; }
     computeStats();
     refresh();

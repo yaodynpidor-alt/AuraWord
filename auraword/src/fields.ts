@@ -83,9 +83,11 @@ export const fieldSpan = (kind: FieldKind, cached = "", sw = ""): string => `<sp
 /** update cached results of all fields inside an HTML fragment (used for page rendering and before export) */
 export function fillFields(html: string, v: FieldValues): string {
   if (!html.includes("data-field")) return html;
-  return html.replace(/<span\b([^>]*\bdata-field="([a-z]+)"[^>]*)>[^<]*<\/span>/g, (all, attrs: string, kind: string) => {
+  return html.replace(/<span\b([^>]*\bdata-field\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*)>([\s\S]*?)<\/span>/gi, (all, attrs: string, dq: string | undefined, sq: string | undefined) => {
+    const kind = (dq ?? sq ?? "").trim().toLowerCase();
     if (!KINDS.has(kind)) return all;
-    const sw = /data-fswitch="([^"]*)"/.exec(attrs)?.[1]?.replace(/&quot;/g, '"').replace(/&amp;/g, "&") ?? null;
+    const swM = /data-fswitch\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    const sw = swM ? (swM[1] ?? swM[2] ?? "").replace(/&quot;/g, '"').replace(/&amp;/g, "&") : null;
     return `<span${attrs}>${esc(fieldValue(kind as FieldKind, v, sw))}</span>`;
   });
 }
@@ -376,14 +378,8 @@ export function updateBodyFieldSpans(root: HTMLElement, v: FieldValues, extra: E
     } else if (kind === "info" && /numwords/i.test(sw)) {
       res = String(extra.words ?? 0);
     } else if (kind === "=" || kind === "formula") {
-      const expr = sw.replace(/[^0-9+\-*/().\s]/g, "");
-      try {
-        // safe arithmetic evaluator using Function restricted to digits/operators
-        if (/^[0-9+\-*/().\s]+$/.test(expr) && expr.trim()) {
-          const val = Function(`"use strict";return (${expr})`)();
-          if (typeof val === "number" && Number.isFinite(val)) res = String(+val.toFixed(4));
-        }
-      } catch { /* ignore */ }
+      const val = evalSafeArith(sw);
+      if (val !== null && Number.isFinite(val)) res = String(+val.toFixed(4));
     }
     if (res !== null) {
       el.textContent = applyTextCaseSwitch(res, sw);
@@ -391,5 +387,58 @@ export function updateBodyFieldSpans(root: HTMLElement, v: FieldValues, extra: E
     }
   });
   return count;
+}
+
+/** Safe recursive-descent arithmetic evaluator (supports +, -, *, /, unary +/-, parentheses, decimals; no eval/Function). */
+export function evalSafeArith(raw: string): number | null {
+  const s = (raw || "").replace(/\s+/g, "");
+  if (!s || !/^[0-9+\-*/().]+$/.test(s)) return null;
+  let i = 0;
+  const parseExpr = (): number | null => {
+    let left = parseTerm();
+    if (left === null) return null;
+    while (s[i] === "+" || s[i] === "-") {
+      const op = s[i++];
+      const right = parseTerm();
+      if (right === null) return null;
+      left = op === "+" ? left + right : left - right;
+    }
+    return left;
+  };
+  const parseTerm = (): number | null => {
+    let left = parseFactor();
+    if (left === null) return null;
+    while (s[i] === "*" || s[i] === "/") {
+      const op = s[i++];
+      const right = parseFactor();
+      if (right === null) return null;
+      if (op === "/" && right === 0) return null;
+      left = op === "*" ? left * right : left / right;
+    }
+    return left;
+  };
+  const parseFactor = (): number | null => {
+    if (s[i] === "+") { i++; return parseFactor(); }
+    if (s[i] === "-") { i++; const v = parseFactor(); return v === null ? null : -v; }
+    if (s[i] === "(") {
+      i++;
+      const v = parseExpr();
+      if (v === null || s[i] !== ")") return null;
+      i++;
+      return v;
+    }
+    const start = i;
+    let dots = 0;
+    while (i < s.length && ((s[i] >= "0" && s[i] <= "9") || s[i] === ".")) {
+      if (s[i] === ".") dots++;
+      if (dots > 1) return null;
+      i++;
+    }
+    if (i === start) return null;
+    const n = parseFloat(s.slice(start, i));
+    return Number.isFinite(n) ? n : null;
+  };
+  const result = parseExpr();
+  return i === s.length && result !== null && Number.isFinite(result) ? result : null;
 }
 

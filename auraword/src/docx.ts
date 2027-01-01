@@ -2,75 +2,196 @@
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { asBlob } from "html-docx-js-typescript";
-import { CT, REL, alternateContentRun, colorsXml, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, portableGroupRun, styleXml, svgFallbackDrawingRun, EMU_PX } from "./smartart/ooxml";
+import { CT, REL, alternateContentRun, colorsXml, customXmlItemForSmartArt, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, portableGroupRun, styleXml, svgFallbackDrawingRun, EMU_PX } from "./smartart/ooxml";
 import { writeDocxNative, dataUrl, type PkgApi } from "./docxWrite";
 import { readDocxNative } from "./docxRead";
 import { readSA, saHTML } from "./smartart/dom";
 import { sigOf, type SAModel } from "./smartart/model";
 import { resolve, toSVG } from "./smartart/render";
+import { shapeToFlatSvg } from "./shapes/ooxml";
+import { readShape } from "./shapes/model";
+import { MINIMAL_PNG_BYTES } from "./docxCompat";
 import type { DocxSmartArtMode } from "./types";
 
 export type { DocxSmartArtMode };
-export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; titlePg?: boolean; evenAndOddHeaders?: boolean; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; colWidthsCm?: number[]; colSpacingCm?: number; colSep?: boolean; bgColor?: string; borders?: boolean; pageBorderCfg?: import("./types").PageBorderConfig; lineNumbers?: boolean; lineNumRestart?: "continuous" | "newPage" | "newSection"; lineNumCountBy?: number; lineNumDistCm?: number; pageNumStart?: number; gutter?: number; mirrorMargins?: boolean; smartArtMode?: DocxSmartArtMode; docLang?: string; trackRevisions?: boolean }
+export interface ExportOpts { wrapDoc: (body: string) => string; orientation: "landscape" | "portrait"; margins: { top: number; right: number; bottom: number; left: number }; pageTwips?: [number, number]; header?: string; footer?: string; headerFirst?: string; footerFirst?: string; headerEven?: string; footerEven?: string; titlePg?: boolean; evenAndOddHeaders?: boolean; title?: string; props?: import("./docProps").DocProps; appStats?: import("./docProps").AppStats; fieldValues?: import("./fields").FieldValues; kept?: import("./opcKeep").KeptPackage | null; comments?: import("./types").Comment[]; columns?: number; colWidthsCm?: number[]; colSpacingCm?: number; colSep?: boolean; bgColor?: string; borders?: boolean; pageBorderCfg?: import("./types").PageBorderConfig; lineNumbers?: boolean; lineNumRestart?: "continuous" | "newPage" | "newSection"; lineNumCountBy?: number; lineNumDistCm?: number; pageNumStart?: number; gutter?: number; mirrorMargins?: boolean; smartArtMode?: DocxSmartArtMode; docLang?: string; trackRevisions?: boolean; watermark?: import("./types").WatermarkConfig }
 const toBuf = async (b: unknown): Promise<ArrayBuffer | Uint8Array> => (b instanceof Blob ? b.arrayBuffer() : (b as Uint8Array));
 
-async function rasterizeSvgToPng(svgXml: string, w: number, h: number): Promise<Uint8Array | undefined> {
-  if (typeof document === "undefined" || typeof Image === "undefined") return undefined;
+interface RasterResult { bytes: Uint8Array; w: number; h: number }
+
+async function tryDrawSvg(svgXml: string, w: number, h: number, pad: number): Promise<RasterResult | undefined> {
+  let withNs = /xmlns=/.test(svgXml) ? svgXml : svgXml.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+  if (!/xmlns:xlink=/.test(withNs)) withNs = withNs.replace("<svg", '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
+  const vb = /viewBox="([^"]+)"/.exec(withNs);
+  const nums = vb ? vb[1].trim().split(/[\s,]+/).map(Number) : [];
+  if (pad > 0) {
+    if (nums.length === 4 && nums.every(Number.isFinite) && vb) {
+      withNs = withNs.replace(vb[0], `viewBox="${nums[0] - pad} ${nums[1] - pad} ${nums[2] + pad * 2} ${nums[3] + pad * 2}"`);
+    }
+    withNs = withNs.replace(/<svg\b[^>]*>/i, (tag) =>
+      tag
+        .replace(/\bwidth="[\d.]+"/i, `width="${Math.round(w + pad * 2)}"`)
+        .replace(/\bheight="[\d.]+"/i, `height="${Math.round(h + pad * 2)}"`),
+    );
+  }
+  const bytes = new TextEncoder().encode(withNs);
+  let svgBin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) svgBin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const url = `data:image/svg+xml;base64,${btoa(svgBin)}`;
+  const img = await new Promise<HTMLImageElement>((resolveImg, rejectImg) => {
+    const i = new Image();
+    i.onload = () => resolveImg(i);
+    i.onerror = rejectImg;
+    i.src = url;
+  });
+  if (typeof img.decode === "function") {
+    try { await img.decode(); } catch { /* ignore decode quirk */ }
+  }
+  const outW = Math.max(2, w + pad * 2);
+  const outH = Math.max(2, h + pad * 2);
+  const scale = Math.min(3, 2800 / Math.max(outW, outH, 1));
+  const effScale = Math.max(1.5, scale);
+  const cw = Math.max(24, Math.min(2800, Math.round(outW * effScale)));
+  const ch = Math.max(24, Math.min(2800, Math.round(outH * effScale)));
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return undefined;
+  ctx.clearRect(0, 0, cw, ch);
+  ctx.drawImage(img, 0, 0, cw, ch);
+  // Reject completely blank/transparent renders (e.g. unsupported SVG filter/mask in browser)
   try {
-    let withNs = /xmlns=/.test(svgXml) ? svgXml : svgXml.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
-    if (!/xmlns:xlink=/.test(withNs)) withNs = withNs.replace("<svg", '<svg xmlns:xlink="http://www.w3.org/1999/xlink"');
-    let pad = 0;
-    const vb = /viewBox="([^"]+)"/.exec(withNs);
-    const nums = vb ? vb[1].trim().split(/[\s,]+/).map(Number) : [];
-    const vw = nums.length === 4 && nums.every(Number.isFinite) ? nums[2] : w;
-    const vh = nums.length === 4 && nums.every(Number.isFinite) ? nums[3] : h;
-    if (/skewX\(-9\)/.test(withNs)) {
-      pad = Math.max(28, Math.ceil(vh * 0.18 + vw * 0.08));
-    } else if (/rotate\(-2\.5/.test(withNs)) {
-      pad = Math.max(24, Math.ceil(Math.hypot(vw, vh) * 0.03 + 14));
-    } else if (/overflow="visible"|class="sa-svg"|<feDropShadow|<feGaussianBlur/.test(withNs)) {
-      pad = 22;
+    const sample = ctx.getImageData(0, 0, cw, ch).data;
+    let hasInk = false;
+    const step = Math.max(4, Math.floor(sample.length / 4096) * 4);
+    for (let p = 3; p < sample.length; p += step) {
+      if (sample[p] > 8) { hasInk = true; break; }
     }
-    if (pad > 0) {
-      if (nums.length === 4 && nums.every(Number.isFinite) && vb) {
-        withNs = withNs.replace(vb[0], `viewBox="${nums[0] - pad} ${nums[1] - pad} ${nums[2] + pad * 2} ${nums[3] + pad * 2}"`);
-      }
-      withNs = withNs.replace(/width="[\d.]+"/, `width="${Math.round(w + pad * 2)}"`).replace(/height="[\d.]+"/, `height="${Math.round(h + pad * 2)}"`);
-    }
-    const b64 = btoa(unescape(encodeURIComponent(withNs)));
-    const url = `data:image/svg+xml;base64,${b64}`;
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = reject;
-      i.src = url;
-    });
-    const scale = 2;
-    const cw = Math.max(24, Math.min(2400, Math.round((w + pad * 2) * scale)));
-    const ch = Math.max(24, Math.min(2400, Math.round((h + pad * 2) * scale)));
+    if (!hasInk) return undefined;
+  } catch { /* tainted canvas handled below */ }
+  const pngUrl = canvas.toDataURL("image/png");
+  const bin = atob(pngUrl.slice(pngUrl.indexOf(",") + 1));
+  const out = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
+  return { bytes: out, w: outW, h: outH };
+}
+
+function stripSvgEffects(svgXml: string): string {
+  return svgXml
+    .replace(/<filter\b[\s\S]*?<\/filter>/gi, "")
+    .replace(/\sfilter="url\([^"]*\)"/gi, "")
+    .replace(/<mask\b[\s\S]*?<\/mask>/gi, "")
+    .replace(/\smask="url\([^"]*\)"/gi, "")
+    .replace(/\soverflow="visible"/gi, "");
+}
+
+async function rasterizeSvgToPng(svgXml: string, w: number, h: number): Promise<RasterResult | undefined> {
+  if (typeof document === "undefined" || typeof Image === "undefined") return undefined;
+  const vb = /viewBox="([^"]+)"/.exec(svgXml);
+  const nums = vb ? vb[1].trim().split(/[\s,]+/).map(Number) : [];
+  const vw = nums.length === 4 && nums.every(Number.isFinite) ? nums[2] : w;
+  const vh = nums.length === 4 && nums.every(Number.isFinite) ? nums[3] : h;
+  let pad = 0;
+  if (/skewX\(-9\)/.test(svgXml)) pad = Math.max(28, Math.ceil(vh * 0.18 + vw * 0.08));
+  else if (/rotate\(-2\.5/.test(svgXml)) pad = Math.max(24, Math.ceil(Math.hypot(vw, vh) * 0.03 + 14));
+  else if (/overflow="visible"|class="sa-svg"|<feDropShadow|<feGaussianBlur/.test(svgXml)) pad = 20;
+  try {
+    const first = await tryDrawSvg(svgXml, w, h, pad);
+    if (first) return first;
+  } catch { /* retry stripped SVG */ }
+  try {
+    const stripped = await tryDrawSvg(stripSvgEffects(svgXml), w, h, pad);
+    if (stripped) return stripped;
+  } catch { /* caller falls back to Canvas 2D */ }
+  return undefined;
+}
+
+/** Pure Canvas 2D SmartArt fallback: guarantees a crisp, readable diagram PNG even if SVG rasterization is unavailable or fails. */
+function rasterizeModelToPng(m: SAModel): RasterResult | undefined {
+  if (typeof document === "undefined") return undefined;
+  try {
+    const r = resolve(m, { exportMode: true });
+    const pad = 12;
+    const outW = Math.max(40, r.W + pad * 2), outH = Math.max(40, r.H + pad * 2);
+    const scale = Math.min(2, 2000 / Math.max(outW, outH, 1));
     const canvas = document.createElement("canvas");
-    canvas.width = cw;
-    canvas.height = ch;
+    canvas.width = Math.max(48, Math.round(outW * scale));
+    canvas.height = Math.max(48, Math.round(outH * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return undefined;
-    ctx.drawImage(img, 0, 0, cw, ch);
+    ctx.scale(scale, scale);
+    ctx.translate(pad, pad);
+    for (const it of r.items) {
+      const s = it.s;
+      const fill = it.fill ?? it.stops?.[0]?.[1] ?? "#4472C4";
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.05, Math.min(1, it.opacity * it.fillAlpha));
+      if (s.role === "line" || s.kind === "line") {
+        ctx.strokeStyle = it.line ?? "#666666";
+        ctx.lineWidth = Math.max(1, it.lw || 1.5);
+        if (typeof Path2D !== "undefined") ctx.stroke(new Path2D(it.d));
+      } else {
+        if (typeof Path2D !== "undefined") {
+          const p = new Path2D(it.d);
+          if (it.fill !== null) { ctx.fillStyle = fill; ctx.fill(p); }
+          if (it.line) { ctx.strokeStyle = it.line; ctx.lineWidth = Math.max(0.5, it.lw || 1); ctx.stroke(p); }
+        } else if (it.fill !== null) {
+          ctx.fillStyle = fill;
+          ctx.fillRect(s.x, s.y, s.w, s.h);
+        }
+      }
+      ctx.restore();
+      if (it.text && it.text.lines.length) {
+        ctx.save();
+        ctx.fillStyle = it.text.color || "#FFFFFF";
+        ctx.font = `${it.text.italic ? "italic " : ""}${it.text.bold ? "700 " : ""}${Math.max(8, it.text.size)}px Aptos, Calibri, Arial, sans-serif`;
+        ctx.textAlign = it.text.ta === "l" ? "left" : it.text.ta === "r" ? "right" : "center";
+        ctx.textBaseline = "alphabetic";
+        const stepY = it.text.lh + (it.text.spaceAfter ?? 0);
+        it.text.lines.forEach((ln, i) => {
+          ctx.fillText(ln, it.text!.x, it.text!.y0 + i * stepY);
+        });
+        ctx.restore();
+      }
+    }
     const pngUrl = canvas.toDataURL("image/png");
     const bin = atob(pngUrl.slice(pngUrl.indexOf(",") + 1));
     const out = new Uint8Array(bin.length);
     for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
-    return out;
+    return { bytes: out, w: outW, h: outH };
   } catch {
     return undefined;
   }
 }
 
 /** Export SmartArt in one of 3 honest DOCX modes:
- *  - "office": native ECMA-376 diagram parts (data/layout/quickStyle/colors/drawing + proper .rels)
- *  - "compat": portable editable grouped shapes (<wpg:wgp>/<wps:wsp>) + recoverable AuraWord JSON part
- *  - "visual": valid <mc:AlternateContent> with Choice (native SmartArt) and Fallback (PNG raster + embedded SVG asvg:svgBlip) */
-export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: DocxSmartArtMode = "office", docLang = "ru-RU", pngMap?: Map<string, Uint8Array>): string | null {
+ *  - "visual" (default in app/buildDocx): universal 3x Retina PNG <pic:pic> + lossless customXml model (zero dgm recalculation / zero WPS white square; unchanged Word imports keep native dgm + PNG fallback)
+ *  - "compat": editable grouped DrawingML shapes (<wpg:wgp>/<wps:wsp>) wrapped in <mc:AlternateContent Requires="wpg"> with PNG fallback + customXml model
+ *  - "office": native ECMA-376 diagram parts (data/layout/quickStyle/colors/drawing + proper .rels) */
+const emitCustomXmlModel = (m: SAModel, pkg: PkgApi, n: number) => {
+  const cx = customXmlItemForSmartArt(m, n);
+  pkg.addFile(`customXml/item${n}.xml`, cx.itemXml);
+  pkg.addFile(`customXml/itemProps${n}.xml`, cx.propsXml);
+  pkg.addFile(`customXml/_rels/item${n}.xml.rels`, cx.relsXml);
+  pkg.addContentType(`/customXml/itemProps${n}.xml`, "application/vnd.openxmlformats-officedocument.customXmlProperties+xml");
+  pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml", `../customXml/item${n}.xml`);
+};
+const WPG_NS = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
+const WPS_NS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+
+export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: DocxSmartArtMode = "office", docLang = "ru-RU", pngMap?: Map<string, Uint8Array>, rasterMeta?: Map<string, { w: number; h: number }>): string | null {
   const m = readSA(el);
   if (!m) return null;
+  const rKey = el.getAttribute("data-aw-raster-key") || "";
+  const pngBytes = pngMap?.get(`sa:${n}`) ?? pngMap?.get(rKey) ?? MINIMAL_PNG_BYTES;
+  const dims = rasterMeta?.get(`sa:${n}`) ?? rasterMeta?.get(rKey);
+  const addPngRel = () => {
+    const pngName = `safallback${n}.png`;
+    pkg.addFile(`word/media/${pngName}`, pngBytes);
+    pkg.addContentType(`/word/media/${pngName}`, "image/png");
+    return pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${pngName}`);
+  };
   if (mode === "compat") {
     const imgRels: string[] = [];
     const imgRel = (src: string) => {
@@ -82,13 +203,23 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
       imgRels.push(id);
       return id;
     };
-    // Preserve recoverable AuraWord model alongside portable editable shapes
-    const modelJson = JSON.stringify({ ...m, imp: undefined });
-    pkg.addFile(`word/diagrams/auraword_sa${n}.json`, modelJson);
-    pkg.addContentType(`/word/diagrams/auraword_sa${n}.json`, "application/json");
-    return portableGroupRun(m, pkg.nextDocPrId(), imgRel, docLang);
+    emitCustomXmlModel(m, pkg, n);
+    const groupRun = portableGroupRun(m, pkg.nextDocPrId(), imgRel, docLang, pkg.nextDocPrId);
+    if (pngBytes.length > 100) {
+      const pngRel = addPngRel();
+      const fbRun = svgFallbackDrawingRun(m, pngRel, pkg.nextDocPrId(), undefined, docLang, pkg.nextDocPrId(), { name: `AuraWordSmartArt_${n}`, cxPx: dims?.w, cyPx: dims?.h });
+      return alternateContentRun(groupRun, fbRun, "wpg", `xmlns:wpg="${WPG_NS}" xmlns:wps="${WPS_NS}"`);
+    }
+    return groupRun;
   }
   const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
+  // Universal "visual" mode: for AuraWord-created/modified SmartArt, NEVER emit broken dgm:layoutDef/relIds that cause MS Word "mess" or WPS "white square".
+  // Emit crisp pure 3x PNG <pic:pic> + properly linked customXml model for lossless re-edit in AuraWord.
+  if (mode === "visual" && !(keep && m.imp?.drawing)) {
+    emitCustomXmlModel(m, pkg, n);
+    const pngRel = addPngRel();
+    return svgFallbackDrawingRun(m, pngRel, pkg.nextDocPrId(), undefined, docLang, pkg.nextDocPrId(), { name: `AuraWordSmartArt_${n}`, cxPx: dims?.w, cyPx: dims?.h });
+  }
   pkg.addFile(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
   pkg.addFile(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
   pkg.addFile(`word/diagrams/colors${n}.xml`, keep ? m.imp!.colors! : colorsXml(m));
@@ -112,28 +243,15 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
   }
   pkg.addContentType(`/word/diagrams/data${n}.xml`, CT.data); pkg.addContentType(`/word/diagrams/layout${n}.xml`, CT.layout);
   pkg.addContentType(`/word/diagrams/quickStyle${n}.xml`, CT.style); pkg.addContentType(`/word/diagrams/colors${n}.xml`, CT.colors); pkg.addContentType(`/word/diagrams/drawing${n}.xml`, CT.drawing);
-  // Register document.xml.rels ONLY for the four diagram parts referenced by dgm:relIds.
-  // Per ECMA-376 OPC, dsp:dataModelExt/@relId inside word/diagrams/data{n}.xml MUST resolve via word/diagrams/_rels/data{n}.xml.rels!
   const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };
   const dRel = "rId1";
   pkg.addFile(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel, docLang));
   pkg.addFile(`word/diagrams/_rels/data${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${dRel}" Type="${REL.drawing}" Target="drawing${n}.xml"/></Relationships>`);
+  emitCustomXmlModel(m, pkg, n);
   const choiceRun = inlineDrawingRun(m, ids, pkg.nextDocPrId(), docLang);
   if (mode === "visual") {
-    const svgName = `safallback${n}.svg`;
-    const svgContent = toSVG(resolve(m, { exportMode: true }), m.uid, { selectable: false });
-    pkg.addFile(`word/media/${svgName}`, svgContent);
-    pkg.addContentType(`/word/media/${svgName}`, "image/svg+xml");
-    const svgRel = pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${svgName}`);
-    const pngBytes = pngMap?.get(`sa:${n}`) ?? pngMap?.get(el.getAttribute("data-aw-raster-key") || "");
-    let pngRel: string | undefined;
-    if (pngBytes && pngBytes.length > 0) {
-      const pngName = `safallback${n}.png`;
-      pkg.addFile(`word/media/${pngName}`, pngBytes);
-      pkg.addContentType(`/word/media/${pngName}`, "image/png");
-      pngRel = pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${pngName}`);
-    }
-    const fallbackRun = svgFallbackDrawingRun(m, svgRel, pkg.nextDocPrId(), pngRel, docLang);
+    const pngRel = addPngRel();
+    const fallbackRun = svgFallbackDrawingRun(m, pngRel, pkg.nextDocPrId(), undefined, docLang, pkg.nextDocPrId(), { name: `AuraWordSmartArt_${n}`, cxPx: dims?.w, cyPx: dims?.h });
     return alternateContentRun(choiceRun, fallbackRun);
   }
   return choiceRun;
@@ -143,23 +261,41 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
 export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blob: Blob; smartarts: number; native: boolean; stats?: Record<string, number>; ledger?: import("./opcKeep").LedgerEntry[] }> {
   try {
     let n = 0;
-    const mode = o.smartArtMode ?? "office";
+    const mode = o.smartArtMode ?? "visual";
     const docLang = o.docLang ?? "ru-RU";
     const svgPngMap = new Map<string, Uint8Array>();
-    // Browser pre-pass: rasterize SmartArt fallbacks, charts, and SVG icons into crisp 2x PNGs for universal Word/WPS/LibreOffice/Docs parity
+    const rasterMeta = new Map<string, { w: number; h: number }>();
+    // Browser pre-pass: rasterize SmartArt, 3D shapes/groups, charts, and SVG icons into crisp 3x PNGs for universal parity
     if (typeof document !== "undefined") {
-      if (mode === "visual") {
+      if (mode === "visual" || mode === "compat") {
         let idx = 0;
         for (const el of Array.from(root.querySelectorAll<HTMLElement>(".smartart"))) {
           idx++;
           const m = readSA(el);
           if (!m) continue;
           const svg = toSVG(resolve(m, { exportMode: true }), m.uid, { selectable: false });
-          const png = await rasterizeSvgToPng(svg, m.w, m.h);
-          if (png) {
+          const res = (await rasterizeSvgToPng(svg, m.w, m.h)) ?? rasterizeModelToPng(m);
+          if (res) {
             const key = `sa:${idx}`;
             el.setAttribute("data-aw-raster-key", key);
-            svgPngMap.set(key, png);
+            svgPngMap.set(key, res.bytes);
+            rasterMeta.set(key, { w: res.w, h: res.h });
+          }
+        }
+        let si = 0;
+        for (const el of Array.from(root.querySelectorAll<HTMLElement>(".aw-shape"))) {
+          if (el.parentElement?.closest(".aw-group")) continue;
+          const flat = shapeToFlatSvg(el);
+          const res = await rasterizeSvgToPng(flat.svg, flat.w, flat.h);
+          if (res) {
+            const key = `shape:${++si}`;
+            el.setAttribute("data-aw-raster-key", key);
+            svgPngMap.set(key, res.bytes);
+            if (mode === "visual") {
+              const sp = readShape(el);
+              const has3dChild = sp.group && Array.from(el.querySelectorAll<HTMLElement>(".aw-shape")).some((ch) => !!readShape(ch).d3);
+              if (sp.d3 || has3dChild) el.setAttribute("data-aw-flat-png", "1");
+            }
           }
         }
       }
@@ -170,11 +306,11 @@ export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blo
         const vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
         const w = parseFloat(el.style?.width || "") || parseFloat(svg.getAttribute("width") || "") || (vb.length === 4 ? vb[2] : 480);
         const h = parseFloat(el.style?.height || "") || parseFloat(svg.getAttribute("height") || "") || (vb.length === 4 ? vb[3] : 280);
-        const png = await rasterizeSvgToPng(svg.outerHTML, w, h);
-        if (png) {
+        const res = await rasterizeSvgToPng(svg.outerHTML, w, h);
+        if (res) {
           const key = `chart:${++ci}`;
           el.setAttribute("data-aw-raster-key", key);
-          svgPngMap.set(key, png);
+          svgPngMap.set(key, res.bytes);
         }
       }
       let ii = 0;
@@ -185,16 +321,16 @@ export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blo
         const svgText = new TextDecoder().decode(d.bytes);
         const w = parseFloat(img.style?.width || "") || parseFloat(img.getAttribute("width") || "") || 48;
         const h = parseFloat(img.style?.height || "") || parseFloat(img.getAttribute("height") || "") || w;
-        const png = await rasterizeSvgToPng(svgText, w, h);
-        if (png) {
+        const res = await rasterizeSvgToPng(svgText, w, h);
+        if (res) {
           const key = `svgimg:${++ii}`;
           img.setAttribute("data-aw-raster-key", key);
-          svgPngMap.set(key, png);
-          svgPngMap.set(src, png);
+          svgPngMap.set(key, res.bytes);
+          svgPngMap.set(src, res.bytes);
         }
       }
     }
-    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, headerFirst: o.headerFirst, footerFirst: o.footerFirst, headerEven: o.headerEven, footerEven: o.footerEven, titlePg: o.titlePg, evenAndOddHeaders: o.evenAndOddHeaders, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, colWidthsCm: o.colWidthsCm, colSpacingCm: o.colSpacingCm, colSep: o.colSep, bgColor: o.bgColor, borders: o.borders, pageBorderCfg: o.pageBorderCfg, lineNumbers: o.lineNumbers, lineNumRestart: o.lineNumRestart, lineNumCountBy: o.lineNumCountBy, lineNumDistCm: o.lineNumDistCm, pageNumStart: o.pageNumStart, gutter: o.gutter, mirrorMargins: o.mirrorMargins, docLang, trackRevisions: o.trackRevisions, svgPngMap }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n, mode, docLang, svgPngMap) });
+    const r = await writeDocxNative(root, { orientation: o.orientation, margins: o.margins, pageTwips: o.pageTwips, header: o.header, footer: o.footer, headerFirst: o.headerFirst, footerFirst: o.footerFirst, headerEven: o.headerEven, footerEven: o.footerEven, titlePg: o.titlePg, evenAndOddHeaders: o.evenAndOddHeaders, title: o.title, props: o.props, appStats: o.appStats, fieldValues: o.fieldValues, kept: o.kept, comments: o.comments, columns: o.columns, colWidthsCm: o.colWidthsCm, colSpacingCm: o.colSpacingCm, colSep: o.colSep, bgColor: o.bgColor, borders: o.borders, pageBorderCfg: o.pageBorderCfg, lineNumbers: o.lineNumbers, lineNumRestart: o.lineNumRestart, lineNumCountBy: o.lineNumCountBy, lineNumDistCm: o.lineNumDistCm, pageNumStart: o.pageNumStart, gutter: o.gutter, mirrorMargins: o.mirrorMargins, docLang, trackRevisions: o.trackRevisions, svgPngMap, watermark: o.watermark }, { smartArt: (el, pkg) => smartArtPart(el, pkg, ++n, mode, docLang, svgPngMap, rasterMeta) });
     const blob = new Blob([r.data as BlobPart], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     return { blob, smartarts: r.stats.smartart, native: true, stats: r.stats, ledger: r.ledger };
   } catch (e) {
@@ -285,19 +421,29 @@ const mhtHtml = (mht: string) => {
 };
 const relTargets = (xml: string) => { const out: Record<string, string> = {}; xml.replace(/<Relationship\b[^>]*>/g, (tag) => { const id = /Id="([^"]+)"/.exec(tag)?.[1], t = /Target="([^"]+)"/.exec(tag)?.[1]; if (id && t) out[id] = t; return ""; }); return out; };
 /** parse one w:drawing fragment that holds a dgm:relIds reference into an editable SmartArt model */
-export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>): Promise<SAModel | null> {
-  const ids = /<dgm:relIds\b[^>]*>/.exec(frag)?.[0];
-  if (!ids) return null;
-  const g = (k: string) => new RegExp(`r:${k}="([^"]+)"`).exec(ids)?.[1] ?? "";
-  const dmId = g("dm");
-  const data = await read(dmId);
-  if (!data) return null;
+export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string): Promise<SAModel | null> {
   const ext = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(frag);
   const size = ext ? { w: Math.round(+ext[1] / EMU_PX), h: Math.round(+ext[2] / EMU_PX) } : { w: 576, h: 360 };
   const alt = /<wp:docPr[^>]*descr="([^"]*)"/.exec(frag)?.[1] ?? "";
+  const ids = /<dgm:relIds\b[^>]*>/.exec(frag)?.[0];
+  if (!ids) {
+    if (!customModelB64) return null;
+    const m = parseDiagram({ data: "<dgm:dataModel/>" }, size, alt, customModelB64);
+    if (/<wp:anchor\b/.test(frag)) m.wrap = "left";
+    return m;
+  }
+  const g = (k: string) => new RegExp(`r:${k}="([^"]+)"`).exec(ids)?.[1] ?? "";
+  const dmId = g("dm");
+  const data = await read(dmId);
+  if (!data) {
+    if (!customModelB64) return null;
+    const m = parseDiagram({ data: "<dgm:dataModel/>" }, size, alt, customModelB64);
+    if (/<wp:anchor\b/.test(frag)) m.wrap = "left";
+    return m;
+  }
   const dRel = /dsp:dataModelExt[^>]*relId="([^"]+)"/.exec(data)?.[1] ?? /relId="([^"]+)"/.exec(data)?.[1];
   const drawing = dRel ? (readPartRel ? (await readPartRel(dmId, dRel)) : undefined) ?? (await read(dRel)) : undefined;
-  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing }, size, alt);
+  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing }, size, alt, customModelB64);
   if (/<wp:anchor\b/.test(frag)) m.wrap = "left";
   if (m.imp) m.imp.sig = sigOf(m);
   return m;
@@ -314,7 +460,7 @@ export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import(".
   let fallbackReason: string | undefined;
   if (dx && !/<w:altChunk\b/.test(dx)) {
     try {
-      const r = await readDocxNative(buf, { smartArt: async (frag, read, readPartRel) => { const m = await loadSAFrag(frag, read, readPartRel); return m ? saHTML(m) : null; } });
+      const r = await readDocxNative(buf, { smartArt: async (frag, read, readPartRel, customModelB64) => { const m = await loadSAFrag(frag, read, readPartRel, customModelB64); return m ? saHTML(m) : null; } });
       return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, headerFirst: r.headerFirst, footerFirst: r.footerFirst, headerEven: r.headerEven, footerEven: r.footerEven, sectionsCount: r.sectionsCount, props: r.props, native: true, unsupported: r.stats.unsupported, kept: r.kept, comments: r.comments };
     } catch (e) {
       fallbackReason = e instanceof Error ? e.message : String(e);

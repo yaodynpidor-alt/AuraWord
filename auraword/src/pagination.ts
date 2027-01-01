@@ -478,11 +478,19 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
       continue;
     }
     if (el.classList.contains("smartart")) {
-      current.blocks.push({ kind: "smartart", heightPx: Math.max(40, el.offsetHeight) });
+      const csS = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+      const smt = csS ? (parseFloat(csS.marginTop) || 0) + (parseFloat(csS.marginBottom) || 0) : 0;
+      const wrapS = el.getAttribute("data-wrap") || "inline";
+      if (wrapS === "front" || wrapS === "behind") continue;
+      current.blocks.push({ kind: "smartart", heightPx: Math.max(40, el.offsetHeight + smt) });
       continue;
     }
     if (el.classList.contains("aw-shape") || el.classList.contains("textbox")) {
-      current.blocks.push({ kind: "shape", heightPx: Math.max(24, el.offsetHeight) });
+      const wrapS = el.getAttribute("data-wrap") || (el.classList.contains("textbox") ? "inline" : "front");
+      if (el.classList.contains("aw-shape") && (wrapS === "front" || wrapS === "behind")) continue;
+      const csS = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+      const smt = csS ? (parseFloat(csS.marginTop) || 0) + (parseFloat(csS.marginBottom) || 0) : 0;
+      current.blocks.push({ kind: "shape", heightPx: Math.max(24, el.offsetHeight + smt) });
       continue;
     }
     const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
@@ -650,10 +658,17 @@ export function buildRustDocumentModel(
       continue;
     }
     if (el.classList.contains("smartart")) {
+      let layoutId = el.getAttribute("data-layout") || "";
+      if (!layoutId) {
+        try {
+          const parsed = JSON.parse(el.getAttribute("data-sa") || "null") as { layout?: string } | null;
+          if (parsed?.layout) layoutId = parsed.layout;
+        } catch { /* ignore */ }
+      }
       current.blocks.push({
         kind: "smartArt",
         id: `sa-${++bi}`,
-        layout_id: el.getAttribute("data-layout") || "",
+        layout_id: layoutId,
         width_px: Math.max(80, el.offsetWidth || 480),
         height_px: Math.max(40, el.offsetHeight || 240),
       });
@@ -663,7 +678,7 @@ export function buildRustDocumentModel(
       current.blocks.push({
         kind: "shape",
         id: `shp-${++bi}`,
-        preset: el.getAttribute("data-kind") || "rect",
+        preset: el.getAttribute("data-prst") || el.getAttribute("data-kind") || "rect",
         width_px: Math.max(24, el.offsetWidth || 120),
         height_px: Math.max(24, el.offsetHeight || 40),
         is_textbox: el.classList.contains("textbox"),

@@ -10,7 +10,7 @@ import { hfOoxmlToHtml } from "./fields";
 import { readProps, type DocProps } from "./docProps";
 import { captureDrawing } from "./drawingKeep";
 
-export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>) => Promise<string | null> }
+export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string) => Promise<string | null> }
 export interface ReadResult {
   html: string;
   page?: {
@@ -314,10 +314,36 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   }
   const saHtml = new Map<Element, string>();
   if (hooks.smartArt) {
+    const saCustomModels = new Map<string, string>();
+    for (const [path, file] of Object.entries(zip.files)) {
+      if (!/^customXml\/item\d+\.xml$/i.test(path) || file.dir) continue;
+      const txt = await file.async("string");
+      const mm = /<aw:smartArtModel\b[^>]*\bindex="(\d+)"[^>]*>([\s\S]*?)<\/aw:smartArtModel>/.exec(txt);
+      if (mm) saCustomModels.set(mm[1], mm[2].trim());
+    }
     for (const d of Array.from(doc.getElementsByTagNameNS(W, "drawing"))) {
-      if (!d.getElementsByTagNameNS("*", "relIds").length) continue;
-      const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel);
-      if (html) saHtml.set(d, html);
+      const rEl = d.getElementsByTagNameNS("*", "relIds")[0];
+      if (rEl) {
+        const dmId = rEl.getAttributeNS(NSW.r, "dm") || rEl.getAttribute("r:dm") || "";
+        const dmTarget = dmId && rels[dmId]?.target ? rels[dmId].target : "";
+        const dmIdx = /data(\d+)\.xml$/i.exec(dmTarget)?.[1];
+        const customB64 = dmIdx ? saCustomModels.get(dmIdx) : undefined;
+        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
+        if (html) saHtml.set(d, html);
+        continue;
+      }
+      // Universal PNG SmartArt mode: restore lossless editable SmartArt model from linked customXml/item{N}.xml
+      if (saCustomModels.size > 0) {
+        const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
+        const cNv = d.getElementsByTagNameNS("*", "cNvPr")[0];
+        const marker = `${dp?.getAttribute("name") || ""} ${cNv?.getAttribute("name") || ""}`;
+        const mIdx = /(?:AuraWordSmartArt_|safallback)(\d+)/i.exec(marker)?.[1];
+        const customB64 = mIdx ? saCustomModels.get(mIdx) : undefined;
+        if (customB64) {
+          const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
+          if (html) saHtml.set(d, html);
+        }
+      }
     }
   }
 
@@ -424,8 +450,31 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
         }
         case "AlternateContent": {
           flush();
-          const dr = Array.from(kid(c, "Choice")?.children ?? []).filter((d) => d.localName === "drawing").map((d) => shapeFromDrawing(d, txbxHtml, place, ++zc)).filter((x): x is string => !!x);
-          if (dr.length) { dr.forEach((x) => { parts.push({ html: "", blocks: [x] }); stats.shapes++; }); break; }
+          const branches = [kid(c, "Choice"), kid(c, "Fallback")].filter(Boolean) as Element[];
+          let handled = false;
+          for (const br of branches) {
+            const drawings = Array.from(br.children).filter((d) => d.localName === "drawing");
+            for (const d of drawings) {
+              const sa = saHtml.get(d);
+              if (sa) { parts.push({ html: "", blocks: [sa] }); stats.smartart++; handled = true; continue; }
+              const sh = shapeFromDrawing(d, txbxHtml, place, ++zc);
+              if (sh) { parts.push({ html: "", blocks: [sh] }); stats.shapes++; handled = true; continue; }
+              const blip = d.getElementsByTagNameNS(NSW.a, "blip")[0];
+              const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
+              const src = id ? imgData.get(id) : undefined;
+              if (src) {
+                const ext = d.getElementsByTagNameNS(NSW.wp, "extent")[0];
+                const w = ext ? Math.round(+(ext.getAttribute("cx") ?? 0) / 9525) : 0;
+                const h = ext ? Math.round(+(ext.getAttribute("cy") ?? 0) / 9525) : 0;
+                const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
+                const st = w && h ? ` style="width:${w}px;height:${h}px"` : "";
+                parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${st}>`, blocks: [] });
+                handled = true;
+              }
+            }
+            if (handled) break;
+          }
+          if (handled) break;
           stats.unsupported++; break;
         }
         case "footnoteReference": case "endnoteReference": {
@@ -487,6 +536,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           case "bookmarkStart": { const nm = wa(c, "name"); if (nm && !/^_GoBack$/.test(nm)) seg[seg.length - 1] += `<a data-bm="${escA(nm)}" id="bm-${escA(nm)}"${nm.startsWith("_") ? ' data-bm-hidden="1"' : ""}></a>`; break; }
           case "commentRangeStart": { const cid = cmts.anchors.get(wa(c, "id") ?? ""); if (cid) { seg[seg.length - 1] += `<span class="cm" data-cid="${cid}">`; openCm.push(wa(c, "id")!); } break; }
           case "commentRangeEnd": { const i = openCm.indexOf(wa(c, "id") ?? ""); if (i >= 0) { openCm.splice(i, 1); seg[seg.length - 1] += "</span>"; } break; }
+          case "AlternateContent": { const ch = kid(c, "Choice"); if (ch) walk(ch, ctx); break; }
           case "oMath": seg[seg.length - 1] += mathSpan(c, false); break;
           case "oMathPara": for (const om of kids(c, "oMath")) seg[seg.length - 1] += mathSpan(om, true); break;
           default: break;

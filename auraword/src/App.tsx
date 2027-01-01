@@ -271,7 +271,7 @@ export default function App() {
   const [leftPane, setLeftPane] = useState<null | "nav" | "find">(null);
   const [replaceMode, setReplaceMode] = useState(false);
   const [formatPane, setFormatPane] = useState(false);
-  const [docxMode, setDocxMode] = useState<DocxSmartArtMode>("office");
+  const [docxMode, setDocxMode] = useState<DocxSmartArtMode>("visual");
   const [saveState, setSaveState] = useState<"saved" | "dirty">("saved");
   const [fileDirty, setFileDirty] = useState(false);
   /* ---- document session: the file the user is working on ---- */
@@ -838,7 +838,8 @@ export default function App() {
   const exportHtml = () => {
     const root = ed.ref.current!.cloneNode(true) as HTMLElement;
     root.querySelectorAll("[contenteditable]").forEach((n) => n.removeAttribute("contenteditable"));
-    root.querySelectorAll("img.sel").forEach((n) => n.classList.remove("sel"));
+    root.querySelectorAll(".sa-sel").forEach((n) => n.remove());
+    root.querySelectorAll("img.sel, .smartart.sel, .sa-shp.sel").forEach((n) => n.classList.remove("sel"));
     return root.innerHTML;
   };
   const wrapDoc = (body: string) => {
@@ -848,11 +849,15 @@ export default function App() {
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>@page{size:${sizeCss};margin:${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm}body{font-family:Aptos,Calibri,Arial,sans-serif;font-size:12pt}table{border-collapse:collapse}td,th{border:1px solid #000;padding:4px 8px}</style></head><body>${body}</body></html>`;
   };
   const download = (blob: Blob, name: string) => {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = name;
+    a.style.display = "none";
+    document.body.appendChild(a);
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
   const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
   const fieldVals = (k: number): FieldValues => ({
@@ -865,7 +870,8 @@ export default function App() {
     const m = page.margins;
     const clone = ed.ref.current!.cloneNode(true) as HTMLElement;
     clone.querySelectorAll("[contenteditable]:not(.smartart)").forEach((n) => n.removeAttribute("contenteditable"));
-    clone.querySelectorAll("img.sel").forEach((n) => n.classList.remove("sel"));
+    clone.querySelectorAll(".sa-sel").forEach((n) => n.remove());
+    clone.querySelectorAll("img.sel, .smartart.sel, .sa-shp.sel").forEach((n) => n.classList.remove("sel"));
     const emb = await embedExternalImages(clone); // the package must be self-contained: no links to temporary / remote images
     const [pw, ph] = pageCmOf(page);
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z");
@@ -897,6 +903,7 @@ export default function App() {
       smartArtMode: docxMode,
       docLang: wordOptions.language.docLang,
       trackRevisions: tracking,
+      watermark: page.watermark,
     });
     return { ...r, bytes: new Uint8Array(await r.blob.arrayBuffer()), imagesFailed: emb.failed };
   };
@@ -930,17 +937,34 @@ export default function App() {
         }
       } else if (hasFsAccess()) {
         let h = handleRef.current;
+        let useDownload = false;
         if (mode !== "save" || !h) {
-          try { h = await pickSaveHandle(fname); } catch (e) { if ((e as DOMException).name === "AbortError") return false; throw e; }
+          try {
+            h = await pickSaveHandle(fname);
+          } catch (e) {
+            const name = (e as DOMException)?.name;
+            const msg = e instanceof Error ? e.message : String(e);
+            if (name === "AbortError") return false;
+            if (name === "SecurityError" || name === "NotAllowedError" || /Cross origin sub frames|file picker/i.test(msg)) {
+              useDownload = true;
+            } else {
+              throw e;
+            }
+          }
         }
-        const w = await h.createWritable();
-        await w.write(built.bytes);
-        await w.close();
-        where = h.name;
-        if (mode !== "copy") {
-          const nextTitle = h.name.replace(/\.docx$/i, "");
-          savedOv = { title: nextTitle, path: null };
-          handleRef.current = h; setTitle(nextTitle);
+        if (useDownload || !h) {
+          download(built.blob, fname);
+          where = fname + " (папка загрузок браузера)";
+        } else {
+          const w = await h.createWritable();
+          await w.write(built.bytes);
+          await w.close();
+          where = h.name;
+          if (mode !== "copy") {
+            const nextTitle = h.name.replace(/\.docx$/i, "");
+            savedOv = { title: nextTitle, path: null };
+            handleRef.current = h; setTitle(nextTitle);
+          }
         }
       } else {
         download(built.blob, fname);
@@ -1125,11 +1149,20 @@ export default function App() {
     try {
       if (isDesktop()) { const p = await desktopPickOpen(); if (p) await openPath(p); return; }
       if (hasFsAccess()) {
-        let h: FsHandle;
-        try { h = await pickOpenHandle(); } catch (e) { if ((e as DOMException).name === "AbortError") return; throw e; }
-        if (!(await guard())) return;
-        await loadFile(await h.getFile(), null, h);
-        return;
+        let h: FsHandle | null = null;
+        try {
+          h = await pickOpenHandle();
+        } catch (e) {
+          const name = (e as DOMException)?.name;
+          const msg = e instanceof Error ? e.message : String(e);
+          if (name === "AbortError") return;
+          if (!(name === "SecurityError" || name === "NotAllowedError" || /Cross origin sub frames|file picker/i.test(msg))) throw e;
+        }
+        if (h) {
+          if (!(await guard())) return;
+          await loadFile(await h.getFile(), null, h);
+          return;
+        }
       }
     } catch (e) { toast("Не удалось открыть файл: " + String(e)); return; }
     const i = document.createElement("input");
@@ -1969,13 +2002,34 @@ export default function App() {
                   width: pageDims.w,
                   minHeight: pages * pageDims.h,
                   background: pageBgCss(page),
-                  borderTop: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "t") : undefined,
-                  borderRight: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "r") : undefined,
-                  borderBottom: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "b") : undefined,
-                  borderLeft: page.pageBorderCfg ? pageBorderSideCss(page.pageBorderCfg, "l") : undefined,
                 }}
                 onMouseDown={onSheetMouseDown}
               >
+                {page.pageBorderCfg && Array.from({ length: pages }, (_, bk) => {
+                  if (page.pageBorderCfg!.firstOnly && bk > 0) return null;
+                  const spPx = Math.max(0, Math.round((page.pageBorderCfg!.spacePt ?? 24) * (96 / 72)));
+                  return (
+                    <div
+                      key={`pb-${bk}`}
+                      className="page-bdr-ov"
+                      aria-hidden
+                      style={{
+                        position: "absolute",
+                        top: bk * pageDims.h + spPx,
+                        left: spPx,
+                        width: Math.max(0, pageDims.w - spPx * 2),
+                        height: Math.max(0, pageDims.h - spPx * 2),
+                        borderTop: pageBorderSideCss(page.pageBorderCfg!, "t"),
+                        borderRight: pageBorderSideCss(page.pageBorderCfg!, "r"),
+                        borderBottom: pageBorderSideCss(page.pageBorderCfg!, "b"),
+                        borderLeft: pageBorderSideCss(page.pageBorderCfg!, "l"),
+                        boxSizing: "border-box",
+                        pointerEvents: "none",
+                        zIndex: 2,
+                      }}
+                    />
+                  );
+                })}
                 {page.watermark && page.watermark.kind !== "none" && Array.from({ length: pages }, (_, wk) => (
                   <div
                     key={`wm-${wk}`}
@@ -2031,7 +2085,7 @@ export default function App() {
                           zIndex: 5,
                           pointerEvents: "auto",
                         }}
-                        dangerouslySetInnerHTML={{ __html: renderMergeHtml(ed.ref.current?.innerHTML || "", mailDs, rec) }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeInternal(renderMergeHtml(ed.ref.current?.innerHTML || "", mailDs, rec)) }}
                       />
                     );
                   })()}
@@ -2058,8 +2112,8 @@ export default function App() {
                     dir={docLang.startsWith("ar") ? "rtl" : "ltr"}
                   />
                 </div>
-                {(hf.header) && <div className="hf-print hf-print-h" dangerouslySetInnerHTML={{ __html: fillPage(hf.header, 0) }} />}
-                {(hf.footer) && <div className="hf-print hf-print-f" dangerouslySetInnerHTML={{ __html: fillPage(hf.footer, 0) }} />}
+                {(hf.header || (page.titlePg && hf.firstHeader)) && <div className="hf-print hf-print-h" dangerouslySetInnerHTML={{ __html: fillPage(hf.header || hf.firstHeader || "", 0) }} />}
+                {(hf.footer || (page.titlePg && hf.firstFooter)) && <div className="hf-print hf-print-f" dangerouslySetInnerHTML={{ __html: fillPage(hf.footer || hf.firstFooter || "", 0) }} />}
                 {Array.from({ length: pages }, (_, k) => {
                   const slot = hfForPage(hf, page, k + 1, k + 1);
                   const editKeyH = slot.slot === "first" ? "firstHeader" : slot.slot === "even" ? "evenHeader" : "header";
@@ -2071,7 +2125,7 @@ export default function App() {
                     <div key={k} className="no-print">
                       {k > 0 && <div className="page-sep no-print" style={{ top: k * pageDims.h }}><span>{t(uiLang, "pageWord")} {k + 1}</span></div>}
                       {(slot.header || view.headers) && (
-                        <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: m.l * CM, right: m.r * CM }}>
+                        <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: (m.l + (page.gutter ?? 0)) * CM, right: m.r * CM }}>
                           {editableSlot && view.headers ? (
                             <div className="hf-edit" data-hf={editKeyH} data-ph={lblH} contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ [editKeyH]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.header }} />
                           ) : (
@@ -2080,7 +2134,7 @@ export default function App() {
                         </div>
                       )}
                       {(slot.footer || view.headers) && (
-                        <div className={"hf hf-f" + (view.headers ? " show" : "")} style={{ top: (k + 1) * pageDims.h - 40 - 28, left: m.l * CM, right: m.r * CM }}>
+                        <div className={"hf hf-f" + (view.headers ? " show" : "")} style={{ top: (k + 1) * pageDims.h - 40 - 28, left: (m.l + (page.gutter ?? 0)) * CM, right: m.r * CM }}>
                           {editableSlot && view.headers ? (
                             <div className="hf-edit" data-hf={editKeyF} data-ph={lblF} contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ [editKeyF]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.footer }} />
                           ) : (

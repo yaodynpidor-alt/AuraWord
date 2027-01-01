@@ -227,18 +227,16 @@ export function useShapes(ed: Ed, zoom: number, content: () => { w: number; h: n
       else if (e.key.startsWith("Arrow")) { e.preventDefault(); const k = e.shiftKey ? 10 : 1; const dx = e.key === "ArrowLeft" ? -k : e.key === "ArrowRight" ? k : 0, dy = e.key === "ArrowUp" ? -k : e.key === "ArrowDown" ? k : 0; st.sel.forEach((s) => { const p = readShape(s); if (["front", "behind"].includes(p.wrap)) { writeShape(s, { x: p.x + dx, y: p.y + dy }); renderShape(s); } }); commit(); }
       else if (e.ctrlKey && (e.key === "d" || e.key === "в")) { e.preventDefault(); duplicate(); }
     };
-    const restored = () => { setSel([]); setEditing(null); S.current.onSelect(0); };
+    const restored = () => { drag.current?.items.forEach((i) => i.e.querySelectorAll<HTMLElement>(":scope > .aw-shape").forEach((k) => { delete (k as HTMLElement & { _o?: ShapeProps })._o; })); drag.current = null; setSel([]); setEditing(null); S.current.onSelect(0); };
     const scroll = () => refresh();
     document.addEventListener("mousedown", down, true);
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
-    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
     window.addEventListener("keydown", key, true);
     window.addEventListener("resize", scroll); document.addEventListener("scroll", scroll, true);
     const r = root(); r?.addEventListener("aw-restored", restored);
     return () => {
       document.removeEventListener("mousedown", down, true);
-      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
-      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("resize", scroll); document.removeEventListener("scroll", scroll, true);
       r?.removeEventListener("aw-restored", restored);

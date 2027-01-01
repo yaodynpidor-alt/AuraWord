@@ -454,12 +454,8 @@ export function VerticalRuler({ c, height }: { c: AppCtx; height: number }) {
     const secs = Array.from(root.querySelectorAll<HTMLElement>(".secbrk[data-sec-page]"));
     if (!secs.length) return { el: null, margins: m };
     const pageTopUnscaled = p * pageDims.h;
-    let active: HTMLElement | null = null;
-    for (const sec of secs) {
-      const top = sec.offsetTop;
-      if (top <= pageTopUnscaled + 16) active = sec;
-      else break;
-    }
+    // OOXML convention: each .secbrk holds the properties of the section it TERMINATES
+    const active = secs.find((sec) => sec.offsetTop >= pageTopUnscaled - 16) ?? null;
     if (!active) return { el: null, margins: m };
     try {
       const sp = JSON.parse(active.getAttribute("data-sec-page") || "{}");

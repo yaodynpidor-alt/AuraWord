@@ -11,6 +11,7 @@ import type { Comment } from "./types";
 import { hfHtmlToOoxml, type FieldValues } from "./fields";
 import { coreXml, appXml, customXml, emptyProps, type DocProps, type AppStats } from "./docProps";
 import { toOMML, parseMath, guessFormat, NS_M, type MathFormat } from "./math/math";
+import { MINIMAL_PNG_BYTES, collectDocumentFonts, buildFontTableXml, buildWatermarkParagraph, validateDocxPackage } from "./docxCompat";
 
 export interface PkgApi {
   addFile(path: string, data: string | Uint8Array): void;
@@ -53,8 +54,10 @@ export interface WriteOpts {
   docLang?: string;
   /** Export <w:trackRevisions/> into word/settings.xml */
   trackRevisions?: boolean;
-  /** Optional pre-rasterized PNG bytes keyed by SVG data URL or chart key (populated in browser by docx.ts) */
+  /** Optional pre-rasterized PNG bytes keyed by SVG data URL or chart/shape key (populated in browser by docx.ts) */
   svgPngMap?: Map<string, Uint8Array>;
+  /** Optional page watermark exported via cross-suite VML header fragment */
+  watermark?: import("./types").WatermarkConfig;
 }
 export const NSW = {
   w: "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -338,15 +341,22 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   let keptWritten: string[] = [];
   let cmN = 0, bmId = 0;
   const cmOut = new Map<string, OutComment[]>();
+  const fileMap = new Map<string, string | Uint8Array>();
   const files: [string, string | Uint8Array][] = [];
   const rels: string[] = [];
-  const cts: string[] = [];
+  const ctMap = new Map<string, string>();
   const defaults = new Set<string>();
   let relN = 0, docPr = 100;
   const pkg: PkgApi = {
-    addFile: (p, d) => files.push([p, d]),
+    addFile: (p, d) => {
+      if (fileMap.has(p)) {
+        const idx = files.findIndex(([q]) => q === p);
+        if (idx >= 0) files[idx] = [p, d];
+      } else files.push([p, d]);
+      fileMap.set(p, d);
+    },
     addRel: (type, target, external) => { const id = "rId" + (++relN + 10); rels.push(`<Relationship Id="${id}" Type="${type.startsWith("http") ? type : RT + type}" Target="${esc(target)}"${external ? ' TargetMode="External"' : ""}/>`); return id; },
-    addContentType: (part, type) => cts.push(`<Override PartName="${part}" ContentType="${type}"/>`),
+    addContentType: (part, type) => { const norm = part.startsWith("/") ? part : "/" + part; ctMap.set(norm, type); },
     nextDocPrId: () => ++docPr,
   };
   const num = new Numbering();
@@ -373,7 +383,38 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     return toOMML(parseMath(src, (el.getAttribute("data-fmt") as MathFormat) || guessFormat(src)), el.getAttribute("data-display") === "1");
   };
   const textOfBox = (st: HTMLElement) => blocks(st, { rpr: {} }) || "<w:p/>";
-  const shapeRun = (el: HTMLElement) => { stats.shapes++; return `<w:r>${shapeDrawing(el, textOfBox, pkg.nextDocPrId)}</w:r>`; };
+  const shapeRun = (el: HTMLElement) => {
+    stats.shapes++;
+    const rkey = el.getAttribute("data-aw-raster-key") || "";
+    const pngBytes = rkey ? o.svgPngMap?.get(rkey) : undefined;
+    if (pngBytes && pngBytes.length > 0) {
+      const nPng = ++media, pngPath = `media/image${nPng}.png`;
+      pkg.addFile("word/" + pngPath, pngBytes); defaults.add("png");
+      const pngRelId = pkg.addRel("image", pngPath);
+      if (el.getAttribute("data-aw-flat-png") === "1" && pngBytes.length > 100) {
+        const sp = readShape(el);
+        const w = Math.max(2, sp.w || 120), h = Math.max(2, sp.h || 80);
+        const pad = Math.max(
+          sp.shadow ? 12 : 4,
+          sp.d3 ? Math.ceil(Math.abs(sp.d3.depth || 0) + Math.abs(sp.d3.bevel || 0) + 16) : 0,
+          sp.rot ? Math.ceil(Math.hypot(w, h) * 0.15) : 0,
+        );
+        const cx = Math.max(9525, Math.round((w + pad * 2) * 9525));
+        const cy = Math.max(9525, Math.round((h + pad * 2) * 9525));
+        const docId = pkg.nextDocPrId(), picId = pkg.nextDocPrId();
+        const graphic = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
+        const bodyPic = `<wp:docPr id="${docId}" name="${esc(sp.name || "Фигура")}" descr="${esc(sp.alt || "")}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="image${nPng}.png" descr="${esc(sp.alt || "")}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${pngRelId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+        if (sp.wrap === "inline") return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${graphic}${bodyPic}</wp:inline></w:drawing></w:r>`;
+        const floatSide = sp.wrap === "left" || sp.wrap === "right";
+        const posH = floatSide ? `<wp:positionH relativeFrom="column"><wp:align>${sp.wrap}</wp:align></wp:positionH>` : `<wp:positionH relativeFrom="margin"><wp:posOffset>${Math.round((sp.x - pad) * 9525)}</wp:posOffset></wp:positionH>`;
+        const posV = floatSide ? `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` : `<wp:positionV relativeFrom="margin"><wp:posOffset>${Math.round((sp.y - pad) * 9525)}</wp:posOffset></wp:positionV>`;
+        const wrap = floatSide ? '<wp:wrapSquare wrapText="bothSides"/>' : "<wp:wrapNone/>";
+        return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="${floatSide ? 114300 : 0}" distR="${floatSide ? 114300 : 0}" simplePos="0" relativeHeight="${251658240 + Math.max(0, sp.z) * 1024}" behindDoc="${sp.wrap === "behind" ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${posH}${posV}${graphic}${wrap}${bodyPic}</wp:anchor></w:drawing></w:r>`;
+      }
+      return `<w:r>${shapeDrawing(el, textOfBox, pkg.nextDocPrId, { pngRelId, picId: pkg.nextDocPrId() })}</w:r>`;
+    }
+    return `<w:r>${shapeDrawing(el, textOfBox, pkg.nextDocPrId)}</w:r>`;
+  };
   /** legacy HTML .textbox → real wps text box (inline) */
   const isRu = (o.docLang || "ru-RU").toLowerCase().startsWith("ru");
   const picLabel = (n: number) => (isRu ? `Рисунок ${n}` : `Picture ${n}`);
@@ -398,24 +439,27 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   };
   const ASVG_NS = "http://schemas.microsoft.com/office/drawing/2016/svg/main";
   const emitSvgWithFallback = (svgBytes: Uint8Array, pngBytes: Uint8Array | undefined, wPx: number, hPx: number, alt: string, nameBase: string): string => {
-    const maxW = textW / 15;
-    let w = Math.max(16, wPx), h = Math.max(16, hPx);
-    if (w > maxW) { h = (h * maxW) / w; w = maxW; }
-    const nSvg = ++media, svgPath = `media/image${nSvg}.svg`;
-    pkg.addFile("word/" + svgPath, svgBytes); defaults.add("svg");
-    const svgRid = pkg.addRel("image", svgPath);
-    let blip = `<a:blip r:embed="${svgRid}"/>`;
-    let extName = `image${nSvg}.svg`;
-    if (pngBytes && pngBytes.length > 0) {
-      const nPng = ++media, pngPath = `media/image${nPng}.png`;
-      pkg.addFile("word/" + pngPath, pngBytes); defaults.add("png");
-      const pngRid = pkg.addRel("image", pngPath);
+    const maxW = Math.max(40, textW / 15);
+    let w = Math.max(16, Number.isFinite(wPx) ? wPx : 120), h = Math.max(16, Number.isFinite(hPx) ? hPx : 80);
+    if (w > maxW) { h = Math.max(16, (h * maxW) / w); w = maxW; }
+    const hasRealPng = !!(pngBytes && pngBytes.length > 100);
+    const safePng = pngBytes && pngBytes.length > 0 ? pngBytes : MINIMAL_PNG_BYTES;
+    const nPng = ++media, pngPath = `media/image${nPng}.png`;
+    pkg.addFile("word/" + pngPath, safePng); defaults.add("png");
+    const pngRid = pkg.addRel("image", pngPath);
+    // Use pure raster PNG when successfully rasterized (eliminates LibreOffice/WPS/Docs asvg:svgBlip bugs)
+    let blip = `<a:blip r:embed="${pngRid}"/>`;
+    if (!hasRealPng) {
+      const nSvg = ++media, svgPath = `media/image${nSvg}.svg`;
+      pkg.addFile("word/" + svgPath, svgBytes); defaults.add("svg");
+      const svgRid = pkg.addRel("image", svgPath);
       blip = `<a:blip r:embed="${pngRid}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG_NS}" r:embed="${svgRid}"/></a:ext></a:extLst></a:blip>`;
-      extName = `image${nPng}.png`;
     }
-    const cx = Math.round(w * 9525), cy = Math.round(h * 9525), id = pkg.nextDocPrId();
+    const extName = `image${nPng}.png`;
+    const cx = Math.max(9525, Math.round(w * 9525)), cy = Math.max(9525, Math.round(h * 9525));
+    const docId = pkg.nextDocPrId(), picId = pkg.nextDocPrId();
     stats.images++;
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="${esc(nameBase)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="${extName}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docId}" name="${esc(nameBase)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="${extName}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
   };
   const chartRun = (el: HTMLElement): string => {
     const svg = el.querySelector("svg");
@@ -452,10 +496,10 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const n = ++media, path = `media/image${n}.${d.ext}`;
     pkg.addFile("word/" + path, d.bytes); defaults.add(d.ext);
     const rid = pkg.addRel("image", path);
-    const cx = Math.round(w! * 9525), cy = Math.round(h! * 9525), id = pkg.nextDocPrId();
+    const cx = Math.max(9525, Math.round(w! * 9525)), cy = Math.max(9525, Math.round(h! * 9525)), id = pkg.nextDocPrId(), picId = pkg.nextDocPrId();
     stats.images++;
     const graphic = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
-    const bodyPic = `<wp:docPr id="${id}" name="${picLabel(n)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${id}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const bodyPic = `<wp:docPr id="${id}" name="${picLabel(n)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
     const wrapAttr = (img.getAttribute("data-wrap") || "").toLowerCase();
     const cssFloat = (img.style?.cssFloat || img.style?.float || "").toLowerCase();
     // IMG-01: an imported drawing is written back from its ORIGINAL XML (patched only where the user changed something)
@@ -713,7 +757,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const known = widths.reduce<number>((s, w) => s + (w ?? 0), 0), unk = widths.filter((w) => w === null).length;
     const tblW = cssPx(t.style?.width) && !/%/.test(t.style.width) ? Math.min(textW, tw(cssPx(t.style.width)!)) : textW;
     const fill = unk ? Math.max(300, Math.floor((tblW - known) / unk)) : 0;
-    const grid = widths.map((w) => w ?? fill);
+    const grid = widths.map((w) => Math.max(120, Math.round(w ?? fill)));
     const bcol = "000000";
     const borders = none ? "" : modern ? `<w:tblBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="0F4761"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="0F4761"/></w:tblBorders>` : `<w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((s) => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="${bcol}"/>`).join("")}</w:tblBorders>`;
     let x = `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${grid.reduce((a, b) => a + b, 0)}" w:type="dxa"/>${borders || '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>'}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="45" w:type="dxa"/><w:left w:w="105" w:type="dxa"/><w:bottom w:w="45" w:type="dxa"/><w:right w:w="105" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>${grid.map((g) => `<w:gridCol w:w="${g}"/>`).join("")}</w:tblGrid>`;
@@ -767,12 +811,37 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const fv: FieldValues = o.fieldValues ?? { page: 1, numpages: 1, section: 1, sectionpages: 1, filename: o.title ?? "", title: o.title ?? "", author: o.props?.author ?? "", subject: o.props?.subject ?? "", keywords: o.props?.keywords ?? "", comments: o.props?.comments ?? "" };
   let hdrSeq = 1;
   let ftrSeq = 1;
-  const emitHFPart = (kind: "header" | "footer", variant: "default" | "first" | "even", html: string): string => {
+  const wmActive = !!(o.watermark && o.watermark.kind !== "none" && ((o.watermark.kind === "text" && o.watermark.text) || (o.watermark.kind === "image" && o.watermark.image)));
+  let wmImgPath: string | null = null;
+  let wmImgExt = "png";
+  if (wmActive && o.watermark?.kind === "image" && o.watermark.image) {
+    const d = dataUrl(o.watermark.image);
+    if (d && d.ext !== "svg") {
+      wmImgExt = d.ext;
+      const nWm = ++media;
+      wmImgPath = `media/watermark${nWm}.${d.ext}`;
+      pkg.addFile("word/" + wmImgPath, d.bytes);
+      defaults.add(d.ext);
+    }
+  }
+  const emitHFPart = (kind: "header" | "footer", variant: "default" | "first" | "even", html: string, withWatermark = false): string => {
     const seq = kind === "header" ? hdrSeq++ : ftrSeq++;
     const part = `${kind}${seq}.xml`;
     const { xml, fields } = hfHtmlToOoxml(html, fv);
     stats.fields = (stats.fields ?? 0) + fields;
-    pkg.addFile("word/" + part, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${kind === "header" ? "hdr" : "ftr"} xmlns:w="${NSW.w}" xmlns:r="${NSW.r}">${xml}</w:${kind === "header" ? "hdr" : "ftr"}>`);
+    let wmXml = "";
+    let vmlNs = "";
+    if (withWatermark && kind === "header" && wmActive && o.watermark) {
+      let wmRel: string | undefined;
+      if (o.watermark.kind === "image" && wmImgPath) {
+        wmRel = "rIdWm1";
+        pkg.addFile(`word/_rels/${part}.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${wmRel}" Type="${RT}image" Target="${esc(wmImgPath)}"/></Relationships>`);
+        defaults.add(wmImgExt);
+      }
+      wmXml = buildWatermarkParagraph(o.watermark, wmRel, Math.round(textW / 20), Math.round(((o.orientation === "landscape" ? (o.pageTwips?.[0] ?? 11906) : (o.pageTwips?.[1] ?? 16838)) - o.margins.top - o.margins.bottom) / 20));
+      if (wmXml) vmlNs = ` xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"`;
+    }
+    pkg.addFile("word/" + part, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${kind === "header" ? "hdr" : "ftr"} xmlns:w="${NSW.w}" xmlns:r="${NSW.r}"${vmlNs}>${wmXml}${xml || "<w:p/>"}</w:${kind === "header" ? "hdr" : "ftr"}>`);
     pkg.addContentType("/word/" + part, `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml`);
     return `<w:${kind}Reference w:type="${variant}" r:id="${pkg.addRel(kind, part)}"/>`;
   };
@@ -830,11 +899,12 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   let body = blocks(root, { rpr: {} });
   if (!body) body = "<w:p/>";
   let hf = "";
-  if (hasHF(o.header)) hf += emitHFPart("header", "default", o.header!);
+  const wantWm = wmActive && (o.watermark?.kind === "text" || !!wmImgPath);
+  if (hasHF(o.header) || wantWm) hf += emitHFPart("header", "default", o.header || "", wantWm);
   if (hasHF(o.footer)) hf += emitHFPart("footer", "default", o.footer!);
-  if (hasHF(o.headerFirst)) hf += emitHFPart("header", "first", o.headerFirst!);
+  if (hasHF(o.headerFirst)) hf += emitHFPart("header", "first", o.headerFirst!, wantWm);
   if (hasHF(o.footerFirst)) hf += emitHFPart("footer", "first", o.footerFirst!);
-  if (hasHF(o.headerEven)) hf += emitHFPart("header", "even", o.headerEven!);
+  if (hasHF(o.headerEven)) hf += emitHFPart("header", "even", o.headerEven!, wantWm);
   if (hasHF(o.footerEven)) hf += emitHFPart("footer", "even", o.footerEven!);
   let settingsNotes = "";
   const evenOddXml = o.evenAndOddHeaders || hasHF(o.headerEven) || hasHF(o.footerEven) ? "<w:evenAndOddHeaders/>" : "";
@@ -863,14 +933,14 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const customXmlStr = customXml(props);
   const rootExtra: string[] = [];
   if (customXmlStr) {
-    cts.push(`<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/>`);
+    pkg.addContentType("/docProps/custom.xml", "application/vnd.openxmlformats-officedocument.custom-properties+xml");
     rootExtra.push(`<Relationship Id="rId4" Type="${RT}custom-properties" Target="docProps/custom.xml"/>`);
   }
-  const RESERVED = new Set(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/settings.xml", "docProps/core.xml", "docProps/app.xml", ...(customXmlStr ? ["docProps/custom.xml"] : [])]);
+  const RESERVED = new Set(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/settings.xml", "word/fontTable.xml", "docProps/core.xml", "docProps/app.xml", ...(customXmlStr ? ["docProps/custom.xml"] : [])]);
   const keptSkipped: string[] = [];
   keptWritten = applyKept(o.kept, {
-    has: (p) => RESERVED.has(p) || files.some(([q]) => q === p),
-    addFile: (p, d) => files.push([p, d]),
+    has: (p) => RESERVED.has(p) || fileMap.has(p),
+    addFile: (p, d) => pkg.addFile(p, d),
     addContentType: (part, type) => pkg.addContentType(part, type),
     addDocRel: (type, target) => { pkg.addRel(type, target); },
     addRootRel: (type, target) => rootExtra.push(`<Relationship Id="rIdK${rootExtra.length + 1}" Type="${type}" Target="${esc(target)}"/>`),
@@ -925,24 +995,60 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   <a:objectDefaults/>
   <a:extraClrSchemeLst/>
 </a:theme>`;
-    files.push(["word/theme/theme1.xml", themeXml]);
-    cts.push('<Override PartName="/word/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>');
+    pkg.addFile("word/theme/theme1.xml", themeXml);
+    pkg.addContentType("/word/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml");
     rid("theme", "theme/theme1.xml");
   }
+  // Cross-platform font substitution table (ECMA-376 word/fontTable.xml)
+  const usedFonts = collectDocumentFonts(root, o.watermark?.font ? [o.watermark.font] : []);
+  const fontTableXml = buildFontTableXml(usedFonts);
+  pkg.addFile("word/fontTable.xml", fontTableXml);
+  pkg.addContentType("/word/fontTable.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml");
+  rid("fontTable", "fontTable.xml");
+
   rid("styles", "styles.xml"); rid("numbering", "numbering.xml"); rid("settings", "settings.xml");
-  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[...defaults].map((e) => `<Default Extension="${e}" ContentType="${e === "jpg" ? "image/jpeg" : e === "svg" ? "image/svg+xml" : "image/" + e}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>${cts.join("")}</Types>`);
+  // Ensure core Overrides are never duplicated and drop Overrides that duplicate a Default extension Content-Type
+  const defaultCtFor = (ext: string) => (ext === "jpg" ? "image/jpeg" : ext === "svg" ? "image/svg+xml" : "image/" + ext);
+  const defaultEntries = [...defaults].map((e) => [e.toLowerCase(), defaultCtFor(e.toLowerCase())] as const);
+  const defaultLookup = new Map<string, string>(defaultEntries);
+  defaultLookup.set("rels", "application/vnd.openxmlformats-package.relationships+xml");
+  defaultLookup.set("xml", "application/xml");
+  const coreOverrides: [string, string][] = [
+    ["/word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"],
+    ["/word/styles.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"],
+    ["/word/numbering.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"],
+    ["/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"],
+    ["/docProps/core.xml", "application/vnd.openxmlformats-package.core-properties+xml"],
+    ["/docProps/app.xml", "application/vnd.openxmlformats-officedocument.extended-properties+xml"],
+  ];
+  for (const [pn, ct] of coreOverrides) ctMap.set(pn, ct);
+  const overrideXml = [...ctMap.entries()]
+    .filter(([pn, ct]) => {
+      const ext = pn.includes(".") ? pn.split(".").pop()!.toLowerCase() : "";
+      if (defaultLookup.get(ext) === ct) return false;
+      return true;
+    })
+    .map(([pn, ct]) => `<Override PartName="${pn}" ContentType="${ct}"/>`)
+    .join("");
+  zip.file("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${defaultEntries.map(([e, ct]) => `<Default Extension="${e}" ContentType="${ct}"/>`).join("")}${overrideXml}</Types>`);
   zip.file("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RT}officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${RT}extended-properties" Target="docProps/app.xml"/>${rootExtra.join("")}</Relationships>`);
   zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>`);
   zip.file("word/document.xml", docXml);
   zip.file("word/styles.xml", mergeStylesXml(o.kept?.sourceStylesXml, buildStylesXml(o.docLang)));
   zip.file("word/numbering.xml", num.xml());
   const trackXml = o.trackRevisions ? "<w:trackRevisions/>" : "";
-  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}${trackXml}<w:defaultTabStop w:val="720"/>${evenOddXml}${mirrorXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+  // Strict ECMA-376 CT_Settings order: displayBackgroundShape -> mirrorMargins -> trackRevisions -> defaultTabStop -> evenAndOddHeaders -> characterSpacingControl -> footnotePr -> endnotePr -> compat
+  const fallbackSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:settings xmlns:w="${NSW.w}">${bg ? "<w:displayBackgroundShape/>" : ""}${mirrorXml}${trackXml}<w:defaultTabStop w:val="720"/>${evenOddXml}<w:characterSpacingControl w:val="doNotCompress"/>${settingsNotes}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
   zip.file("word/settings.xml", mergeSettingsXml(o.kept?.sourceSettingsXml, { bg: !!bg, evenOdd: !!evenOddXml, settingsNotes: settingsNotes + mirrorXml + trackXml, fallbackXml: fallbackSettings }));
   zip.file("docProps/core.xml", coreXml(props, now));
   zip.file("docProps/app.xml", appXml(props, o.appStats));
   if (customXmlStr) zip.file("docProps/custom.xml", customXmlStr);
   for (const [p, d] of files) zip.file(p, d);
+  // Pre-download OPC integrity self-check: refuse to emit a broken package
+  const check = await validateDocxPackage(zip);
+  if (!check.ok) {
+    throw new Error("Проверка целостности пакета не пройдена: " + check.errors.slice(0, 4).join("; "));
+  }
   const data = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   stats.keptParts = keptWritten.filter((p) => !p.endsWith(".rels")).length;
   if (keptSkipped.length) stats.keptCollisions = keptSkipped.length;

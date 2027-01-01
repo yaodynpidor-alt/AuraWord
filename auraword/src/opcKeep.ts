@@ -95,6 +95,10 @@ export async function collectKept(zip: JSZip, opaque: OpaqueObject[] = []): Prom
     for (const r of parseRels(await f.async("string"))) {
       if (r.external || !ok.some((re) => re.test(r.type))) continue;
       const abs = resolveTarget(baseDir, r.target);
+      if (abs === "word/theme/theme1.xml") {
+        const tf = zip.file(abs);
+        if (tf && /name="AuraWord Office"/.test(await tf.async("string"))) { seen.add(abs); continue; }
+      }
       if (await take(abs)) res.rels.push({ scope, type: r.type, path: abs, target: scope === "root" ? abs : abs.startsWith("word/") ? abs.slice(5) : "../" + abs });
     }
   };
@@ -197,25 +201,39 @@ export function mergeSettingsXml(
 ): string {
   if (!sourceXml || !/<w:settings\b/.test(sourceXml) || !/<\/w:settings>/.test(sourceXml)) return opts.fallbackXml;
   let out = sourceXml;
-  if (opts.evenOdd && !/<w:evenAndOddHeaders\b/.test(out)) {
-    const anchor = out.search(/<w:(characterSpacingControl|footnotePr|endnotePr|compat|rsids|clrSchemeMapping|themeFontLang)\b|<\/w:settings>/);
-    if (anchor >= 0) out = out.slice(0, anchor) + "<w:evenAndOddHeaders/>" + out.slice(anchor);
+  const insertBefore = (tag: string, re: RegExp) => {
+    const idx = out.search(re);
+    if (idx >= 0) out = out.slice(0, idx) + tag + out.slice(idx);
+    else {
+      const end = out.lastIndexOf("</w:settings>");
+      if (end >= 0) out = out.slice(0, end) + tag + out.slice(end);
+    }
+  };
+  // Strict ECMA-376 CT_Settings order:
+  // displayBackgroundShape -> mirrorMargins -> trackRevisions -> defaultTabStop -> evenAndOddHeaders -> characterSpacingControl -> footnotePr -> endnotePr -> compat
+  if (opts.bg && !/<w:displayBackgroundShape\b/.test(out)) {
+    insertBefore("<w:displayBackgroundShape/>", /<w:(printPostScriptOverText|printFractionalCharacterWidth|printFormsData|embedTrueTypeFonts|embedSystemFonts|saveSubsetFonts|saveFormsData|mirrorMargins|alignBordersAndEdges|bordersDoNotSurroundHeader|bordersDoNotSurroundFooter|gutterAtTop|hideSpellingErrors|hideGrammaticalErrors|activeWritingStyle|proofState|formsDesign|attachedTemplate|linkStyles|stylePaneFormatFilter|stylePaneSortMethod|documentType|mailMerge|revisionView|trackRevisions|doNotTrackMoves|doNotTrackFormatting|documentProtection|autoFormatOverride|styleLockTheme|styleLockQFSet|defaultTabStop|evenAndOddHeaders|characterSpacingControl|footnotePr|endnotePr|compat|rsids|clrSchemeMapping|themeFontLang)\b|<\/w:settings>/);
   }
-  const inject: string[] = [];
-  if (opts.bg && !/<w:displayBackgroundShape\b/.test(out)) inject.push("<w:displayBackgroundShape/>");
+  if (opts.settingsNotes?.includes("<w:mirrorMargins/>") && !/<w:mirrorMargins\b/.test(out)) {
+    insertBefore("<w:mirrorMargins/>", /<w:(alignBordersAndEdges|bordersDoNotSurroundHeader|bordersDoNotSurroundFooter|gutterAtTop|hideSpellingErrors|hideGrammaticalErrors|activeWritingStyle|proofState|formsDesign|attachedTemplate|linkStyles|stylePaneFormatFilter|stylePaneSortMethod|documentType|mailMerge|revisionView|trackRevisions|doNotTrackMoves|doNotTrackFormatting|documentProtection|autoFormatOverride|styleLockTheme|styleLockQFSet|defaultTabStop|evenAndOddHeaders|characterSpacingControl|footnotePr|endnotePr|compat|rsids|clrSchemeMapping|themeFontLang)\b|<\/w:settings>/);
+  }
+  if (opts.settingsNotes?.includes("<w:trackRevisions/>") && !/<w:trackRevisions\b/.test(out)) {
+    insertBefore("<w:trackRevisions/>", /<w:(doNotTrackMoves|doNotTrackFormatting|documentProtection|autoFormatOverride|styleLockTheme|styleLockQFSet|defaultTabStop|evenAndOddHeaders|characterSpacingControl|footnotePr|endnotePr|compat|rsids|clrSchemeMapping|themeFontLang)\b|<\/w:settings>/);
+  }
+  if (opts.evenOdd && !/<w:evenAndOddHeaders\b/.test(out)) {
+    insertBefore("<w:evenAndOddHeaders/>", /<w:(bookFoldRevPrinting|bookFoldPrinting|bookFoldPrintingSheets|drawingGridHorizontalSpacing|drawingGridVerticalSpacing|displayHorizontalDrawingGridEvery|displayVerticalDrawingGridEvery|doNotUseMarginsForDrawingGridOrigin|drawingGridHorizontalOrigin|drawingGridVerticalOrigin|doNotShadeFormData|noPunctuationKerning|characterSpacingControl|footnotePr|endnotePr|compat|rsids|clrSchemeMapping|themeFontLang)\b|<\/w:settings>/);
+  }
   if (opts.settingsNotes) {
     if (opts.settingsNotes.includes("<w:footnotePr>") && !/<w:footnotePr\b/.test(out)) {
       const fm = /<w:footnotePr>[\s\S]*?<\/w:footnotePr>/.exec(opts.settingsNotes);
-      if (fm) inject.push(fm[0]);
+      if (fm) insertBefore(fm[0], /<w:(endnotePr|compat|rsids|mathPr|themeFontLang|clrSchemeMapping)\b|<\/w:settings>/);
     }
     if (opts.settingsNotes.includes("<w:endnotePr>") && !/<w:endnotePr\b/.test(out)) {
       const em = /<w:endnotePr>[\s\S]*?<\/w:endnotePr>/.exec(opts.settingsNotes);
-      if (em) inject.push(em[0]);
+      if (em) insertBefore(em[0], /<w:(compat|rsids|mathPr|themeFontLang|clrSchemeMapping)\b|<\/w:settings>/);
     }
   }
-  if (!inject.length) return out;
-  const idx = out.lastIndexOf("</w:settings>");
-  return out.slice(0, idx) + inject.join("") + out.slice(idx);
+  return out;
 }
 
 
