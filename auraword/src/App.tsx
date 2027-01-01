@@ -754,6 +754,7 @@ export default function App() {
 
   /* ---- comments ---- */
   const [activeComment, setActiveComment] = useState<string | null>(null);
+  const lastHfKeyRef = useRef<keyof HFState | null>(null);
   const addComment = () => {
     ed.restore();
     const s = window.getSelection();
@@ -768,17 +769,30 @@ export default function App() {
     const quote = s.toString().slice(0, 120);
     ask("Новое примечание", [{ key: "t", label: "Текст примечания", type: "textarea" }], "Опубликовать").then((r) => {
       if (!r || !r.t) return;
-      const id = "c" + Date.now();
+      const id = "c" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
       const sel = window.getSelection();
       if (!sel) return;
       ed.restore();
       try {
         const range = sel.getRangeAt(0);
+        const startEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : (range.startContainer as HTMLElement);
+        const endEl = range.endContainer.nodeType === 3 ? range.endContainer.parentElement : (range.endContainer as HTMLElement);
+        const startBlock = startEl?.closest("p,li,h1,h2,h3,h4,h5,h6,td,th,div");
+        const endBlock = endEl?.closest("p,li,h1,h2,h3,h4,h5,h6,td,th,div");
         const span = document.createElement("span");
         span.className = "cm";
         span.dataset.cid = id;
-        span.appendChild(range.extractContents());
-        range.insertNode(span);
+        if (startBlock && endBlock && startBlock === endBlock) {
+          span.appendChild(range.extractContents());
+          range.insertNode(span);
+        } else {
+          // Cross-block selection: wrap only within the start block to avoid invalid <span><p>...</p></span> DOM
+          const endRange = document.createRange();
+          endRange.setStart(range.startContainer, range.startOffset);
+          endRange.setEnd(startBlock ?? range.startContainer, (startBlock ?? range.startContainer).childNodes.length);
+          span.appendChild(endRange.extractContents());
+          endRange.insertNode(span);
+        }
       } catch {
         ed.insertHTML(`<span class="cm" data-cid="${id}">${esc(quote)}</span>`);
       }
@@ -1196,6 +1210,12 @@ export default function App() {
       setHF({ [key]: hfEl.innerHTML });
       return;
     }
+    if (!ed.ref.current?.contains(a) && view.headers && lastHfKeyRef.current) {
+      const key = lastHfKeyRef.current;
+      const cur = hf[key] || "";
+      setHF({ [key]: cur ? cur.replace(/<\/p>\s*$/i, ` ${fieldSpan(kind)}</p>`) : `<p>${fieldSpan(kind)}</p>` });
+      return;
+    }
     if (ed.ref.current) {
       ed.insertHTML(fieldSpan(kind) + "&nbsp;");
       return;
@@ -1413,15 +1433,27 @@ export default function App() {
         const f = inp.files?.[0];
         if (!f) return;
         try {
-          let h = "";
-          if (/\.docx$/i.test(f.name)) h = (await readDocx(await f.arrayBuffer())).html;
-          else if (/\.odt$/i.test(f.name)) h = (await odtToHtml(await f.arrayBuffer())).html;
-          else if (/\.rtf$/i.test(f.name)) h = rtfToHtml(await f.text());
-          else if (/\.html?$/i.test(f.name)) h = sanitizeExternal(await f.text());
-          else h = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
-          ed.insertHTML(sanitizeExternal(h));
+          if (/\.docx$/i.test(f.name)) {
+            const res = await readDocx(await f.arrayBuffer());
+            ed.insertHTML(sanitizeInternal(res.html));
+            if (res.comments?.length) toast(`Вставлено из ${f.name} (примечания документа пропущены: ${res.comments.length})`);
+            else toast(`Вставлен текст из ${f.name}`);
+          } else if (/\.odt$/i.test(f.name)) {
+            const res = await odtToHtml(await f.arrayBuffer());
+            ed.insertHTML(sanitizeInternal(res.html));
+            toast(`Вставлен текст из ${f.name}`);
+          } else if (/\.rtf$/i.test(f.name)) {
+            ed.insertHTML(sanitizeExternal(rtfToHtml(await f.text())));
+            toast(`Вставлен текст из ${f.name}`);
+          } else if (/\.html?$/i.test(f.name)) {
+            ed.insertHTML(sanitizeExternal(await f.text()));
+            toast(`Вставлен текст из ${f.name}`);
+          } else {
+            const h = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
+            ed.insertHTML(h);
+            toast(`Вставлен текст из ${f.name}`);
+          }
           ed.bump();
-          toast(`Вставлен текст из ${f.name}`);
         } catch (err) { toast("Ошибка чтения файла: " + String(err)); }
       };
       inp.click();
@@ -1433,36 +1465,53 @@ export default function App() {
       inp.onchange = () => {
         const f = inp.files?.[0];
         if (!f) return;
-        const r = new FileReader();
-        r.onload = () => {
-          const isVid = f.type.startsWith("video/");
-          ed.insertHTML(isVid
-            ? `<div class="aw-video" contenteditable="false" style="margin:6px 0"><video controls src="${r.result}" style="max-width:100%"></video></div><p><br></p>`
-            : `<div class="aw-audio" contenteditable="false" style="margin:6px 0"><audio controls src="${r.result}" style="width:100%"></audio></div><p><br></p>`);
-          ed.bump();
-        };
-        r.readAsDataURL(f);
+        const maxBytes = 15 * 1024 * 1024;
+        if (f.size > maxBytes) {
+          toast("Файл слишком большой для встраивания (макс. 15 МБ). Используйте ссылку на видео или облачное хранилище.");
+          return;
+        }
+        const isVid = f.type.startsWith("video/");
+        const sizeMb = (f.size / (1024 * 1024)).toFixed(1);
+        const kind = isVid ? "video" : "audio";
+        const cls = isVid ? "aw-video" : "aw-audio";
+        const icon = isVid ? "▶" : "♪";
+        const label = `${isVid ? "Видео" : "Аудио"}: ${f.name} (${sizeMb} МБ)`;
+        ed.insertHTML(`<div class="${cls}" data-media-kind="${kind}" data-media-name="${esc(f.name)}" data-media-size="${f.size}" contenteditable="false" style="margin:6px 0;padding:10px 14px;border:1px solid #d0d7de;border-radius:6px;background:#f6f8fa"><span>${icon} ${esc(label)}</span></div><p><br></p>`);
+        ed.bump();
+        toast(`Добавлена метка медиафайла «${f.name}». В DOCX сохраняется как текстовая ссылка-заполнитель.`);
       };
       inp.click();
     },
     captureScreenClip: async () => {
+      let stream: MediaStream | null = null;
       try {
         const md = navigator.mediaDevices as MediaDevices & { getDisplayMedia?: (o: MediaStreamConstraints) => Promise<MediaStream> };
         if (!md?.getDisplayMedia) { toast("Захват экрана не поддерживается в этом браузере"); return; }
-        const stream = await md.getDisplayMedia({ video: true });
+        stream = await md.getDisplayMedia({ video: true });
         const video = document.createElement("video");
         video.srcObject = stream;
+        video.muted = true;
+        await new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(() => reject(new Error("timeout")), 4000);
+          video.onloadedmetadata = () => { window.clearTimeout(timer); resolve(); };
+          video.onerror = () => { window.clearTimeout(timer); reject(new Error("video")); };
+        });
         await video.play();
+        if (!video.videoWidth || !video.videoHeight) {
+          toast("Не удалось получить кадр экрана");
+          return;
+        }
         const cv = document.createElement("canvas");
         cv.width = video.videoWidth;
         cv.height = video.videoHeight;
         cv.getContext("2d")?.drawImage(video, 0, 0);
-        stream.getTracks().forEach((t) => t.stop());
         ed.insertHTML(`<img src="${cv.toDataURL("image/png")}" alt="Снимок экрана" style="max-width:100%"><p><br></p>`);
         ed.bump();
         toast("Снимок экрана вставлен");
       } catch {
         toast("Захват экрана отменён или недоступен");
+      } finally {
+        stream?.getTracks().forEach((t) => t.stop());
       }
     },
     newWindowTab: () => {
@@ -2128,7 +2177,7 @@ export default function App() {
                       {(slot.header || view.headers) && (
                         <div className={"hf hf-h" + (view.headers ? " show" : "")} style={{ top: k * pageDims.h + 40, left: (m.l + (page.gutter ?? 0)) * CM, right: m.r * CM }}>
                           {editableSlot && view.headers ? (
-                            <div className="hf-edit" data-hf={editKeyH} data-ph={lblH} contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ [editKeyH]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.header }} />
+                            <div className="hf-edit" data-hf={editKeyH} data-ph={lblH} contentEditable suppressContentEditableWarning onFocus={() => { lastHfKeyRef.current = editKeyH; }} onBlur={(e) => setHF({ [editKeyH]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.header }} />
                           ) : (
                             <div dangerouslySetInnerHTML={{ __html: fillPage(slot.header, k) }} />
                           )}
@@ -2137,7 +2186,7 @@ export default function App() {
                       {(slot.footer || view.headers) && (
                         <div className={"hf hf-f" + (view.headers ? " show" : "")} style={{ top: (k + 1) * pageDims.h - 40 - 28, left: (m.l + (page.gutter ?? 0)) * CM, right: m.r * CM }}>
                           {editableSlot && view.headers ? (
-                            <div className="hf-edit" data-hf={editKeyF} data-ph={lblF} contentEditable suppressContentEditableWarning onBlur={(e) => setHF({ [editKeyF]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.footer }} />
+                            <div className="hf-edit" data-hf={editKeyF} data-ph={lblF} contentEditable suppressContentEditableWarning onFocus={() => { lastHfKeyRef.current = editKeyF; }} onBlur={(e) => setHF({ [editKeyF]: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: slot.footer }} />
                           ) : (
                             <div dangerouslySetInnerHTML={{ __html: fillPage(slot.footer, k) }} />
                           )}

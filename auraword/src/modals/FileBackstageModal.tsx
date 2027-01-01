@@ -360,7 +360,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                     <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Режим экспорта SmartArt в DOCX</div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12 }}>
                       <label><input type="radio" checked={a.docxMode === "compat"} onChange={() => a.onSetDocxMode("compat")} /> Редактируемые фигуры Word / WPS / LibreOffice / ONLYOFFICE (рекомендуется; + повторное редактирование в AuraWord)</label>
-                      {a.docxMode === "compat" && <div style={{ fontSize: 11, color: "#5f6b7a", marginLeft: 20 }}>Каждый блок экспортируется как отдельная фигура без группировки — текст правится сразу по клику в Word и WPS.</div>}
+                      {a.docxMode === "compat" && <div style={{ fontSize: 11, color: "#5f6b7a", marginLeft: 20 }}>Диаграмма экспортируется как полотно WordprocessingCanvas (wpc:wpc) с VML-фоллбэком (w:pict) — блоки остаются вместе в потоке текста без таблицы-костыля и редактируются напрямую без «Разгруппировать».</div>}
                       <label><input type="radio" checked={a.docxMode === "office"} onChange={() => a.onSetDocxMode("office")} /> Нативный SmartArt Word (dgm:* — для пользовательских макетов возможна перевёрстка в Word/WPS)</label>
                       <label><input type="radio" checked={a.docxMode === "visual"} onChange={() => a.onSetDocxMode("visual")} /> Статичный PNG (растр 1:1 без правки фигур в Word/WPS; редактируется в AuraWord)</label>
                     </div>

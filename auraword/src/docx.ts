@@ -2,7 +2,7 @@
 import JSZip from "jszip";
 import mammoth from "mammoth";
 import { asBlob } from "html-docx-js-typescript";
-import { CT, REL, alternateContentRun, colorsXml, customXmlItemForSmartArt, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, portableShapesTable, styleXml, svgFallbackDrawingRun, syncSmartArtFromGroupXml, EMU_PX } from "./smartart/ooxml";
+import { CT, REL, alternateContentRun, colorsXml, customXmlItemForSmartArt, dataXml, drawingXml, inlineDrawing, inlineDrawingRun, layoutXml, parseDiagram, portableCanvasRun, styleXml, svgFallbackDrawingRun, syncSmartArtFromGroupXml, EMU_PX } from "./smartart/ooxml";
 import { writeDocxNative, dataUrl, type PkgApi } from "./docxWrite";
 import { readDocxNative } from "./docxRead";
 import { readSA, saHTML } from "./smartart/dom";
@@ -190,7 +190,7 @@ function rasterizeModelToPng(m: SAModel): RasterResult | undefined {
 }
 
 /** Export SmartArt in one of 3 honest DOCX modes:
- *  - "compat" (default in app/buildDocx): direct editable grouped DrawingML shapes (<wpg:wgp>/<wps:wsp>) + lossless customXml model (no mc:AlternateContent PNG trap; unchanged Word imports keep native dgm)
+ *  - "compat" (default in app/buildDocx): official inline Drawing Canvas (<wpc:wpc>) inside <mc:AlternateContent> with VML <w:pict><v:group> fallback + lossless customXml model (unchanged Word imports keep native dgm)
  *  - "visual": universal 3x Retina PNG <pic:pic> + lossless customXml model (static raster for 1:1 display; unchanged Word imports keep native dgm + PNG fallback)
  *  - "office": native ECMA-376 diagram parts (data/layout/quickStyle/colors/drawing + proper .rels) */
 const emitCustomXmlModel = (m: SAModel, pkg: PkgApi, n: number) => {
@@ -221,8 +221,8 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
     return pkg.addRel("http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/${pngName}`);
   };
   const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
-  const drawingHasEmbed = !!(m.imp?.drawing && /r:embed="/.test(m.imp.drawing));
-  const keepDrawing = keep && !!m.imp!.drawing && /dsp:dataModelExt\b/.test(m.imp!.data!) && (!drawingHasEmbed || !!m.imp!.drawingRels);
+  const drawingHasEmbed = !!(m.imp?.drawing && /\b(?:[\w-]+:)?embed=["']/.test(m.imp.drawing));
+  const keepDrawing = keep && !!m.imp!.drawing && /<(?:[\w-]+:)?dataModelExt\b/.test(m.imp!.data!) && (!drawingHasEmbed || !!m.imp!.drawingRels);
   if (mode === "compat" && !keepDrawing) {
     const imgRels: string[] = [];
     const imgRel = (src: string) => {
@@ -235,7 +235,7 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
       return id;
     };
     emitCustomXmlModel(m, pkg, n);
-    return portableShapesTable(m, pkg.nextDocPrId(), imgRel, docLang, pkg.nextDocPrId, `AuraWordSmartArt_${n}`);
+    return portableCanvasRun(m, pkg.nextDocPrId(), imgRel, docLang, pkg.nextDocPrId, `AuraWordSmartArt_${n}`);
   }
   // Explicit "visual" mode: for AuraWord-created/modified SmartArt, emit PNG <pic:pic> + customXml model for lossless re-edit in AuraWord.
   if (mode === "visual" && !(keep && m.imp?.drawing)) {
@@ -266,7 +266,7 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
   pkg.addContentType(`/word/diagrams/quickStyle${n}.xml`, CT.style); pkg.addContentType(`/word/diagrams/colors${n}.xml`, CT.colors); pkg.addContentType(`/word/diagrams/drawing${n}.xml`, CT.drawing);
   const ids = { dm: pkg.addRel(REL.data, `diagrams/data${n}.xml`), lo: pkg.addRel(REL.layout, `diagrams/layout${n}.xml`), qs: pkg.addRel(REL.style, `diagrams/quickStyle${n}.xml`), cs: pkg.addRel(REL.colors, `diagrams/colors${n}.xml`) };
   const dRel = "rId1";
-  pkg.addFile(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel, docLang));
+  pkg.addFile(`word/diagrams/data${n}.xml`, keep && /<(?:[\w-]+:)?dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(<(?:[\w-]+:)?dataModelExt\b[^>]*\brelId=["'])[^"']*(["'])/, `$1${dRel}$2`) : dataXml(m, dRel, docLang));
   pkg.addFile(`word/diagrams/_rels/data${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${dRel}" Type="${REL.drawing}" Target="drawing${n}.xml"/></Relationships>`);
   emitCustomXmlModel(m, pkg, n);
   const choiceRun = inlineDrawingRun(m, ids, pkg.nextDocPrId(), docLang);
@@ -336,7 +336,7 @@ export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blo
         if (!clone.getAttribute("viewBox")) clone.setAttribute("viewBox", `0 0 ${Math.round(w)} ${Math.round(h)}`);
         clone.setAttribute("width", String(Math.round(w)));
         clone.setAttribute("height", String(Math.round(h)));
-        const res = await rasterizeSvgToPng(clone.outerHTML, w, h);
+        const res = await rasterizeSvgToPng((clone.outerHTML || "").replace(/\bcurrentColor\b/gi, "#1F2937"), w, h);
         if (res) {
           const key = `chart:${++ci}`;
           el.setAttribute("data-aw-raster-key", key);
@@ -412,7 +412,7 @@ export async function buildDocxLegacy(root: HTMLElement, o: ExportOpts): Promise
       const m = sas[s.i], n = ++saIdx;
       const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
       const dRel = "rId1";
-      base.file(`word/diagrams/data${n}.xml`, keep && /dsp:dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(dsp:dataModelExt[^>]*relId=")[^"]*(")/, `$1${dRel}$2`) : dataXml(m, dRel));
+      base.file(`word/diagrams/data${n}.xml`, keep && /<(?:[\w-]+:)?dataModelExt\b/.test(m.imp!.data!) ? m.imp!.data!.replace(/(<(?:[\w-]+:)?dataModelExt\b[^>]*\brelId=["'])[^"']*(["'])/, `$1${dRel}$2`) : dataXml(m, dRel));
       base.file(`word/diagrams/_rels/data${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="${dRel}" Type="${REL.drawing}" Target="drawing${n}.xml"/></Relationships>`);
       base.file(`word/diagrams/layout${n}.xml`, keep ? m.imp!.layout! : layoutXml(m));
       base.file(`word/diagrams/quickStyle${n}.xml`, keep ? m.imp!.quickStyle! : styleXml(m));
@@ -450,36 +450,55 @@ const mhtHtml = (mht: string) => {
   const doc = new DOMParser().parseFromString(qp(raw), "text/html");
   return doc.body.innerHTML;
 };
-const relTargets = (xml: string) => { const out: Record<string, string> = {}; xml.replace(/<Relationship\b[^>]*>/g, (tag) => { const id = /Id="([^"]+)"/.exec(tag)?.[1], t = /Target="([^"]+)"/.exec(tag)?.[1]; if (id && t) out[id] = t; return ""; }); return out; };
+const relTargets = (xml: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (typeof DOMParser !== "undefined") {
+    try {
+      const d = new DOMParser().parseFromString(xml, "application/xml");
+      if (!d.getElementsByTagName("parsererror").length) {
+        for (const el of Array.from(d.getElementsByTagNameNS("*", "Relationship"))) {
+          const id = el.getAttribute("Id"), t = el.getAttribute("Target");
+          if (id && t) out[id] = t;
+        }
+        return out;
+      }
+    } catch { /* fallback below */ }
+  }
+  xml.replace(/<Relationship\b[^>]*>/g, (tag) => { const id = /\bId=["']([^"']+)["']/.exec(tag)?.[1], t = /\bTarget=["']([^"']+)["']/.exec(tag)?.[1]; if (id && t) out[id] = t.replace(/&amp;/g, "&"); return ""; });
+  return out;
+};
 /** parse one w:drawing fragment that holds a dgm:relIds reference into an editable SmartArt model */
-export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string): Promise<SAModel | null> {
-  const ext = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(frag);
-  const size = ext ? { w: Math.round(+ext[1] / EMU_PX), h: Math.round(+ext[2] / EMU_PX) } : { w: 576, h: 360 };
-  const alt = /<wp:docPr[^>]*descr="([^"]*)"/.exec(frag)?.[1] ?? "";
-  const ids = /<dgm:relIds\b[^>]*>/.exec(frag)?.[0];
-  const isFloatAnchor = /<wp:anchor\b/.test(frag) && !/<wp:wrapTopAndBottom\b/.test(frag);
+export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string, themeXml?: string): Promise<SAModel | null> {
+  const extTag = /<(?:[\w-]+:)?extent\b[^>]*>/.exec(frag)?.[0] ?? "";
+  const cxM = /\bcx=["'](\d+)["']/.exec(extTag)?.[1];
+  const cyM = /\bcy=["'](\d+)["']/.exec(extTag)?.[1];
+  const size = cxM && cyM ? { w: Math.round(+cxM / EMU_PX), h: Math.round(+cyM / EMU_PX) } : { w: 576, h: 360 };
+  const docPrTag = /<(?:[\w-]+:)?docPr\b[^>]*>/.exec(frag)?.[0] ?? "";
+  const alt = /\bdescr=["']([^"']*)["']/.exec(docPrTag)?.[1] ?? "";
+  const ids = /<(?:[\w-]+:)?relIds\b[^>]*>/.exec(frag)?.[0];
+  const isFloatAnchor = /<(?:[\w-]+:)?anchor\b/.test(frag) && !/<(?:[\w-]+:)?wrapTopAndBottom\b/.test(frag);
   if (!ids) {
     if (!customModelB64) return null;
-    const m = parseDiagram({ data: "<dgm:dataModel/>" }, size, alt, customModelB64);
-    const synced = syncSmartArtFromGroupXml(m, frag);
+    const m = parseDiagram({ data: "<dgm:dataModel/>" }, size, alt, customModelB64, themeXml);
+    const synced = syncSmartArtFromGroupXml(m, frag, themeXml);
     if (synced === "changed-structure") return null;
     if (isFloatAnchor) synced.wrap = "left";
     return synced;
   }
-  const g = (k: string) => new RegExp(`r:${k}="([^"]+)"`).exec(ids)?.[1] ?? "";
+  const g = (k: string) => new RegExp(`(?:[\\w-]+:)?${k}=["']([^"']+)["']`).exec(ids)?.[1] ?? "";
   const dmId = g("dm");
   const data = await read(dmId);
   if (!data) {
     if (!customModelB64) return null;
-    const m = parseDiagram({ data: "<dgm:dataModel/>" }, size, alt, customModelB64);
-    const synced = syncSmartArtFromGroupXml(m, frag);
+    const m = parseDiagram({ data: "<dgm:dataModel/>" }, size, alt, customModelB64, themeXml);
+    const synced = syncSmartArtFromGroupXml(m, frag, themeXml);
     if (synced === "changed-structure") return null;
     if (isFloatAnchor) synced.wrap = "left";
     return synced;
   }
-  const dRel = /dsp:dataModelExt[^>]*relId="([^"]+)"/.exec(data)?.[1] ?? /relId="([^"]+)"/.exec(data)?.[1];
+  const dRel = /<(?:[\w-]+:)?dataModelExt\b[^>]*\brelId=["']([^"']+)["']/.exec(data)?.[1] ?? /\brelId=["']([^"']+)["']/.exec(data)?.[1];
   const drawing = dRel ? (readPartRel ? (await readPartRel(dmId, dRel)) : undefined) ?? (await read(dRel)) : undefined;
-  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing }, size, alt, customModelB64);
+  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing }, size, alt, customModelB64, themeXml);
   if (isFloatAnchor) m.wrap = "left";
   if (m.imp) m.imp.sig = sigOf(m);
   return m;
@@ -496,7 +515,7 @@ export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import(".
   let fallbackReason: string | undefined;
   if (dx && !/<w:altChunk\b/.test(dx)) {
     try {
-      const r = await readDocxNative(buf, { smartArt: async (frag, read, readPartRel, customModelB64) => { const m = await loadSAFrag(frag, read, readPartRel, customModelB64); return m ? saHTML(m) : null; } });
+      const r = await readDocxNative(buf, { smartArt: async (frag, read, readPartRel, customModelB64, themeXml) => { const m = await loadSAFrag(frag, read, readPartRel, customModelB64, themeXml); return m ? saHTML(m) : null; } });
       return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, headerFirst: r.headerFirst, footerFirst: r.footerFirst, headerEven: r.headerEven, footerEven: r.footerEven, sectionsCount: r.sectionsCount, props: r.props, native: true, unsupported: r.stats.unsupported, kept: r.kept, comments: r.comments };
     } catch (e) {
       fallbackReason = e instanceof Error ? e.message : String(e);

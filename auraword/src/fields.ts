@@ -34,9 +34,11 @@ const fmtDate = (d: Date) => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.g
 const fmtTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 function roman(n: number, lower: boolean): string {
+  if (!Number.isFinite(n) || n <= 0) return String(n);
+  let k = Math.floor(n);
   const t: [number, string][] = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
   let s = "";
-  for (const [v, r] of t) while (n >= v) { s += r; n -= v; }
+  for (const [v, r] of t) while (k >= v) { s += r; k -= v; }
   return lower ? s.toLowerCase() : s;
 }
 function alpha(n: number, lower: boolean): string {
@@ -78,7 +80,34 @@ export function fieldValue(kind: FieldKind, v: FieldValues, sw?: string | null):
   }
 }
 
+export function defaultFieldSwitch(kind: string): string {
+  const k = kind.toLowerCase();
+  if (k === "date") return '\\@ "dd.MM.yyyy"';
+  if (k === "time") return '\\@ "HH:mm"';
+  if (k === "savedate" || k === "createdate") return '\\@ "dd.MM.yyyy HH:mm"';
+  if (k === "printdate") return '\\@ "dd.MM.yyyy"';
+  return "";
+}
+
 export const fieldSpan = (kind: FieldKind, cached = "", sw = ""): string => `<span data-field="${kind}"${sw ? ` data-fswitch="${escA(sw)}"` : ""} contenteditable="false">${esc(cached || (kind === "page" ? "1" : kind === "numpages" ? "1" : BY_KIND.get(kind)!.label))}</span>`;
+
+/** Remove only PAGE/NUMPAGES fields (and empty "Страница X из Y" wrapper text) from header/footer HTML, keeping all other content intact. */
+export function stripPageNumFields(html: string): string {
+  if (!html) return "";
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
+  doc.body.querySelectorAll<HTMLElement>('span[data-field="page"], span[data-field="numpages"]').forEach((sp) => {
+    const p = sp.parentElement;
+    sp.remove();
+    if (p && p !== doc.body) {
+      const rest = (p.textContent || "").replace(/\u00a0/g, " ").trim();
+      if (!rest || /^(страница|page|стр\.?)(\s+(из|of|\/))?$/i.test(rest)) {
+        if (!p.querySelector("img,span[data-field]")) p.remove();
+      }
+    }
+  });
+  const out = doc.body.innerHTML.trim();
+  return /^(<p[^>]*>(\s|<br\s*\/?>|&nbsp;)*<\/p>)*$/i.test(out) ? "" : out;
+}
 
 /** update cached results of all fields inside an HTML fragment (used for page rendering and before export) */
 export function fillFields(html: string, v: FieldValues): string {
@@ -169,6 +198,23 @@ export function hfHtmlToOoxml(html: string, v: FieldValues): { xml: string; fiel
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const wattr = (e: Element | null | undefined, n: string) => (e ? e.getAttributeNS(W, n) ?? e.getAttribute("w:" + n) : null) ?? null;
 const FIELD_BY_INSTR: [RegExp, FieldKind][] = [[/^PAGE\b/i, "page"], [/^NUMPAGES\b/i, "numpages"], [/^SECTIONPAGES\b/i, "sectionpages"], [/^SECTION\b/i, "section"], [/^DATE\b/i, "date"], [/^TIME\b/i, "time"], [/^SAVEDATE\b/i, "savedate"], [/^CREATEDATE\b/i, "createdate"], [/^FILENAME\b/i, "filename"], [/^TITLE\b/i, "title"], [/^AUTHOR\b/i, "author"], [/^SUBJECT\b/i, "subject"], [/^KEYWORDS\b/i, "keywords"], [/^COMMENTS\b/i, "comments"]];
+const EXTENDED_BODY_FIELDS = new Set([
+  "page", "numpages", "section", "sectionpages", "pageref", "seq", "listnum",
+  "date", "time", "savedate", "createdate", "printdate", "edittime",
+  "filename", "filesize", "title", "author", "lastsavedby", "subject", "keywords", "comments",
+  "numwords", "numchars", "docproperty", "template",
+  "ref", "noteref", "styleref", "username", "userinitials", "symbol", "mergefield", "if", "quote", "fillin", "info", "revnum",
+]);
+export function parseBodyFieldInstr(instr: string): { kind: string; sw: string } | null {
+  const t = instr.trim();
+  if (!t) return null;
+  if (t.startsWith("=")) return { kind: "=", sw: t.slice(1).trim() };
+  const m = /^([A-Za-z]+)(?:\s+([\s\S]*))?$/.exec(t);
+  if (!m) return null;
+  const k = m[1].toLowerCase();
+  if (!EXTENDED_BODY_FIELDS.has(k)) return null;
+  return { kind: k, sw: (m[2] ?? "").trim() };
+}
 const kindOfInstr = (instr: string): { kind: FieldKind; sw: string } | null => {
   const t = instr.trim();
   for (const [re, k] of FIELD_BY_INSTR) if (re.test(t)) { const m = /\\\*\s*(roman|ROMAN|alphabetic|ALPHABETIC|arabic)/.exec(t); return { kind: k, sw: m && m[1] !== "arabic" ? `\\* ${m[1]}` : "" }; }

@@ -131,7 +131,8 @@ export function ConvertTextTableModal({ c, onClose }: { c: AppCtx; onClose: () =
     const maxC = Math.max(1, ...rowsData.map((r) => r.length));
     const wPct = (100 / maxC).toFixed(2);
     const cg = `<colgroup>${Array.from({ length: maxC }, () => `<col style="width:${wPct}%">`).join("")}</colgroup>`;
-    const html = `<table class="wt" style="width:100%">${cg}<tbody>${rowsData.map((r) => `<tr>${Array.from({ length: maxC }, (_, i) => `<td>${(r[i] ?? "").replace(/</g, "&lt;") || "<br>"}</td>`).join("")}</tr>`).join("")}</tbody></table><p><br></p>`;
+    const escCell = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const html = `<table class="wt" style="width:100%">${cg}<tbody>${rowsData.map((r) => `<tr>${Array.from({ length: maxC }, (_, i) => `<td>${escCell(r[i] ?? "") || "<br>"}</td>`).join("")}</tr>`).join("")}</tbody></table><p><br></p>`;
     c.ed.insertHTML(html);
     c.toast(`Создана таблица ${rowsData.length}×${maxC}`);
     onClose();
@@ -194,9 +195,9 @@ export function TablePropsModal({ c, onClose }: { c: AppCtx; onClose: () => void
     c.ed.batch(() => {
       if (tblWidth) table.style.width = tblWidth;
       table.style.tableLayout = tblLayout;
-      if (tblAlign === "center") { table.style.marginLeft = "auto"; table.style.marginRight = "auto"; }
-      else if (tblAlign === "right") { table.style.marginLeft = "auto"; table.style.marginRight = "0"; }
-      else { table.style.marginLeft = ""; table.style.marginRight = ""; }
+      if (tblAlign === "center") { table.style.marginLeft = "auto"; table.style.marginRight = "auto"; table.setAttribute("data-tbl-jc", "center"); }
+      else if (tblAlign === "right") { table.style.marginLeft = "auto"; table.style.marginRight = "0"; table.setAttribute("data-tbl-jc", "right"); }
+      else { table.style.marginLeft = ""; table.style.marginRight = ""; table.removeAttribute("data-tbl-jc"); }
 
       if (rowH > 0) row.style.height = rowH + "px";
       else row.style.height = "";
@@ -230,7 +231,7 @@ export function TablePropsModal({ c, onClose }: { c: AppCtx; onClose: () => void
         }
       }
 
-      if (cellBg) cell.style.backgroundColor = cellBg;
+      cell.style.backgroundColor = cellBg.trim() ? cellBg : "";
       cell.style.verticalAlign = cellVa;
       cell.style.padding = Math.max(0, cellPad) + "px";
     });
@@ -341,11 +342,18 @@ export function TableSortModal({ c, onClose }: { c: AppCtx; onClose: () => void 
       return sa.localeCompare(sb, "ru");
     };
 
+    const grid = buildCellGrid(table);
+    const cellTextAt = (tr: HTMLTableRowElement, col: number): string => {
+      const rIdx = grid.rows.indexOf(tr);
+      if (rIdx < 0) return (tr.cells[col]?.textContent ?? "").trim();
+      const hit = grid.list.find((p) => rIdx >= p.r0 && rIdx <= p.r1 && col >= p.c0 && col <= p.c1);
+      return (hit?.cell.textContent ?? "").trim();
+    };
     c.ed.batch(() => {
       sortable.sort((ra, rb) => {
         for (const k of keys) {
-          const ta = (ra.cells[k.col]?.textContent ?? "").trim();
-          const tbTxt = (rb.cells[k.col]?.textContent ?? "").trim();
+          const ta = cellTextAt(ra, k.col);
+          const tbTxt = cellTextAt(rb, k.col);
           const d = cmp(ta, tbTxt, k.type);
           if (d !== 0) return k.dir === "asc" ? d : -d;
         }
@@ -425,9 +433,11 @@ export function TableFormulaModal({ c, onClose }: { c: AppCtx; onClose: () => vo
     const pos = grid.byCell.get(cell);
     if (!pos) return;
     const nums: number[] = [];
+    const seen = new Set<HTMLElement>();
     const pick = (r: number, cc: number) => {
       const target = grid.list.find((p) => r >= p.r0 && r <= p.r1 && cc >= p.c0 && cc <= p.c1)?.cell;
-      if (!target || target === cell) return;
+      if (!target || target === cell || seen.has(target)) return;
+      seen.add(target);
       const raw = (target.textContent ?? "").replace(/\s/g, "").replace(",", ".");
       const n = parseFloat(raw);
       if (Number.isFinite(n)) nums.push(n);

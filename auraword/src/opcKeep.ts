@@ -50,18 +50,63 @@ export function resolveTarget(sourceDir: string, target: string): string {
 }
 const relsPathOf = (part: string) => `${dirOf(part)}_rels/${part.slice(part.lastIndexOf("/") + 1)}.rels`;
 
+const decodeXmlAttr = (s: string) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'");
+const readXmlAttr = (tag: string, name: string): string | undefined => {
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  return m ? decodeXmlAttr(m[1] ?? m[2] ?? "") : undefined;
+};
+
 function parseRels(xml: string): { id: string; type: string; target: string; external: boolean }[] {
   const out: { id: string; type: string; target: string; external: boolean }[] = [];
-  for (const m of xml.matchAll(/<Relationship\b[^>]*>/g)) {
-    const a = (n: string) => new RegExp(`\\b${n}="([^"]*)"`).exec(m[0])?.[1] ?? "";
-    out.push({ id: a("Id"), type: a("Type"), target: a("Target").replace(/&amp;/g, "&"), external: a("TargetMode") === "External" });
+  if (typeof DOMParser !== "undefined") {
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    if (!doc.getElementsByTagName("parsererror").length) {
+      for (const el of Array.from(doc.getElementsByTagNameNS("*", "Relationship"))) {
+        out.push({
+          id: el.getAttribute("Id") ?? "",
+          type: el.getAttribute("Type") ?? "",
+          target: el.getAttribute("Target") ?? "",
+          external: (el.getAttribute("TargetMode") ?? "").toLowerCase() === "external",
+        });
+      }
+      return out;
+    }
+  }
+  for (const m of xml.matchAll(/<(?:\w+:)?Relationship\b[^>]*>/g)) {
+    const tag = m[0];
+    out.push({
+      id: readXmlAttr(tag, "Id") ?? "",
+      type: readXmlAttr(tag, "Type") ?? "",
+      target: readXmlAttr(tag, "Target") ?? "",
+      external: (readXmlAttr(tag, "TargetMode") ?? "").toLowerCase() === "external",
+    });
   }
   return out;
 }
 function parseContentTypes(xml: string): { over: Map<string, string>; def: Map<string, string> } {
   const over = new Map<string, string>(), def = new Map<string, string>();
-  for (const m of xml.matchAll(/<Override\b[^>]*>/g)) { const p = /PartName="([^"]*)"/.exec(m[0])?.[1], t = /ContentType="([^"]*)"/.exec(m[0])?.[1]; if (p && t) over.set(p.replace(/^\//, ""), t); }
-  for (const m of xml.matchAll(/<Default\b[^>]*>/g)) { const e = /Extension="([^"]*)"/.exec(m[0])?.[1], t = /ContentType="([^"]*)"/.exec(m[0])?.[1]; if (e && t) def.set(e.toLowerCase(), t); }
+  if (typeof DOMParser !== "undefined") {
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    if (!doc.getElementsByTagName("parsererror").length) {
+      for (const el of Array.from(doc.getElementsByTagNameNS("*", "Override"))) {
+        const p = el.getAttribute("PartName"), t = el.getAttribute("ContentType");
+        if (p && t) over.set(p.replace(/^\//, ""), t);
+      }
+      for (const el of Array.from(doc.getElementsByTagNameNS("*", "Default"))) {
+        const e = el.getAttribute("Extension"), t = el.getAttribute("ContentType");
+        if (e && t) def.set(e.toLowerCase(), t);
+      }
+      return { over, def };
+    }
+  }
+  for (const m of xml.matchAll(/<(?:\w+:)?Override\b[^>]*>/g)) {
+    const p = readXmlAttr(m[0], "PartName"), t = readXmlAttr(m[0], "ContentType");
+    if (p && t) over.set(p.replace(/^\//, ""), t);
+  }
+  for (const m of xml.matchAll(/<(?:\w+:)?Default\b[^>]*>/g)) {
+    const e = readXmlAttr(m[0], "Extension"), t = readXmlAttr(m[0], "ContentType");
+    if (e && t) def.set(e.toLowerCase(), t);
+  }
   return { over, def };
 }
 
@@ -97,7 +142,7 @@ export async function collectKept(zip: JSZip, opaque: OpaqueObject[] = []): Prom
       const abs = resolveTarget(baseDir, r.target);
       if (abs === "word/theme/theme1.xml") {
         const tf = zip.file(abs);
-        if (tf && /name="AuraWord Office"/.test(await tf.async("string"))) { seen.add(abs); continue; }
+        if (tf && /\bname\s*=\s*["']AuraWord Office["']/.test(await tf.async("string"))) { seen.add(abs); continue; }
       }
       if (await take(abs)) res.rels.push({ scope, type: r.type, path: abs, target: scope === "root" ? abs : abs.startsWith("word/") ? abs.slice(5) : "../" + abs });
     }
@@ -181,15 +226,29 @@ export function describeLost(lost: string[]): string {
 /** Preserve source word/styles.xml (docDefaults, latentStyles, basedOn, table/list/custom styles),
  *  appending only fallback w:style definitions whose w:styleId is not already present. */
 export function mergeStylesXml(sourceXml: string | undefined, fallbackXml: string): string {
-  if (!sourceXml || !/<w:styles\b/.test(sourceXml) || !/<\/w:styles>/.test(sourceXml)) return fallbackXml;
+  if (!sourceXml) return fallbackXml;
+  const open = /<(\w+:)?styles\b/.exec(sourceXml);
+  if (!open) return fallbackXml;
+  const pfx = open[1] ?? "";
+  const closeTag = `</${pfx}styles>`;
+  const idx = sourceXml.lastIndexOf(closeTag);
+  if (idx < 0) return fallbackXml;
   const existingIds = new Set<string>();
-  for (const m of sourceXml.matchAll(/<w:style\b[^>]*\bw:styleId="([^"]+)"/g)) existingIds.add(m[1]);
+  const styleTagRe = new RegExp(`<${pfx}style\\b[^>]*>`, "g");
+  for (const m of sourceXml.matchAll(styleTagRe)) {
+    const id = readXmlAttr(m[0], pfx ? `${pfx}styleId` : "styleId") ?? readXmlAttr(m[0], "w:styleId") ?? readXmlAttr(m[0], "styleId");
+    if (id) existingIds.add(id);
+  }
   const extras: string[] = [];
-  for (const m of fallbackXml.matchAll(/<w:style\b[^>]*\bw:styleId="([^"]+)"[\s\S]*?<\/w:style>/g)) {
-    if (!existingIds.has(m[1])) extras.push(m[0]);
+  for (const m of fallbackXml.matchAll(/<w:style\b[^>]*>[\s\S]*?<\/w:style>/g)) {
+    const openTag = /<w:style\b[^>]*>/.exec(m[0])?.[0] ?? "";
+    const id = readXmlAttr(openTag, "w:styleId");
+    if (id && !existingIds.has(id)) {
+      const adapted = pfx === "w:" ? m[0] : m[0].replace(/<(\/?)w:/g, `<$1${pfx}`).replace(/\bw:/g, pfx);
+      extras.push(adapted);
+    }
   }
   if (!extras.length) return sourceXml;
-  const idx = sourceXml.lastIndexOf("</w:styles>");
   return sourceXml.slice(0, idx) + extras.join("") + sourceXml.slice(idx);
 }
 

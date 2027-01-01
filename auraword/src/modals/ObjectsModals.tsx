@@ -61,10 +61,23 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
     setHue(pick(/hue-rotate\((-?\d+)deg\)/, 0));
     setGray(pick(/grayscale\((\d+)%\)/, 0));
     setSepia(pick(/sepia\((\d+)%\)/, 0));
+    setShadow(/drop-shadow\(\s*3px\s+4px/i.test(f));
+    setGlow(/drop-shadow\(\s*0\s+0\s+10px/i.test(f));
     setOpacity(Math.round((parseFloat(img.style.opacity || "1") || 1) * 100));
     const cp = /inset\(([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%\)/.exec(img.style.clipPath || "");
     if (cp) { setCropT(+cp[1]); setCropR(+cp[2]); setCropB(+cp[3]); setCropL(+cp[4]); }
-    setWrap((img.getAttribute("data-wrap") as typeof wrap) || (img.style.float === "left" ? "left" : img.style.float === "right" ? "right" : "inline"));
+    const br = /^([\d.]+)%/.exec(img.style.borderRadius || "");
+    if (br) setRadius(+br[1]);
+    const rawWrap = (img.getAttribute("data-wrap") || "").toLowerCase();
+    const mappedWrap: typeof wrap = rawWrap === "infront" || rawWrap === "front" ? "front"
+      : rawWrap === "behind" ? "behind"
+      : rawWrap === "topbottom" ? "topBottom"
+      : rawWrap === "tight" ? "tight"
+      : rawWrap === "through" ? "through"
+      : rawWrap === "left" || rawWrap === "square" ? (img.style.float === "right" ? "right" : "left")
+      : rawWrap === "right" ? "right"
+      : img.style.float === "left" ? "left" : img.style.float === "right" ? "right" : "inline";
+    setWrap(mappedWrap);
     setSizeInfo(img.src.startsWith("data:") ? `Текущий размер: ~${Math.round((img.src.length * 0.75) / 1024)} КБ` : "Внешнее изображение");
   }, [img]);
 
@@ -308,7 +321,7 @@ export function renderChartSvg(d: ChartData, W = 540, H = 300): string {
   if (d.title) parts.push(`<text x="${W / 2}" y="22" text-anchor="middle" font-family="Calibri,Arial,sans-serif" font-size="14" font-weight="700" fill="#222">${esc(d.title)}</text>`);
 
   if (d.kind === "pie" || d.kind === "doughnut") {
-    const vals = d.series[0]?.values ?? [];
+    const vals = (d.series[0]?.values ?? []).map((v) => (Number.isFinite(v) ? v : 0));
     const sum = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1;
     const cx = W / 2, cy = padT + plotH / 2, r = Math.min(plotW, plotH) / 2 - 8;
     let ang = -Math.PI / 2;
@@ -477,9 +490,13 @@ export function ChartModal({ c, editEl, onClose }: { c: AppCtx; editEl?: HTMLEle
               <th style={{ border: "1px solid #ddd", padding: 3 }}>Категория</th>
               {data.series.map((s, si) => (
                 <th key={si} style={{ border: "1px solid #ddd", padding: 3 }}>
-                  <input className="inp" style={{ width: 90, padding: "2px 4px" }} value={s.name} onChange={(e) => setData({ ...data, series: data.series.map((x, k) => (k === si ? { ...x, name: e.target.value } : x)) })} />
+                  <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                    <input className="inp" style={{ width: 82, padding: "2px 4px" }} value={s.name} onChange={(e) => setData({ ...data, series: data.series.map((x, k) => (k === si ? { ...x, name: e.target.value } : x)) })} />
+                    {data.series.length > 1 && <button type="button" className="ib" title="Удалить серию" aria-label={`Удалить серию ${s.name}`} onClick={() => setData({ ...data, series: data.series.filter((_, k) => k !== si) })}><Icon name="close" size={11} /></button>}
+                  </div>
                 </th>
               ))}
+              <th style={{ border: "1px solid #ddd", padding: 3, width: 24 }} />
             </tr>
           </thead>
           <tbody>
@@ -487,8 +504,11 @@ export function ChartModal({ c, editEl, onClose }: { c: AppCtx; editEl?: HTMLEle
               <tr key={ci}>
                 <td style={{ border: "1px solid #ddd", padding: 3 }}><input className="inp" style={{ width: "100%", padding: "2px 4px" }} value={cat} onChange={(e) => setData({ ...data, categories: data.categories.map((x, k) => (k === ci ? e.target.value : x)) })} /></td>
                 {data.series.map((s, si) => (
-                  <td key={si} style={{ border: "1px solid #ddd", padding: 3 }}><input className="inp" type="number" style={{ width: 70, padding: "2px 4px" }} value={s.values[ci] ?? 0} onChange={(e) => setData({ ...data, series: data.series.map((x, k) => (k === si ? { ...x, values: x.values.map((v, j) => (j === ci ? +e.target.value : v)) } : x)) })} /></td>
+                  <td key={si} style={{ border: "1px solid #ddd", padding: 3 }}><input className="inp" type="number" style={{ width: 70, padding: "2px 4px" }} value={Number.isFinite(s.values[ci]) ? s.values[ci] : 0} onChange={(e) => { const n = parseFloat(e.target.value); const val = Number.isFinite(n) ? n : 0; setData({ ...data, series: data.series.map((x, k) => (k === si ? { ...x, values: x.values.map((v, j) => (j === ci ? val : v)) } : x)) }); }} /></td>
                 ))}
+                <td style={{ border: "1px solid #ddd", padding: 2, textAlign: "center" }}>
+                  {data.categories.length > 1 && <button type="button" className="ib" title="Удалить категорию" aria-label={`Удалить категорию ${cat}`} onClick={() => setData({ ...data, categories: data.categories.filter((_, k) => k !== ci), series: data.series.map((s) => ({ ...s, values: s.values.filter((_, k) => k !== ci) })) })}><Icon name="trash" size={11} /></button>}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -568,13 +588,17 @@ export function InkCanvasModal({ c, onClose }: { c: AppCtx; onClose: () => void 
     drawingRef.current = null;
   };
 
+  const replayTimerRef = useRef<number | null>(null);
+  useEffect(() => () => { if (replayTimerRef.current !== null) window.clearTimeout(replayTimerRef.current); }, []);
   const replay = () => {
     if (!strokes.length) return;
+    if (replayTimerRef.current !== null) window.clearTimeout(replayTimerRef.current);
     let i = 0;
     const step = () => {
       i++;
       redraw(strokes.slice(0, i));
-      if (i < strokes.length) setTimeout(step, 280);
+      if (i < strokes.length) replayTimerRef.current = window.setTimeout(step, 280);
+      else replayTimerRef.current = null;
     };
     step();
   };
@@ -610,6 +634,7 @@ export function InkCanvasModal({ c, onClose }: { c: AppCtx; onClose: () => void 
   const insert = () => {
     const cv = cvRef.current;
     if (!cv) return;
+    if (!strokes.length) { c.toast("Сначала нарисуйте хотя бы один штрих"); return; }
     const url = cv.toDataURL("image/png");
     c.ed.insertHTML(`<div class="aw-ink" contenteditable="false" style="margin:6px 0"><img src="${url}" alt="Рукописный фрагмент" style="max-width:100%;border:1px solid #eef0f3"></div><p><br></p>`);
     c.ed.bump();
@@ -664,9 +689,10 @@ export function IconsGalleryModal({ c, onClose }: { c: AppCtx; onClose: () => vo
   const [color, setColor] = useState("#185abd");
   const filtered = OFFICE_ICONS.filter((i) => i.name.toLowerCase().includes(q.toLowerCase()));
   const insert = (ic: { name: string; d: string }) => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ic.d}"/></svg>`;
+    const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(color) ? color : "#185abd";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="${safeColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ic.d}"/></svg>`;
     const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-    c.ed.insertHTML(`<img src="${url}" alt="${ic.name}" style="width:48px;height:48px;vertical-align:middle">&nbsp;`);
+    c.ed.insertHTML(`<img src="${url}" alt="${esc(ic.name)}" style="width:48px;height:48px;vertical-align:middle">&nbsp;`);
     c.ed.bump();
     onClose();
   };

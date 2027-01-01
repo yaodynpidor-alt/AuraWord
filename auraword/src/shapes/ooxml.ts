@@ -203,6 +203,45 @@ const ch = (e: Element | null | undefined, n: string) => (e ? Array.from(e.child
 const att = (e: Element | null | undefined, n: string) => e?.getAttribute(n) ?? null;
 export interface Placement { margins: { l: number; t: number }; contentW: number; contentH: number }
 const px = (v: string | null) => (v ? Math.round(+v / PX_EMU) : 0);
+const PRST_CLR: Record<string, string> = {
+  black: "#000000", white: "#ffffff", red: "#ff0000", green: "#008000", blue: "#0000ff", yellow: "#ffff00", cyan: "#00ffff", magenta: "#ff00ff",
+  gray: "#808080", grey: "#808080", darkGray: "#a9a9a9", dkGray: "#a9a9a9", lightGray: "#d3d3d3", ltGray: "#d3d3d3", silver: "#c0c0c0",
+  navy: "#000080", orange: "#ffa500", purple: "#800080", brown: "#a52a2a", teal: "#008080", olive: "#808000", maroon: "#800000", lime: "#00ff00",
+};
+const hex6 = (v: string | null) => (v && /^[0-9a-fA-F]{6}$/.test(v) ? "#" + v.toLowerCase() : null);
+const applyMods = (hex: string, cEl: Element): string => {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const lumMod = att(ch(cEl, "lumMod"), "val"), lumOff = att(ch(cEl, "lumOff"), "val");
+  if (lumMod || lumOff) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const mx = Math.max(rn, gn, bn), mn = Math.min(rn, gn, bn), d = mx - mn;
+    let h = 0, s = 0, l = (mx + mn) / 2;
+    if (d) {
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      h = mx === rn ? (gn - bn) / d + (gn < bn ? 6 : 0) : mx === gn ? (bn - rn) / d + 2 : (rn - gn) / d + 4;
+      h /= 6;
+    }
+    if (lumMod) l *= +lumMod / 100000;
+    if (lumOff) l += +lumOff / 100000;
+    l = Math.max(0, Math.min(1, l));
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    const f = (t: number) => {
+      const u = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
+      if (u < 1 / 6) return p + (q - p) * 6 * u;
+      if (u < 1 / 2) return q;
+      if (u < 2 / 3) return p + (q - p) * (2 / 3 - u) * 6;
+      return p;
+    };
+    r = Math.round(f(h + 1 / 3) * 255); g = Math.round(f(h) * 255); b = Math.round(f(h - 1 / 3) * 255);
+  }
+  const shade = att(ch(cEl, "shade"), "val");
+  if (shade) { const f = +shade / 100000; r = Math.round(r * f); g = Math.round(g * f); b = Math.round(b * f); }
+  const tint = att(ch(cEl, "tint"), "val");
+  if (tint) { const f = +tint / 100000; r = Math.round(255 - (255 - r) * f); g = Math.round(255 - (255 - g) * f); b = Math.round(255 - (255 - b) * f); }
+  const cl = (v: number) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0");
+  return "#" + cl(r) + cl(g) + cl(b);
+};
 const colorOf = (fillParent: Element | undefined): { color: string; alpha: number } | "none" | null => {
   if (!fillParent) return null;
   if (ch(fillParent, "noFill")) return "none";
@@ -211,12 +250,16 @@ const colorOf = (fillParent: Element | undefined): { color: string; alpha: numbe
   const gs = gf ? ch(ch(gf, "gsLst"), "gs") : undefined;
   const holder = sf ?? gs;
   if (!holder) return null;
-  const c = ch(holder, "srgbClr"); const v = att(c, "val");
-  const al = c ? att(ch(c, "alpha"), "val") : null;
-  if (v) return { color: "#" + v.toLowerCase(), alpha: al ? +al / 1000 : 100 };
+  const c = ch(holder, "srgbClr"); const hv = hex6(att(c, "val"));
+  if (c && hv) { const al = att(ch(c, "alpha"), "val"); return { color: applyMods(hv, c), alpha: al ? +al / 1000 : 100 }; }
+  const sys = ch(holder, "sysClr"); const svLast = hex6(att(sys, "lastClr"));
+  if (sys && svLast) { const al = att(ch(sys, "alpha"), "val"); return { color: applyMods(svLast, sys), alpha: al ? +al / 1000 : 100 }; }
+  const pr = ch(holder, "prstClr"); const pv = att(pr, "val");
+  if (pr && pv && PRST_CLR[pv]) { const al = att(ch(pr, "alpha"), "val"); return { color: applyMods(PRST_CLR[pv], pr), alpha: al ? +al / 1000 : 100 }; }
   const sc = ch(holder, "schemeClr"); const sv = att(sc, "val");
   const SCHEME: Record<string, string> = { accent1: "#4472c4", accent2: "#ed7d31", accent3: "#a5a5a5", accent4: "#ffc000", accent5: "#5b9bd5", accent6: "#70ad47", tx1: "#000000", bg1: "#ffffff", dk1: "#000000", lt1: "#ffffff", tx2: "#44546a", bg2: "#e7e6e6" };
-  return sv ? { color: SCHEME[sv] ?? "#4472c4", alpha: 100 } : null;
+  if (sc && sv) { const al = att(ch(sc, "alpha"), "val"); return { color: applyMods(SCHEME[sv] ?? "#4472c4", sc), alpha: al ? +al / 1000 : 100 }; }
+  return null;
 };
 function parseWsp(wsp: Element, textHtml: (txbxContent: Element) => string, dx = 0, dy = 0): { props: Partial<ShapeProps>; html: string } | null {
   const sp = ch(wsp, "spPr"); if (!sp) return null;
@@ -229,16 +272,17 @@ function parseWsp(wsp: Element, textHtml: (txbxContent: Element) => string, dx =
     if (list.length > 1 && path && Array.from(path.children).every((c) => ["moveTo", "lnTo"].includes(ln(c)))) { prst = "custom"; pts = list.map((q) => `${px(att(q, "x"))},${px(att(q, "y"))}`).join(" "); } else prst = "rect";
   }
   const fill = colorOf(sp); const lnE = ch(sp, "ln"); const line = lnE ? colorOf(lnE) : null;
+  const isTxBox = att(ch(wsp, "cNvSpPr"), "txBox") === "1";
   const d: Partial<ShapeProps> = {
     prst, x: px(att(off, "x")) + dx, y: px(att(off, "y")) + dy, w: Math.max(1, px(att(ext, "cx"))), h: Math.max(1, px(att(ext, "cy"))),
     rot: xf?.getAttribute("rot") ? Math.round((+xf.getAttribute("rot")! / 60000) * 100) / 100 : 0, flipH: xf?.getAttribute("flipH") === "1", flipV: xf?.getAttribute("flipV") === "1", pts,
-    fill: fill === "none" ? "none" : fill ? fill.color : prst === "line" || isLinePrst(prst) ? "none" : "#4472c4", opacity: fill && fill !== "none" ? fill.alpha : 100,
-    line: line === "none" ? "none" : line ? line.color : "#2f528f", lw: lnE?.getAttribute("w") ? +lnE.getAttribute("w")! / 12700 : 1,
+    fill: fill === "none" ? "none" : fill ? fill.color : prst === "line" || isLinePrst(prst) || isTxBox ? "none" : "#4472c4", opacity: fill && fill !== "none" ? fill.alpha : 100,
+    line: line === "none" ? "none" : line ? line.color : isTxBox ? "none" : "#2f528f", lw: lnE?.getAttribute("w") ? +lnE.getAttribute("w")! / 12700 : 1,
     dash: ({ dash: "dash", sysDash: "dash", sysDot: "dot", dot: "dot" } as Record<string, string>)[att(ch(lnE, "prstDash"), "val") ?? ""] ?? "solid",
     head: ({ triangle: "triangle", arrow: "open", stealth: "triangle", oval: "oval", diamond: "diamond" } as Record<string, string>)[att(ch(lnE, "headEnd"), "type") ?? ""] ?? "none",
     tail: ({ triangle: "triangle", arrow: "open", stealth: "triangle", oval: "oval", diamond: "diamond" } as Record<string, string>)[att(ch(lnE, "tailEnd"), "type") ?? ""] ?? "none",
     shadow: !!ch(ch(sp, "effectLst"), "outerShdw"),
-    name: att(ch(wsp, "cNvPr"), "name") ?? "", tx: att(ch(wsp, "cNvSpPr"), "txBox") === "1",
+    name: att(ch(wsp, "cNvPr"), "name") ?? "", tx: isTxBox,
   };
   const sc = ch(sp, "scene3d"), s3 = ch(sp, "sp3d");
   if (sc || s3) {
@@ -283,7 +327,7 @@ const attrs = (p: Partial<ShapeProps>) => { const el = document.createElement("d
 /** <w:drawing> containing wps:wsp / wpg:wgp  →  HTML of an aw-shape (null when the drawing is not a shape) */
 export function shapeFromDrawing(drawing: Element, textHtml: (txbxContent: Element) => string, place: Placement, z: number): string | null {
   const all = Array.from(drawing.getElementsByTagName("*"));
-  const wgp = all.find((e) => ln(e) === "wgp"), wsp = all.find((e) => ln(e) === "wsp");
+  const wgp = all.find((e) => ln(e) === "wgp" || ln(e) === "wpc"), wsp = all.find((e) => ln(e) === "wsp");
   if (!wsp && !wgp) return null;
   const host = ch(drawing, "anchor") ?? ch(drawing, "inline"); if (!host) return null;
   const ext = ch(host, "extent");
@@ -308,16 +352,44 @@ export function shapeFromDrawing(drawing: Element, textHtml: (txbxContent: Eleme
   const holder = attrs({});
   if (wgp) {
     const gx = ch(ch(wgp, "grpSpPr"), "xfrm"); const gext = ch(gx, "ext"); const cext = ch(gx, "chExt"), coff = ch(gx, "chOff");
-    const W = px(att(gext, "cx")), H = px(att(gext, "cy"));
-    const sx = cext && +att(cext, "cx")! ? W / px(att(cext, "cx")) : 1, sy = cext && +att(cext, "cy")! ? H / px(att(cext, "cy")) : 1;
+    const W = px(att(gext, "cx")) || px(att(ext, "cx")), H = px(att(gext, "cy")) || px(att(ext, "cy"));
+    const cxPx = px(att(cext, "cx")), cyPx = px(att(cext, "cy"));
+    const sx = cxPx > 0 ? W / cxPx : 1, sy = cyPx > 0 ? H / cyPx : 1;
     writeShape(holder, { prst: "group", x, y, w: W, h: H, wrap: wrap === "inline" ? "inline" : wrap, z, name: att(ch(host, "docPr"), "name") ?? "Группа" });
     holder.classList.add("aw-group");
     let n = 0;
-    for (const k of Array.from(wgp.children).filter((c) => ln(c) === "wsp")) {
-      const r = parseWsp(k, textHtml, -px(att(coff, "x")), -px(att(coff, "y"))); if (!r) continue;
-      const c = attrs({ ...r.props, x: Math.round((r.props.x ?? 0) * sx), y: Math.round((r.props.y ?? 0) * sy), w: Math.round((r.props.w ?? 10) * sx), h: Math.round((r.props.h ?? 10) * sy), wrap: "front", z: z + ++n });
-      c.dataset.html = r.html; holder.appendChild(c);
-    }
+    const collect = (container: Element, baseX: number, baseY: number, scaleX: number, scaleY: number, chOffX: number, chOffY: number) => {
+      for (const k of Array.from(container.children)) {
+        const tag = ln(k);
+        if (tag === "wsp") {
+          const r = parseWsp(k, textHtml, -chOffX, -chOffY);
+          if (!r) continue;
+          const c = attrs({
+            ...r.props,
+            x: Math.round(baseX + (r.props.x ?? 0) * scaleX),
+            y: Math.round(baseY + (r.props.y ?? 0) * scaleY),
+            w: Math.max(1, Math.round((r.props.w ?? 10) * scaleX)),
+            h: Math.max(1, Math.round((r.props.h ?? 10) * scaleY)),
+            wrap: "front",
+            z: z + ++n,
+          });
+          c.dataset.html = r.html;
+          holder.appendChild(c);
+        } else if (tag === "wgp") {
+          const subXf = ch(ch(k, "grpSpPr"), "xfrm");
+          const subOff = ch(subXf, "off"), subExt = ch(subXf, "ext");
+          const subChOff = ch(subXf, "chOff"), subChExt = ch(subXf, "chExt");
+          const subW = px(att(subExt, "cx")), subH = px(att(subExt, "cy"));
+          const subChW = px(att(subChExt, "cx")), subChH = px(att(subChExt, "cy"));
+          const nx = baseX + (px(att(subOff, "x")) - chOffX) * scaleX;
+          const ny = baseY + (px(att(subOff, "y")) - chOffY) * scaleY;
+          const nsx = scaleX * (subW > 0 && subChW > 0 ? subW / subChW : 1);
+          const nsy = scaleY * (subH > 0 && subChH > 0 ? subH / subChH : 1);
+          collect(k, nx, ny, nsx, nsy, px(att(subChOff, "x")), px(att(subChOff, "y")));
+        }
+      }
+    };
+    collect(wgp, 0, 0, sx, sy, px(att(coff, "x")), px(att(coff, "y")));
   } else {
     const r = parseWsp(wsp!, textHtml); if (!r) return null;
     Object.assign(r.props, { x, y, wrap, z, w: r.props.w || px(att(ext, "cx")), h: r.props.h || px(att(ext, "cy")), alt: att(ch(host, "docPr"), "descr") ?? "" });

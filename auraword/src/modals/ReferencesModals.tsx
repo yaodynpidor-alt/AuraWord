@@ -368,9 +368,17 @@ export function BookmarksModal({ c, onClose }: { c: AppCtx; onClose: () => void 
   const raw = Array.from(root?.querySelectorAll<HTMLElement>("a[data-bm]") ?? []).filter((el) => showHidden || !el.hasAttribute("data-bm-hidden"));
   const list = sortBy === "name" ? [...raw].sort((a, b) => (a.dataset.bm || "").localeCompare(b.dataset.bm || "", "ru")) : raw;
 
+  const normalizeBm = (raw: string): string => {
+    const cleaned = raw.trim().replace(/[^\p{L}\p{N}_]/gu, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+    if (!cleaned) return "";
+    const prefixed = /^[\p{L}_]/u.test(cleaned) ? cleaned : "_" + cleaned;
+    return prefixed.slice(0, 40);
+  };
   const add = () => {
-    const clean = name.trim().replace(/\s+/g, "_");
-    if (!clean) return;
+    const clean = normalizeBm(name);
+    if (!clean) { c.toast("Введите корректное имя закладки (буквы, цифры, _)"); return; }
+    const existing = new Set(Array.from(root?.querySelectorAll<HTMLElement>("a[data-bm]") ?? []).map((el) => (el.dataset.bm || "").toLowerCase()));
+    if (existing.has(clean.toLowerCase())) { c.toast(`Закладка «${clean}» уже существует`); return; }
     c.ed.insertHTML(`<a data-bm="${escA(clean)}" id="bm-${escA(clean)}" class="bm">\u200b</a>`);
     setName("");
     c.ed.bump();
@@ -380,7 +388,7 @@ export function BookmarksModal({ c, onClose }: { c: AppCtx; onClose: () => void 
   return (
     <ModalFrame title="Закладки" onClose={onClose} width={440} footer={<><button className="btn" disabled={!list.length} onClick={() => { list.forEach((b) => b.remove()); c.ed.bump(); setTick((t) => t + 1); }}>Удалить все</button><div style={{ flex: 1 }} /><button className="btn" onClick={onClose}>Закрыть</button></>}>
       <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-        <input className="inp" style={{ flex: 1 }} placeholder="Имя новой закладки" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="inp" style={{ flex: 1 }} placeholder="Имя новой закладки" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
         <button className="btn primary" onClick={add}>Добавить</button>
       </div>
       <div style={{ display: "flex", gap: 12, fontSize: 12, marginBottom: 8 }}>
@@ -389,11 +397,11 @@ export function BookmarksModal({ c, onClose }: { c: AppCtx; onClose: () => void 
         <label><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Скрытые</label>
       </div>
       <div style={{ border: "1px solid #d9dee5", borderRadius: 4, maxHeight: 220, overflowY: "auto" }}>
-        {list.length === 0 ? <div style={{ padding: 10, fontSize: 12, color: "#666" }}>Закладок пока нет.</div> : list.map((b) => (
-          <div key={b.id || b.dataset.bm} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", borderBottom: "1px solid #eef0f3", fontSize: 12 }}>
+        {list.length === 0 ? <div style={{ padding: 10, fontSize: 12, color: "#666" }}>Закладок пока нет.</div> : list.map((b, idx) => (
+          <div key={`${b.id || b.dataset.bm || "bm"}-${idx}`} style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 8px", borderBottom: "1px solid #eef0f3", fontSize: 12 }}>
             <span style={{ flex: 1 }}>{b.dataset.bm}</span>
             <button className="btn" style={{ padding: "2px 6px", fontSize: 11 }} onClick={() => { b.scrollIntoView({ block: "center" }); onClose(); }}>Перейти</button>
-            <button className="ib" onClick={() => { b.remove(); c.ed.bump(); setTick((t) => t + 1); }}><Icon name="trash" size={12} /></button>
+            <button className="ib" aria-label={`Удалить закладку ${b.dataset.bm}`} onClick={() => { b.remove(); c.ed.bump(); setTick((t) => t + 1); }}><Icon name="trash" size={12} /></button>
           </div>
         ))}
       </div>

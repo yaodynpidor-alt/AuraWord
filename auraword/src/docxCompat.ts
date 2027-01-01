@@ -183,19 +183,27 @@ export async function validateDocxPackage(zip: JSZip): Promise<ValidationResult>
   if (!allPaths.has("_rels/.rels")) errors.push("Отсутствует _rels/.rels");
   if (!allPaths.has("word/document.xml")) errors.push("Отсутствует word/document.xml");
 
+  const readAttr = (tag: string, name: string): string | undefined => {
+    const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+    return m ? (m[1] ?? m[2] ?? "").replace(/&amp;/g, "&").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">") : undefined;
+  };
+
   // 1. Validate [Content_Types].xml uniqueness & coverage
   const defaultExts = new Set<string>();
   const overrideParts = new Set<string>();
   const ctFile = zip.file("[Content_Types].xml");
   if (ctFile) {
     const ctXml = await ctFile.async("string");
-    for (const m of ctXml.matchAll(/<Default\b[^>]*\bExtension="([^"]+)"/g)) {
-      const ext = m[1].toLowerCase();
+    for (const m of ctXml.matchAll(/<(?:\w+:)?Default\b[^>]*>/g)) {
+      const rawExt = readAttr(m[0], "Extension");
+      if (!rawExt) continue;
+      const ext = rawExt.toLowerCase();
       if (defaultExts.has(ext)) errors.push(`Дублируется Default Content-Type для расширения .${ext}`);
       defaultExts.add(ext);
     }
-    for (const m of ctXml.matchAll(/<Override\b[^>]*\bPartName="([^"]+)"/g)) {
-      const part = m[1];
+    for (const m of ctXml.matchAll(/<(?:\w+:)?Override\b[^>]*>/g)) {
+      const part = readAttr(m[0], "PartName");
+      if (!part) continue;
       if (overrideParts.has(part)) errors.push(`Дублируется Override Content-Type для части ${part}`);
       overrideParts.add(part);
       const norm = part.startsWith("/") ? part.slice(1) : part;
@@ -224,11 +232,11 @@ export async function validateDocxPackage(zip: JSZip): Promise<ValidationResult>
     const owner = ownerOfRels(relsPath);
     const xml = await zip.file(relsPath)!.async("string");
     const seenIds = new Set<string>();
-    for (const m of xml.matchAll(/<Relationship\b[^>]*>/g)) {
+    for (const m of xml.matchAll(/<(?:\w+:)?Relationship\b[^>]*>/g)) {
       const tag = m[0];
-      const id = /\bId="([^"]+)"/.exec(tag)?.[1];
-      const target = /\bTarget="([^"]+)"/.exec(tag)?.[1];
-      const extMode = /\bTargetMode="External"/i.test(tag);
+      const id = readAttr(tag, "Id");
+      const target = readAttr(tag, "Target");
+      const extMode = (readAttr(tag, "TargetMode") ?? "").toLowerCase() === "external";
       if (!id || !target) {
         errors.push(`Неполная запись Relationship в ${relsPath}`);
         continue;
@@ -252,21 +260,26 @@ export async function validateDocxPackage(zip: JSZip): Promise<ValidationResult>
   const docXml = await zip.file("word/document.xml")?.async("string");
   if (docXml) {
     const docPrIds = new Set<string>();
-    for (const m of docXml.matchAll(/<wp:docPr\b[^>]*\bid="([^"]+)"/g)) {
-      if (docPrIds.has(m[1])) errors.push(`Дублируется wp:docPr id="${m[1]}" в document.xml`);
-      docPrIds.add(m[1]);
+    for (const m of docXml.matchAll(/<(?:\w+:)?docPr\b[^>]*>/g)) {
+      const id = readAttr(m[0], "id");
+      if (!id) continue;
+      if (docPrIds.has(id)) errors.push(`Дублируется wp:docPr id="${id}" в document.xml`);
+      docPrIds.add(id);
     }
-    for (const m of docXml.matchAll(/<wp:extent\b[^>]*\bcx="([^"]+)"[^>]*\bcy="([^"]+)"/g)) {
-      const cx = Number(m[1]), cy = Number(m[2]);
+    for (const m of docXml.matchAll(/<(?:\w+:)?extent\b[^>]*>/g)) {
+      const cxStr = readAttr(m[0], "cx"), cyStr = readAttr(m[0], "cy");
+      if (cxStr === undefined || cyStr === undefined) continue;
+      const cx = Number(cxStr), cy = Number(cyStr);
       if (!Number.isFinite(cx) || !Number.isFinite(cy) || cx < 0 || cy < 0 || (cx === 0 && cy === 0)) {
-        errors.push(`Некорректный размер wp:extent cx="${m[1]}" cy="${m[2]}" в document.xml`);
+        errors.push(`Некорректный размер wp:extent cx="${cxStr}" cy="${cyStr}" в document.xml`);
       }
     }
     const svgIds = svgRelIdsByOwner.get("word/document.xml");
     if (svgIds && svgIds.size > 0) {
-      for (const m of docXml.matchAll(/<a:blip\b[^>]*\br:embed="([^"]+)"/g)) {
-        if (svgIds.has(m[1])) {
-          errors.push(`Обнаружен SVG без обязательного PNG-фоллбэка (r:embed="${m[1]}") в document.xml`);
+      for (const m of docXml.matchAll(/<(?:\w+:)?blip\b[^>]*>/g)) {
+        const embed = readAttr(m[0], "\\w+:embed") ?? readAttr(m[0], "embed");
+        if (embed && svgIds.has(embed)) {
+          errors.push(`Обнаружен SVG без обязательного PNG-фоллбэка (r:embed="${embed}") в document.xml`);
         }
       }
     }

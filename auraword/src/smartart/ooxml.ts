@@ -2,9 +2,10 @@
  * Export writes: dataModel (editable structure), layoutDef, styleDef (quickStyle), colorsDef and a cached drawing (dsp) so that
  * the graphic stays a *diagram*, never a bitmap. AuraWord additionally stores its exact model in an extLst entry for lossless round-trip.
  * Import reads data/layout/colors/quickStyle (+extent) from packages produced by Word and maps them onto the AuraWord engine. */
-import { ACCENTS, COLOR_SCHEMES, SA_STYLES, THEME, defaultModel, mkNode, schemeById, styleById, uid, type SAModel, type SANode } from "./model";
+import { ACCENTS, COLOR_SCHEMES, SA_STYLES, THEME, defaultModel, mkNode, readable, schemeById, styleById, uid, type SAModel, type SANode } from "./model";
 import { LAYOUTS, layoutById, layoutByWordId, sampleNodes, type Cat, type LayoutDef } from "./layouts";
-import { resolve, DASHES, type RItem } from "./render";
+import { resolve, DASHES, type RItem, type RText } from "./render";
+import { textBox } from "./shapes";
 
 export const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -615,6 +616,7 @@ function saEffectExtent(m: SAModel): string {
 
 type BuiltSAItem = {
   wspXml: (offX: number, offY: number) => string;
+  vmlXml: string;
   oxE: number;
   oyE: number;
   wSp: number;
@@ -623,6 +625,82 @@ type BuiltSAItem = {
   shapeName: string;
   nidDescrVal: string;
   shapeId: number;
+};
+
+const emuToTwip = (emu: number) => Math.max(1, Math.round(emu / 635));
+const emuToPt = (emu: number) => +(emu / 12700).toFixed(2);
+const vmlPathFromSvg = (d: string, ox: number, oy: number, w: number, h: number, rtl?: boolean, docW = 0, closedDefault = true): string => {
+  const subs = flatten(d);
+  if (!subs.length) return "";
+  const sx = w > 0 ? 1000 / w : 1;
+  const sy = h > 0 ? 1000 / h : 1;
+  const ptX = (xv: number) => {
+    const mapped = rtl ? docW - xv : xv;
+    return Math.round((mapped - ox) * sx);
+  };
+  const ptY = (yv: number) => Math.round((yv - oy) * sy);
+  return subs
+    .map((sub) => {
+      const p0 = sub.pts[0];
+      const cmds = [`m${ptX(p0[0])},${ptY(p0[1])}`];
+      for (let i = 1; i < sub.pts.length; i++) {
+        cmds.push(`l${ptX(sub.pts[i][0])},${ptY(sub.pts[i][1])}`);
+      }
+      if (sub.closed && closedDefault) cmds.push("x");
+      return cmds.join(" ");
+    })
+    .join(" ") + " e";
+};
+const buildVmlShape = (opts: {
+  id: number;
+  kind: string;
+  svgD: string;
+  ox: number;
+  oy: number;
+  w: number;
+  h: number;
+  oxE: number;
+  oyE: number;
+  wSp: number;
+  hSp: number;
+  rot: number;
+  fillColor: string | null;
+  lineColor: string | null;
+  lineW: number;
+  isLine: boolean;
+  rtl?: boolean;
+  docW?: number;
+  txParas?: string;
+  insetsEmu?: [number, number, number, number];
+  blipRelId?: string | null;
+}): string => {
+  const left = Math.round(opts.oxE / 635);
+  const top = Math.round(opts.oyE / 635);
+  const width = emuToTwip(opts.wSp);
+  const height = emuToTwip(opts.hSp);
+  const rotCss = opts.rot ? `;rotation:${Math.round(opts.rot)}` : "";
+  const style = `position:absolute;left:${left};top:${top};width:${width};height:${height}${rotCss}`;
+  const filledAttr = opts.blipRelId ? ' filled="t"' : opts.fillColor && !opts.isLine ? ` fillcolor="#${hex(opts.fillColor)}"` : ' filled="f"';
+  const strokedAttr = opts.lineColor ? ` strokecolor="#${hex(opts.lineColor)}" strokeweight="${Math.max(0.5, opts.lineW || 1).toFixed(2)}pt"` : ' stroked="f"';
+  const txbx = opts.txParas
+    ? `<v:textbox inset="${emuToPt(opts.insetsEmu?.[0] ?? 45720)}pt,${emuToPt(opts.insetsEmu?.[1] ?? 45720)}pt,${emuToPt(opts.insetsEmu?.[2] ?? 45720)}pt,${emuToPt(opts.insetsEmu?.[3] ?? 45720)}pt" style="mso-fit-shape-to-text:f"><w:txbxContent>${opts.txParas}</w:txbxContent></v:textbox>`
+    : "";
+  const imgFill = opts.blipRelId ? `<v:fill type="frame" r:id="${opts.blipRelId}"/>` : "";
+  const common = `id="_x0000_s${opts.id}" style="${style}"${filledAttr}${strokedAttr}`;
+  if (opts.kind === "rect" && !opts.rtl) return `<v:rect ${common}>${imgFill}${txbx}</v:rect>`;
+  if (opts.kind === "round" && !opts.rtl) return `<v:roundrect ${common} arcsize="0.14">${imgFill}${txbx}</v:roundrect>`;
+  if (opts.kind === "ellipse" && !opts.rtl) return `<v:oval ${common}>${imgFill}${txbx}</v:oval>`;
+  const vPath = vmlPathFromSvg(opts.svgD, opts.ox, opts.oy, Math.max(1, opts.w), Math.max(1, opts.h), opts.rtl, opts.docW, !opts.isLine);
+  if (vPath) return `<v:shape ${common} coordsize="1000,1000" path="${vPath}">${imgFill}${txbx}</v:shape>`;
+  return `<v:rect ${common}>${imgFill}${txbx}</v:rect>`;
+};
+const buildVmlFallbackGroup = (items: BuiltSAItem[], wE: number, hE: number, groupId: number, editAs?: "canvas"): string => {
+  const wPt = emuToPt(wE);
+  const hPt = emuToPt(hE);
+  const wTw = emuToTwip(wE);
+  const hTw = emuToTwip(hE);
+  const editAttr = editAs ? ` editas="${editAs}"` : "";
+  return `<w:pict><v:group xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:r="${NS.r}" id="_x0000_s${groupId}" style="width:${wPt}pt;height:${hPt}pt" coordorigin="0,0" coordsize="${wTw},${hTw}"${editAttr}>${items.map((it) => it.vmlXml).join("")}</v:group></w:pict>`;
 };
 
 function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, nextId?: () => number): { items: BuiltSAItem[]; wE: number; hE: number; allocId: () => number } {
@@ -641,14 +719,71 @@ function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string)
   for (const it of r.items) {
     if (hasTxItem(it) && it.s.nid && it.s.role === "child") childTxNids.add(it.s.nid);
   }
+  const nodeHasRealText = (nd: SANode): boolean =>
+    normTx(nd.text || "").length > 0 || (nd.children || []).some((c) => normTx(c.text || "").length > 0);
+  const canBeEmptyEditable = (it: (typeof r.items)[number]): boolean => {
+    const s = it.s;
+    const nid = s.nid;
+    if (hasTxItem(it) || !nid) return false;
+    const isLine = s.kind === "line" || s.role === "line";
+    if (isLine || s.noText || s.noPlaceholder || s.arrow || s.role === "accent") return false;
+    const nd = byNid.get(nid);
+    if (!nd || (nd.img && s.pic)) return false;
+    if (nodeHasRealText(nd) || childTxNids.has(nid)) return false;
+    return s.role === "node" || s.role === "child" || s.role === "label";
+  };
+  const emptyChildNids = new Set<string>();
+  for (const it of r.items) {
+    if (canBeEmptyEditable(it) && it.s.nid && it.s.role === "child") emptyChildNids.add(it.s.nid);
+  }
+  // Pick at most one editable placeholder item per empty node (preferring role="child" over role="node").
+  const emptyPlaceholderItems = new Set<(typeof r.items)[number]>();
+  const assignedEmptyNids = new Set<string>();
+  for (const it of r.items) {
+    if (!canBeEmptyEditable(it) || !it.s.nid) continue;
+    if (emptyChildNids.has(it.s.nid) && it.s.role !== "child") continue;
+    if (assignedEmptyNids.has(it.s.nid)) continue;
+    assignedEmptyNids.add(it.s.nid);
+    emptyPlaceholderItems.add(it);
+  }
   const isRealNodeText = (it: (typeof r.items)[number]): boolean => {
+    if (emptyPlaceholderItems.has(it)) return true;
     if (!hasTxItem(it) || !it.s.nid) return false;
     const nd = byNid.get(it.s.nid);
     if (!nd || it.s.role === "accent") return false;
-    if (childTxNids.has(it.s.nid) && it.s.role !== "child") return false;
-    const hasOwnText = normTx(nd.text || "").length > 0;
-    const hasBulletText = (nd.children || []).some((c) => normTx(c.text || "").length > 0);
-    return hasOwnText || hasBulletText;
+    if ((childTxNids.has(it.s.nid) || emptyChildNids.has(it.s.nid)) && it.s.role !== "child") return false;
+    return nodeHasRealText(nd);
+  };
+  const buildEmptyText = (it: (typeof r.items)[number]): RText => {
+    const s = it.s;
+    const nd = s.nid ? byNid.get(s.nid) : undefined;
+    const nt = nd?.tx ?? {};
+    const [tbx, tby, tbw, tbh] = textBox(s);
+    const fillHex = it.fill ?? it.stops?.[0]?.[1] ?? null;
+    const color = nt.color ?? (fillHex ? readable(fillHex) : "#000000");
+    const size = nt.size ? nt.size : Math.min(s.role === "label" ? 15 : s.role === "child" ? 14 : 16, Math.max(9, tbh * 0.32));
+    const ta = (nt.ta ?? s.ta ?? "c") as "l" | "c" | "r";
+    const va = (nt.va ?? s.va ?? "m") as "t" | "m" | "b";
+    return {
+      lines: [" "],
+      size,
+      color,
+      bold: !!(nt.bold ?? s.bold),
+      italic: !!nt.italic,
+      underline: !!nt.underline,
+      strike: !!nt.strike,
+      font: nt.font,
+      ta,
+      va,
+      x: tbx + tbw / 2,
+      y0: tby + tbh / 2,
+      lh: size * (nt.lh && nt.lh > 0.7 ? nt.lh : 1.18),
+      spaceAfter: Math.max(0, nt.spaceAfter ?? 0),
+      indent: Math.max(0, nt.indent ?? 0),
+      dir: nt.dir,
+      placeholder: false,
+      box: [tbx, tby, tbw, tbh],
+    };
   };
   let localShapeId = docPrId + 1;
   const allocId = () => (nextId ? nextId() : localShapeId++);
@@ -667,9 +802,11 @@ function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string)
     const shapeName = `${s.role === "line" ? "Connector" : s.role === "accent" ? "Accent" : s.role === "conn" ? "Arrow" : "Shape"} ${shapeId}`;
     const oxE = e(ox), oyE = e(oy), wSp = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(w)), hSp = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(h));
     const isLine = s.kind === "line" || s.role === "line";
-    const t = it.text;
-    const hasTx = hasTxItem(it);
+    const isEmptyEditable = emptyPlaceholderItems.has(it);
+    const t = hasTxItem(it) ? it.text : isEmptyEditable ? buildEmptyText(it) : null;
+    const hasTx = !!t && (hasTxItem(it) || isEmptyEditable);
     let txbx = "";
+    let txParas = "";
     let lIns = 45720, tIns = 45720, rIns = 45720, bIns = 45720;
     let tbX = 0;
     if (hasTx && t) {
@@ -693,8 +830,8 @@ function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string)
       if (t.size) { const hp = Math.max(2, Math.round(t.size * 1.5)); rPrParts.push(`<w:sz w:val="${hp}"/><w:szCs w:val="${hp}"/>`); }
       if (t.underline) rPrParts.push('<w:u w:val="single"/>');
       const rPr = rPrParts.length ? `<w:rPr>${rPrParts.join("")}</w:rPr>` : "";
-      const paras = t.lines.map((line) => `<w:p>${pPr}${line ? `<w:r>${rPr}<w:t xml:space="preserve">${X(line)}</w:t></w:r>` : ""}</w:p>`).join("");
-      txbx = `<wps:txbx><w:txbxContent>${paras}</w:txbxContent></wps:txbx>`;
+      txParas = t.lines.map((line) => `<w:p>${pPr}${line ? `<w:r>${rPr}<w:t xml:space="preserve">${X(line)}</w:t></w:r>` : ""}</w:p>`).join("");
+      txbx = `<wps:txbx><w:txbxContent>${txParas}</w:txbxContent></wps:txbx>`;
     }
     const vert = t?.dir === "vert" ? "vert270" : "horz";
     const anchor = t?.va === "t" ? "t" : t?.va === "b" ? "b" : "ctr";
@@ -704,13 +841,17 @@ function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string)
     const cNvPrKind = isLine ? "<wps:cNvCnPr/>" : `<wps:cNvSpPr${isTextOnly ? ' txBox="1"' : ""}/>`;
     const nidDescrVal = hasTx ? (isRealNodeText(it) && s.nid ? `aw-nid:${s.nid}` : "aw-deco") : "";
     const nidDescr = nidDescrVal ? ` descr="${X(nidDescrVal)}"` : "";
-    // Avoid crushed text boxes inside non-rectangular/wedge/gear/arrow shapes by emitting a transparent overlay textbox at t.box.
-    const needsOverlay = hasTx && !!t && (lIns + rIns > wSp * 0.5 || tIns + bIns > hSp * 0.5);
+    const vmlFill = it.fill === null ? null : (it.fill ?? it.stops?.[0]?.[1] ?? null);
+    const vmlBlip = it.img && imgRel ? imgRel(it.img) : null;
+    // Avoid crushed or double-inset text boxes inside non-rectangular/wedge/gear/arrow/custGeom shapes by emitting a transparent rect overlay textbox at t.box.
+    const isSimpleRect = geom.startsWith('<a:prstGeom prst="rect"') || geom.startsWith('<a:prstGeom prst="roundRect"');
+    const needsOverlay = hasTx && !!t && (lIns + rIns > wSp * 0.5 || tIns + bIns > hSp * 0.5 || !isSimpleRect);
     if (needsOverlay && t) {
       const baseBodyPr = `<wps:bodyPr rot="0" spcFirstLastPara="0" vertOverflow="overflow" horzOverflow="overflow" vert="${vert}" wrap="square" lIns="45720" tIns="45720" rIns="45720" bIns="45720" numCol="1" spcCol="0" rtlCol="0" fromWordArt="0" anchor="${anchor}" anchorCtr="0" forceAA="0" compatLnSpc="1"><a:noAutofit/></wps:bodyPr>`;
       const baseCNv = isLine ? "<wps:cNvCnPr/>" : "<wps:cNvSpPr/>";
       bgItems.push({
         wspXml: (x, y) => `<wps:wsp xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wps:cNvPr id="${shapeId}" name="${X(shapeName)}"/>${baseCNv}<wps:spPr><a:xfrm${rotAttr}><a:off x="${x}" y="${y}"/><a:ext cx="${wSp}" cy="${hSp}"/></a:xfrm>${geom}${fill}${ln}${fx3d}</wps:spPr>${styleBlock}${baseBodyPr}</wps:wsp>`,
+        vmlXml: buildVmlShape({ id: shapeId, kind: s.kind, svgD: it.d, ox, oy, w, h, oxE, oyE, wSp, hSp, rot, fillColor: vmlFill, lineColor: it.line, lineW: it.lw, isLine, rtl: m.rtl, docW: m.w, blipRelId: vmlBlip }),
         oxE, oyE, wSp, hSp, isTextLayer: false, shapeName, nidDescrVal: "", shapeId,
       });
       const ovId = allocId();
@@ -722,6 +863,7 @@ function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string)
       const ovBodyPr = `<wps:bodyPr rot="0" spcFirstLastPara="0" vertOverflow="overflow" horzOverflow="overflow" vert="${vert}" wrap="square" lIns="${ovPadX}" tIns="${ovPadY}" rIns="${ovPadX}" bIns="${ovPadY}" numCol="1" spcCol="0" rtlCol="0" fromWordArt="0" anchor="${anchor}" anchorCtr="0" forceAA="0" compatLnSpc="1"><a:noAutofit/></wps:bodyPr>`;
       txItems.push({
         wspXml: (x, y) => `<wps:wsp xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wps:cNvPr id="${ovId}" name="${X(ovName)}"${nidDescr}/><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${ovW}" cy="${ovH}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr>${styleBlock}${txbx}${ovBodyPr}</wps:wsp>`,
+        vmlXml: buildVmlShape({ id: ovId, kind: "rect", svgD: "", ox: tbX, oy: t.box[1], w: t.box[2], h: t.box[3], oxE: ovX, oyE: ovY, wSp: ovW, hSp: ovH, rot: 0, fillColor: null, lineColor: null, lineW: 0, isLine: false, txParas, insetsEmu: [ovPadX, ovPadY, ovPadX, ovPadY] }),
         oxE: ovX, oyE: ovY, wSp: ovW, hSp: ovH, isTextLayer: true, shapeName: ovName, nidDescrVal, shapeId: ovId,
       });
       continue;
@@ -729,6 +871,7 @@ function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string)
     const bodyPr = `<wps:bodyPr rot="0" spcFirstLastPara="0" vertOverflow="overflow" horzOverflow="overflow" vert="${vert}" wrap="square" lIns="${lIns}" tIns="${tIns}" rIns="${rIns}" bIns="${bIns}" numCol="1" spcCol="0" rtlCol="0" fromWordArt="0" anchor="${anchor}" anchorCtr="0" forceAA="0" compatLnSpc="1"><a:noAutofit/></wps:bodyPr>`;
     const entry: BuiltSAItem = {
       wspXml: (x, y) => `<wps:wsp xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wps:cNvPr id="${shapeId}" name="${X(shapeName)}"${nidDescr}/>${cNvPrKind}<wps:spPr><a:xfrm${rotAttr}><a:off x="${x}" y="${y}"/><a:ext cx="${wSp}" cy="${hSp}"/></a:xfrm>${geom}${fill}${ln}${fx3d}</wps:spPr>${styleBlock}${txbx}${bodyPr}</wps:wsp>`,
+      vmlXml: buildVmlShape({ id: shapeId, kind: s.kind, svgD: it.d, ox, oy, w, h, oxE, oyE, wSp, hSp, rot, fillColor: vmlFill, lineColor: it.line, lineW: it.lw, isLine, rtl: m.rtl, docW: m.w, txParas: hasTx ? txParas : undefined, insetsEmu: [lIns, tIns, rIns, bIns], blipRelId: vmlBlip }),
       oxE, oyE, wSp, hSp, isTextLayer: hasTx, shapeName, nidDescrVal, shapeId,
     };
     // Keep ALL background shapes and connectors strictly behind ALL text-bearing shapes so connectors never steal mouse clicks.
@@ -737,28 +880,21 @@ function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string)
   return { items: [...bgItems, ...txItems], wE, hE, allocId };
 }
 
-/** Ungrouped, directly clickable DrawingML shapes inside a fixed borderless 1x1 table (<w:tbl>).
- *  Avoids WPS Writer's <wpg:wgp> group editing lockup AND lets MS Word/WPS/LibreOffice/ONLYOFFICE edit every block on the first click without Ungroup. */
-export function portableShapesTable(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, docLang = "ru-RU", nextId?: () => number, name?: string): string {
+/** Official [MS-ODRAWXML] inline Wordprocessing Drawing Canvas (<wpc:wpc>) wrapped in <mc:AlternateContent> with a real VML <w:pict><v:group> fallback.
+ *  Keeps all shapes together in normal paragraph flow (no 1x1 table or layoutInCell anchor hack), and allows clicking/editing individual shapes directly without Ungroup. */
+export function portableCanvasRun(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, docLang = "ru-RU", nextId?: () => number, name?: string): string {
   const { items, wE, hE, allocId } = buildSmartArtShapes(m, docPrId, imgRel, nextId);
+  const wsps = items.map((it) => it.wspXml(it.oxE, it.oyE)).join("");
+  const WPC = "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas";
   const WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
-  const prefix = name || diagramName(docPrId, docLang);
-  const wTw = Math.max(240, Math.round(wE / 635));
-  const hTw = Math.max(240, Math.round(hE / 635));
-  const jcTbl = m.wrap === "left" ? "left" : m.wrap === "right" ? "right" : "center";
-  const baseRelH = 251658240 + (docPrId % 100000) * 1024;
-  const anchorRuns = items.map((it, idx) => {
-    const dpId = allocId();
-    const relH = baseRelH + idx * 1024;
-    const descrAttr = it.nidDescrVal ? ` descr="${X(it.nidDescrVal)}"` : "";
-    const dpName = `${prefix}_s${idx + 1}`;
-    const wsp = it.wspXml(0, 0);
-    return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${relH}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${it.oxE}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${it.oyE}</wp:posOffset></wp:positionV><wp:extent cx="${it.wSp}" cy="${it.hSp}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${dpId}" name="${X(dpName)}"${descrAttr}/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPS}">${wsp}</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
-  }).join("");
-  return `<w:tbl><w:tblPr><w:tblW w:w="${wTw}" w:type="dxa"/><w:jc w:val="${jcTbl}"/><w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${wTw}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${hTw}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${wTw}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${anchorRuns}</w:p></w:tc></w:tr></w:tbl>`;
+  const canvasName = name || diagramName(docPrId, docLang);
+  const vmlGrpId = allocId();
+  const choiceDrawing = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${wE}" cy="${hE}"/>${saEffectExtent(m)}<wp:docPr id="${docPrId}" name="${X(canvasName)}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPC}"><wpc:wpc xmlns:wpc="${WPC}" xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wpc:bg><a:noFill/></wpc:bg><wpc:whole><a:ln><a:noFill/></a:ln><a:effectLst/></wpc:whole>${wsps}</wpc:wpc></a:graphicData></a:graphic></wp:inline></w:drawing>`;
+  const fallbackPict = buildVmlFallbackGroup(items, wE, hE, vmlGrpId, "canvas");
+  return `<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wpc="${WPC}" xmlns:wps="${WPS}" Requires="wpc">${choiceDrawing}</mc:Choice><mc:Fallback>${fallbackPict}</mc:Fallback></mc:AlternateContent></w:r>`;
 }
 
-/** Portable editable grouped DrawingML shapes (<wpg:wgp> / <wps:wsp>) preserving rich run formatting, real text insets, 3D/effects, and valid <wps:bodyPr>. */
+/** Portable editable grouped DrawingML shapes (<wpg:wgp> / <wps:wsp>) wrapped in <mc:AlternateContent> with a real VML <w:pict><v:group> fallback. */
 export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, docLang = "ru-RU", nextId?: () => number, name?: string): string {
   const { items, wE, hE, allocId } = buildSmartArtShapes(m, docPrId, imgRel, nextId);
   const wsps = items.map((it) => it.wspXml(it.oxE, it.oyE)).join("");
@@ -766,8 +902,10 @@ export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: str
   const WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
   const grpName = name || diagramName(docPrId, docLang);
   const grpNvId = allocId();
-  const relH = 251658240 + (docPrId % 100000) * 1024;
-  return `<w:r><w:drawing><wp:anchor distT="57150" distB="57150" distL="0" distR="0" simplePos="0" relativeHeight="${relH}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${wE}" cy="${hE}"/>${saEffectExtent(m)}<wp:wrapTopAndBottom/><wp:docPr id="${docPrId}" name="${X(grpName)}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPG}"><wpg:wgp xmlns:wpg="${WPG}" xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wpg:cNvPr id="${grpNvId}" name="${X(grpName)}"/><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="0" y="0"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></wpg:grpSpPr>${wsps}</wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+  const vmlGrpId = allocId();
+  const choiceDrawing = `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${wE}" cy="${hE}"/>${saEffectExtent(m)}<wp:docPr id="${docPrId}" name="${X(grpName)}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPG}"><wpg:wgp xmlns:wpg="${WPG}" xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wpg:cNvPr id="${grpNvId}" name="${X(grpName)}"/><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="0" y="0"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></wpg:grpSpPr>${wsps}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>`;
+  const fallbackPict = buildVmlFallbackGroup(items, wE, hE, vmlGrpId);
+  return `<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wpg="${WPG}" xmlns:wps="${WPS}" Requires="wpg">${choiceDrawing}</mc:Choice><mc:Fallback>${fallbackPict}</mc:Fallback></mc:AlternateContent></w:r>`;
 }
 /** Valid DrawingML picture run using PNG raster primary blip (optionally with asvg:svgBlip extension) for universal Word/WPS/LibreOffice/Google Docs/Pages parity. */
 export function svgFallbackDrawingRun(m: SAModel, pngRelId: string, docPrId: number, svgRelId?: string, docLang = "ru-RU", picId?: number, opts?: { name?: string; cxPx?: number; cyPx?: number }): string {
@@ -820,6 +958,92 @@ const ARROW_FROM_OOXML: Record<string, "triangle" | "open" | "oval" | "diamond">
   oval: "oval",
   diamond: "diamond",
 };
+const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const wAttr = (el: Element | null | undefined, name: string): string | null =>
+  el ? (el.getAttributeNS(W_NS, name) ?? el.getAttribute("w:" + name) ?? el.getAttribute(name)) : null;
+const PRST_CLR: Record<string, string> = {
+  black: "#000000", white: "#FFFFFF", red: "#FF0000", green: "#008000", blue: "#0000FF",
+  yellow: "#FFFF00", cyan: "#00FFFF", magenta: "#FF00FF", gray: "#808080", grey: "#808080",
+  darkGray: "#A9A9A9", dkGray: "#A9A9A9", lightGray: "#D3D3D3", ltGray: "#D3D3D3",
+  silver: "#C0C0C0", orange: "#FFA500", purple: "#800080", brown: "#A52A2A", navy: "#000080",
+  teal: "#008080", maroon: "#800000", olive: "#808000", lime: "#00FF00", gold: "#FFD700",
+  darkBlue: "#00008B", darkRed: "#8B0000", darkGreen: "#006400", lightBlue: "#ADD8E6",
+};
+const hexToRgb = (c: string): [number, number, number] | null => {
+  const m = /^#?([0-9a-f]{6})$/i.exec((c || "").trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const rgbToHex = (r: number, g: number, b: number) =>
+  "#" + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("").toUpperCase();
+const rgbToHsl = (r: number, g: number, b: number): [number, number, number] => {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min, s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, s, l];
+};
+const hslToRgb = (h: number, s: number, l: number): [number, number, number] => {
+  if (s === 0) { const v = l * 255; return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const hue = (t: number) => {
+    if (t < 0) t += 1; if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255];
+};
+function applyColorTransforms(baseHex: string, clrEl: Element): string {
+  const rgb = hexToRgb(baseHex);
+  if (!rgb) return baseHex;
+  const tintEl = kids(clrEl, "tint")[0];
+  const shadeEl = kids(clrEl, "shade")[0];
+  const lumModEl = kids(clrEl, "lumMod")[0];
+  const lumOffEl = kids(clrEl, "lumOff")[0];
+  if (!tintEl && !shadeEl && !lumModEl && !lumOffEl) return rgbToHex(rgb[0], rgb[1], rgb[2]);
+  let [r, g, b] = rgb;
+  if (tintEl) {
+    const f = Math.max(0, Math.min(1, +(tintEl.getAttribute("val") ?? 100000) / 100000));
+    r = r + (255 - r) * (1 - f); g = g + (255 - g) * (1 - f); b = b + (255 - b) * (1 - f);
+  }
+  if (shadeEl) {
+    const f = Math.max(0, Math.min(1, +(shadeEl.getAttribute("val") ?? 100000) / 100000));
+    r *= f; g *= f; b *= f;
+  }
+  if (lumModEl || lumOffEl) {
+    let [h, s, l] = rgbToHsl(r, g, b);
+    if (lumModEl) l *= +(lumModEl.getAttribute("val") ?? 100000) / 100000;
+    if (lumOffEl) l += +(lumOffEl.getAttribute("val") ?? 0) / 100000;
+    [r, g, b] = hslToRgb(h, s, Math.max(0, Math.min(1, l)));
+  }
+  return rgbToHex(r, g, b);
+}
+function parseThemeColors(themeXml?: string): Record<string, string> | undefined {
+  if (!themeXml) return undefined;
+  try {
+    const doc = parse(themeXml);
+    const scheme = all(doc, "clrScheme")[0];
+    if (!scheme) return undefined;
+    const map: Record<string, string> = {};
+    for (const ch of Array.from(scheme.children)) {
+      const srgb = kids(ch, "srgbClr")[0]?.getAttribute("val");
+      const sys = kids(ch, "sysClr")[0]?.getAttribute("lastClr");
+      const v = srgb && /^[0-9a-f]{6}$/i.test(srgb) ? "#" + srgb.toUpperCase() : sys && /^[0-9a-f]{6}$/i.test(sys) ? "#" + sys.toUpperCase() : undefined;
+      if (v) map[ch.localName] = v;
+    }
+    if (map.dk1) map.tx1 = map.dk1;
+    if (map.lt1) map.bg1 = map.lt1;
+    if (map.dk2) map.tx2 = map.dk2;
+    if (map.lt2) map.bg2 = map.lt2;
+    return Object.keys(map).length ? map : undefined;
+  } catch {
+    return undefined;
+  }
+}
 function alphaOf(el: Element | null): number | undefined {
   if (!el) return;
   const a = el.getElementsByTagNameNS("*", "alpha")[0];
@@ -829,15 +1053,39 @@ function alphaOf(el: Element | null): number | undefined {
   const v = +raw / 100000;
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : undefined;
 }
-function clrOf(el: Element | null): string | undefined {
+function clrOf(el: Element | null, theme?: Record<string, string>): string | undefined {
   if (!el) return;
   const s = el.getElementsByTagNameNS("*", "srgbClr")[0];
-  if (s) return "#" + s.getAttribute("val");
+  if (s) {
+    const raw = s.getAttribute("val");
+    if (raw && /^[0-9a-f]{6}$/i.test(raw)) return applyColorTransforms("#" + raw.toUpperCase(), s);
+  }
   const sc = el.getElementsByTagNameNS("*", "schemeClr")[0];
-  const v = sc?.getAttribute("val");
-  if (v && v in THEME) return (THEME as Record<string, string>)[v];
-  if (v === "tx1") return THEME.dk1; if (v === "bg1") return THEME.lt1;
-  if (v && /^accent\d$/.test(v)) return ACCENTS[+v.slice(6) - 1];
+  if (sc) {
+    const v = sc.getAttribute("val");
+    if (v) {
+      let base = theme?.[v];
+      if (!base) {
+        if (v in THEME) base = (THEME as Record<string, string>)[v];
+        else if (v === "tx1") base = THEME.dk1;
+        else if (v === "bg1") base = THEME.lt1;
+        else if (v === "tx2") base = theme?.dk2 ?? THEME.dk2;
+        else if (v === "bg2") base = theme?.lt2 ?? THEME.lt2;
+        else if (/^accent\d$/.test(v)) base = ACCENTS[+v.slice(6) - 1];
+      }
+      if (base) return applyColorTransforms(base, sc);
+    }
+  }
+  const pc = el.getElementsByTagNameNS("*", "prstClr")[0];
+  if (pc) {
+    const pv = pc.getAttribute("val");
+    if (pv && PRST_CLR[pv]) return applyColorTransforms(PRST_CLR[pv], pc);
+  }
+  const sysc = el.getElementsByTagNameNS("*", "sysClr")[0];
+  if (sysc) {
+    const lv = sysc.getAttribute("lastClr");
+    if (lv && /^[0-9a-f]{6}$/i.test(lv)) return applyColorTransforms("#" + lv.toUpperCase(), sysc);
+  }
 }
 function flatNodes(list: SANode[]): SANode[] {
   const out: SANode[] = [];
@@ -845,29 +1093,67 @@ function flatNodes(list: SANode[]): SANode[] {
   walk(list);
   return out;
 }
+function dmlParaText(p: Element): string {
+  let out = "";
+  for (const ch of Array.from(p.children)) {
+    if (ch.localName === "r") {
+      for (const rc of Array.from(ch.children)) {
+        if (rc.localName === "t" || rc.localName === "delText") out += rc.textContent ?? "";
+        else if (rc.localName === "br") out += "\n";
+        else if (rc.localName === "tab") out += " ";
+        else if (rc.localName === "noBreakHyphen") out += "-";
+      }
+    } else if (ch.localName === "br") out += "\n";
+    else if (ch.localName === "tab") out += " ";
+    else if (ch.localName === "noBreakHyphen") out += "-";
+    else if (ch.localName === "fld") out += all(ch, "t").map((t) => t.textContent ?? "").join("");
+    else if (ch.localName === "hyperlink" || ch.localName === "ins" || ch.localName === "smartTag" || ch.localName === "fldSimple") out += dmlParaText(ch);
+  }
+  return out;
+}
 function wmlTextOfTxbx(txbx: Element): string {
   const ps = Array.from(txbx.getElementsByTagNameNS("*", "p"));
-  return ps
-    .map((p) =>
-      Array.from(p.getElementsByTagNameNS("*", "t"))
-        .map((t) => t.textContent ?? "")
-        .join(""),
-    )
-    .join("\n")
-    .replace(/\n+$/, "");
+  return ps.map(dmlParaText).join("\n").replace(/\n+$/, "");
+}
+function hasUsefulRPr(rp: Element | undefined): rp is Element {
+  return !!rp && (rp.children.length > 0 || rp.attributes.length > 0);
+}
+function pickTextRunRPr(container: Element): Element | undefined {
+  for (const r of all(container, "r")) {
+    const hasText = kids(r, "t").some((t) => (t.textContent ?? "").length > 0);
+    const rp = kids(r, "rPr")[0];
+    if (hasText && hasUsefulRPr(rp)) return rp;
+  }
+  for (const r of all(container, "r")) {
+    const rp = kids(r, "rPr")[0];
+    if (hasUsefulRPr(rp)) return rp;
+  }
+  // Word/WPS/PowerPoint often store text color/font/size in a:pPr/a:defRPr or a:lstStyle/a:lvl1pPr/a:defRPr
+  for (const pPr of all(container, "pPr")) {
+    const dr = kids(pPr, "defRPr")[0];
+    if (hasUsefulRPr(dr)) return dr;
+  }
+  const lst = kids(container, "lstStyle")[0];
+  if (lst) {
+    for (const lvlName of ["lvl1pPr", "defPPr", "lvl2pPr"]) {
+      const dr = kids(kids(lst, lvlName)[0] ?? lst, "defRPr")[0];
+      if (hasUsefulRPr(dr)) return dr;
+    }
+  }
+  return undefined;
 }
 function hexNorm(c: string | undefined): string {
   return (c || "").trim().replace(/^#/, "").toUpperCase();
 }
-function dmlFillColor(parent: Element | null | undefined): string | null | undefined {
+function dmlFillColor(parent: Element | null | undefined, theme?: Record<string, string>): string | null | undefined {
   if (!parent) return undefined;
   if (kids(parent, "noFill")[0]) return null;
   const sf = kids(parent, "solidFill")[0];
-  if (sf) return clrOf(sf);
+  if (sf) return clrOf(sf, theme);
   const gf = kids(parent, "gradFill")[0];
   if (gf) {
     const gs = all(gf, "gs")[0];
-    if (gs) return clrOf(gs);
+    if (gs) return clrOf(gs, theme);
   }
   return undefined;
 }
@@ -897,16 +1183,35 @@ function expectedNodeNids(m: SAModel): Set<string> {
 }
 /** Merge edits made inside WPS/Word (<wpg:wgp>/<wps:wsp>) back into the lossless customXml SAModel.
  *  Returns "changed-structure" when the user added/removed/ungrouped shapes so the caller imports the live group shapes instead of stale customXml. */
-export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string): SAModel | "changed-structure" {
-  if (!/<(?:\w+:)?wgp\b|<(?:\w+:)?wsp\b/.test(drawingFrag)) return m;
+export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string, themeXml?: string): SAModel | "changed-structure" {
+  if (!/<(?:\w+:)?(?:wpc|wgp|wsp|txbxContent)\b/.test(drawingFrag)) return m;
+  const theme = parseThemeColors(themeXml);
   let doc = parse(drawingFrag);
   if (doc.getElementsByTagName("parsererror").length) {
     doc = parse(
-      `<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">${drawingFrag}</root>`,
+      `<root xmlns:w="${W_NS}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">${drawingFrag}</root>`,
     );
   }
   const wsps = all(doc.documentElement, "wsp");
-  if (!wsps.length) return m;
+  // If another editor stripped <mc:Choice> leaving only VML <w:pict><v:group>, sync text from VML txbxContent nodes.
+  if (!wsps.length) {
+    const vmlTxbxs = all(doc.documentElement, "txbxContent");
+    if (!vmlTxbxs.length) return m;
+    const vTexts = vmlTxbxs.map(wmlTextOfTxbx).filter((t) => t.trim().length > 0);
+    const allNodes = flatNodes(m.nodes);
+    const nonEmpty = allNodes.filter((n) => (n.text || "").trim().length > 0);
+    const targets = vTexts.length === allNodes.length ? allNodes : vTexts.length === nonEmpty.length ? nonEmpty : null;
+    if (!targets) return m;
+    let changed = false;
+    targets.forEach((n, idx) => {
+      if ((n.text || "").replace(/\s+/g, " ").trim() !== vTexts[idx].replace(/\s+/g, " ").trim()) {
+        n.text = vTexts[idx];
+        changed = true;
+      }
+    });
+    if (changed) m.imp = undefined;
+    return m;
+  }
   // Extract only non-decorative shapes carrying actual text boxes (ignore empty txbx that WPS adds to arrows/connectors).
   const live = wsps
     .map((wsp) => {
@@ -919,24 +1224,26 @@ export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string): SAMod
       const nidMatch = /^aw-nid:(.+)$/.exec(descr)?.[1];
       if (!nidMatch && text.trim().length === 0) return null;
       const spPr = kids(wsp, "spPr")[0];
-      const fill = dmlFillColor(spPr);
+      const fill = dmlFillColor(spPr, theme);
       const ln = spPr ? kids(spPr, "ln")[0] : undefined;
-      const line = ln ? dmlFillColor(ln) : undefined;
+      const line = ln ? dmlFillColor(ln, theme) : undefined;
       const lwAttr = ln?.getAttribute("w");
       const lineW = lwAttr ? Math.round((+lwAttr / EMU) * 100) / 100 : undefined;
-      const rPr = all(txbx, "rPr")[0];
+      const rPr = pickTextRunRPr(txbx);
       let txColor: string | undefined, txBold: boolean | undefined, txItalic: boolean | undefined, txSize: number | undefined, txFont: string | undefined;
       if (rPr) {
         const cEl = kids(rPr, "color")[0];
-        const cv = cEl?.getAttribute("val");
+        const cv = wAttr(cEl, "val");
         if (cv && /^[0-9a-f]{6}$/i.test(cv)) txColor = "#" + cv.toUpperCase();
-        if (kids(rPr, "b")[0]) txBold = kids(rPr, "b")[0].getAttribute("val") !== "0";
-        if (kids(rPr, "i")[0]) txItalic = kids(rPr, "i")[0].getAttribute("val") !== "0";
+        const bEl = kids(rPr, "b")[0];
+        if (bEl) txBold = !["0", "false", "off"].includes((wAttr(bEl, "val") ?? "1").toLowerCase());
+        const iEl = kids(rPr, "i")[0];
+        if (iEl) txItalic = !["0", "false", "off"].includes((wAttr(iEl, "val") ?? "1").toLowerCase());
         const szEl = kids(rPr, "sz")[0];
-        const sv = szEl?.getAttribute("val");
+        const sv = wAttr(szEl, "val");
         if (sv && +sv > 0) txSize = Math.round((+sv / 1.5) * 10) / 10;
         const fnt = kids(rPr, "rFonts")[0];
-        const ft = fnt?.getAttribute("w:ascii") ?? fnt?.getAttribute("ascii") ?? fnt?.getAttribute("w:hAnsi") ?? fnt?.getAttribute("hAnsi");
+        const ft = wAttr(fnt, "ascii") ?? wAttr(fnt, "hAnsi") ?? wAttr(fnt, "cs");
         if (ft) txFont = ft;
       }
       return { text, nid: nidMatch, fill, line, lineW, txColor, txBold, txItalic, txSize, txFont };
@@ -956,11 +1263,19 @@ export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string): SAMod
     targetNodes.forEach((n, idx) => {
       const sh = live[idx];
       if ((n.text || "").replace(/\s+/g, " ").trim() !== sh.text.replace(/\s+/g, " ").trim()) {
-        n.text = sh.text;
+        n.text = !(n.text || "").trim() ? sh.text.trim() : sh.text;
         changed = true;
       }
       if (sh.fill && sh.fill !== null && hexNorm(n.fill ?? undefined) !== hexNorm(sh.fill) && !n.grad && !n.img) {
         n.fill = sh.fill;
+        changed = true;
+      }
+      if (sh.line && sh.line !== null && n.line && hexNorm(n.line) !== hexNorm(sh.line)) {
+        n.line = sh.line;
+        changed = true;
+      }
+      if (sh.lineW !== undefined && sh.lineW > 0 && n.lineW !== undefined && Math.abs(n.lineW - sh.lineW) > 0.25) {
+        n.lineW = sh.lineW;
         changed = true;
       }
       if (sh.txColor && hexNorm(n.tx?.color) !== hexNorm(sh.txColor)) {
@@ -977,6 +1292,10 @@ export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string): SAMod
       }
       if (sh.txItalic !== undefined && !!n.tx?.italic !== sh.txItalic) {
         n.tx = { ...(n.tx ?? {}), italic: sh.txItalic };
+        changed = true;
+      }
+      if (sh.txSize !== undefined && sh.txSize >= 6 && sh.txSize <= 144 && Math.abs((n.tx?.size ?? 0) - sh.txSize) > 0.2) {
+        n.tx = { ...(n.tx ?? {}), size: sh.txSize };
         changed = true;
       }
     });
@@ -996,11 +1315,19 @@ export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string): SAMod
     if (!n || seenNids.has(sh.nid)) continue;
     seenNids.add(sh.nid);
     if ((n.text || "").replace(/\s+/g, " ").trim() !== sh.text.replace(/\s+/g, " ").trim()) {
-      n.text = sh.text;
+      n.text = !(n.text || "").trim() ? sh.text.trim() : sh.text;
       changed = true;
     }
     if (sh.fill && sh.fill !== null && !n.grad && !n.img && n.fill && hexNorm(n.fill) !== hexNorm(sh.fill)) {
       n.fill = sh.fill;
+      changed = true;
+    }
+    if (sh.line && sh.line !== null && n.line && hexNorm(n.line) !== hexNorm(sh.line)) {
+      n.line = sh.line;
+      changed = true;
+    }
+    if (sh.lineW !== undefined && sh.lineW > 0 && n.lineW !== undefined && Math.abs(n.lineW - sh.lineW) > 0.25) {
+      n.lineW = sh.lineW;
       changed = true;
     }
     if (sh.txColor && hexNorm(n.tx?.color) !== hexNorm(sh.txColor)) {
@@ -1017,6 +1344,10 @@ export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string): SAMod
     }
     if (sh.txItalic !== undefined && !!n.tx?.italic !== sh.txItalic) {
       n.tx = { ...(n.tx ?? {}), italic: sh.txItalic };
+      changed = true;
+    }
+    if (sh.txSize !== undefined && sh.txSize >= 6 && sh.txSize <= 144 && Math.abs((n.tx?.size ?? 0) - sh.txSize) > 0.2) {
+      n.tx = { ...(n.tx ?? {}), size: sh.txSize };
       changed = true;
     }
   }
@@ -1044,16 +1375,100 @@ function liveDataTexts(dd: Document): string[] | null {
     const ptType = pt?.getAttribute("type");
     if (!pt || (ptType && ptType !== "node" && ptType !== "asst")) return;
     const t = kids(pt, "t")[0];
-    out.push(t ? all(t, "p").map((q) => all(q, "t").map((x) => x.textContent ?? "").join("")).join("\n").replace(/\n+$/, "") : "");
+    out.push(t ? all(t, "p").map(dmlParaText).join("\n").replace(/\n+$/, "") : "");
     childrenOf(id).forEach(walk);
   };
   childrenOf(docId).forEach(walk);
   return out;
 }
-export function parseDiagram(p: { data: string; layout?: string; colors?: string; style?: string; drawing?: string }, size: { w: number; h: number }, alt = "", customModelB64?: string): SAModel {
+const WORD_LAYOUT_ALIASES: Record<string, string> = {
+  // List
+  bList1: "default", bList2: "vList2", vList1: "list1", vList3: "vList2", vList4: "vList5", vList6: "sqAccent",
+  hList2: "hList1", hList3: "hList1", lList1: "default", lProcess1: "lProcess2", linedList: "LinedList",
+  trapezoidList: "trapList", tableList: "tableList", stackedList: "stackedList",
+  // Process
+  process3: "process1", process4: "process2", process5: "process2", bProcess1: "process1",
+  hProcess1: "process1", hProcess2: "process1", hProcess3: "chevron1", hProcess4: "hProcess9",
+  hProcess5: "process1", hProcess6: "hProcess9", hProcess7: "process1", hProcess8: "chevron1",
+  hProcess10: "hProcess9", hProcess11: "timeline", bChevronProcess: "chevron1",
+  StepDownProcess: "stepDown", stepDownProcess: "stepDown", stepUpProcess: "stepUp",
+  AlternatingFlow: "altFlow", ContinuousBlockProcess: "hProcess9", ContinuousArrowProcess: "contArrow",
+  RepeatingBendingProcess: "snake2", BasicBendingProcess: "snake1", AccentProcess: "timelineCircle",
+  equation1: "equation1", equation2: "equationV",
+  // Cycle
+  cycle1: "cycle2", cycle3: "cycle2", cycle4: "cycleCont", cycle5: "cycleNon", cycle6: "cycleMulti",
+  cycle7: "cycleBlock", cycle8: "cycleSeg", BlockCycle: "cycleBlock", ContinuousCycle: "cycleCont",
+  NonDirectionalCycle: "cycleNon", MultidirectionalCycle: "cycleMulti", SegmentedCycle: "cycleSeg",
+  pie1: "pie", pie2: "pie", radial2: "radial1", radial3: "radialDiv", radial4: "radialVenn", radial5: "radialConv",
+  // Hierarchy
+  orgChart2: "orgChart1", orgChart3: "orgChart1", hierarchy3: "hierarchy1", hierarchy4: "hierMulti",
+  hierarchy5: "hierLabeled", hierarchy6: "hierPic", hierarchy7: "hierH",
+  NameAndTitleOrganizationalChart: "orgNameTitle", HalfCircleOrganizationalChart: "orgHalf",
+  HorizontalHierarchy: "hierH", HorizontalOrganizationChart: "hierHOrg", LabeledHierarchy: "hierLabeled",
+  // Relationship
+  balance2: "balance1", funnel2: "funnel1", gear2: "gear1", venn2: "vennLinear", venn3: "vennStacked",
+  LinearVenn: "vennLinear", StackedVenn: "vennStacked", target1: "target1", target2: "target1", target3: "target1",
+  opposingArrows: "arrOpp", convergingArrows: "arrConv", divergingArrows: "arrDiv", counterBalanceArrows: "arrCounter",
+  // Matrix
+  matrix2: "matrix2", matrix4: "matrixCycle", titledMatrix: "matrix1", gridMatrix: "matrix2", cycleMatrix: "matrixCycle",
+  // Pyramid
+  pyramid2: "pyramidInv", pyramid3: "pyramidList", pyramid4: "pyramidSeg",
+  InvertedPyramid: "pyramidInv", SegmentedPyramid: "pyramidSeg", PyramidList: "pyramidList",
+  // Picture
+  picAccent: "picAccent", pList1: "picAccent", pList2: "picCaption", picCaption1: "picCaption",
+  picCircle: "picCaptionCircle", picBend: "picBend", picCallout: "picCallout",
+};
+const WORD_LAYOUT_ALIASES_LC: Record<string, string> = Object.fromEntries(
+  Object.entries(WORD_LAYOUT_ALIASES).map(([k, v]) => [k.toLowerCase(), v]),
+);
+function mapDrawingStylesByModelId(drawingXmlStr: string | undefined, theme?: Record<string, string>): Map<string, { fill?: string | null; line?: string | null; lineW?: number; txColor?: string; txBold?: boolean; txItalic?: boolean; txFont?: string; txSize?: number }> {
+  const out = new Map<string, { fill?: string | null; line?: string | null; lineW?: number; txColor?: string; txBold?: boolean; txItalic?: boolean; txFont?: string; txSize?: number }>();
+  if (!drawingXmlStr) return out;
+  try {
+    const ddoc = parse(drawingXmlStr);
+    if (ddoc.getElementsByTagName("parsererror").length) return out;
+    for (const sp of all(ddoc, "sp")) {
+      const mid = sp.getAttribute("modelId");
+      if (!mid) continue;
+      const spPr = kids(sp, "spPr")[0];
+      const fill = dmlFillColor(spPr, theme);
+      const ln = spPr ? kids(spPr, "ln")[0] : undefined;
+      const line = ln ? dmlFillColor(ln, theme) : undefined;
+      const lw = ln?.getAttribute("w");
+      const lineW = lw && +lw > 0 ? +lw / EMU : undefined;
+      const txBody = kids(sp, "txBody")[0];
+      const rp = txBody ? pickTextRunRPr(txBody) : undefined;
+      let txColor: string | undefined, txBold: boolean | undefined, txItalic: boolean | undefined, txFont: string | undefined, txSize: number | undefined;
+      if (rp) {
+        txColor = clrOf(kids(rp, "solidFill")[0] ?? null, theme);
+        if (rp.getAttribute("b") !== null) txBold = rp.getAttribute("b") === "1";
+        if (rp.getAttribute("i") !== null) txItalic = rp.getAttribute("i") === "1";
+        const sz = rp.getAttribute("sz");
+        if (sz && +sz > 0) txSize = +sz / 75;
+        const fnt = rp.getElementsByTagNameNS("*", "latin")[0]?.getAttribute("typeface");
+        if (fnt) txFont = fnt;
+      }
+      const prev = out.get(mid);
+      // Prefer the first shape that actually carries a fill or visible text color (never let an overlay overwrite node fill).
+      out.set(mid, {
+        fill: prev?.fill !== undefined ? prev.fill : fill,
+        line: prev?.line !== undefined ? prev.line : line,
+        lineW: prev?.lineW ?? lineW,
+        txColor: prev?.txColor ?? txColor,
+        txBold: prev?.txBold ?? txBold,
+        txItalic: prev?.txItalic ?? txItalic,
+        txFont: prev?.txFont ?? txFont,
+        txSize: prev?.txSize ?? txSize,
+      });
+    }
+  } catch { /* ignore malformed cached drawing */ }
+  return out;
+}
+export function parseDiagram(p: { data: string; layout?: string; colors?: string; style?: string; drawing?: string }, size: { w: number; h: number }, alt = "", customModelB64?: string, themeXml?: string): SAModel {
+  const theme = parseThemeColors(themeXml);
   const dd = parse(p.data);
   // AuraWord's own lossless model (preferred: linked customXml/item{n}.xml; legacy fallback: embedded <aw:model> in old files)
-  const rawModel = (customModelB64 || "").trim() || (all(dd, "model")[0]?.textContent?.trim() ?? "");
+  const rawModel = ((customModelB64 || "").trim() || (all(dd, "model")[0]?.textContent?.trim() ?? "")).replace(/\s+/g, "");
   if (rawModel) {
     try {
       const bin = atob(rawModel);
@@ -1083,26 +1498,46 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
       }
     } catch { /* fall through to standard import */ }
   }
+  const drawingStyles = mapDrawingStylesByModelId(p.drawing, theme);
   const ptEls = all(dd, "pt"), byId = new Map<string, Element>();
   let docId = "";
   ptEls.forEach((pt) => { byId.set(pt.getAttribute("modelId")!, pt); if (pt.getAttribute("type") === "doc") docId = pt.getAttribute("modelId")!; });
-  const doc = byId.get(docId);
+  const doc = byId.get(docId) ?? (() => {
+    const dests = new Set(all(dd, "cxn").filter((c) => !c.getAttribute("type") || c.getAttribute("type") === "parOf").map((c) => c.getAttribute("destId")).filter(Boolean) as string[]);
+    const root = ptEls.find((pt) => { const mid = pt.getAttribute("modelId"); return mid && !dests.has(mid) && (!pt.getAttribute("type") || pt.getAttribute("type") === "doc"); });
+    if (root) docId = root.getAttribute("modelId")!;
+    return root;
+  })();
   const pr = doc ? kids(doc, "prSet")[0] : undefined;
   const cxns = all(dd, "cxn").filter((c) => !c.getAttribute("type") || c.getAttribute("type") === "parOf");
+  const presOf = all(dd, "cxn").filter((c) => c.getAttribute("type") === "presOf");
+  const presByNode = new Map<string, string[]>();
+  const addPres = (nodeId: string | null, presId: string | null) => {
+    if (!nodeId || !presId) return;
+    const arr = presByNode.get(nodeId) ?? [];
+    if (!arr.includes(presId)) arr.push(presId);
+    presByNode.set(nodeId, arr);
+  };
+  for (const c of presOf) addPres(c.getAttribute("srcId"), c.getAttribute("destId"));
+  for (const pt of ptEls) {
+    if (pt.getAttribute("type") !== "pres") continue;
+    const pPr = kids(pt, "prSet")[0];
+    addPres(pPr?.getAttribute("presAssocID") ?? null, pt.getAttribute("modelId"));
+  }
   const childrenOf = (id: string) => cxns.filter((c) => c.getAttribute("srcId") === id).sort((a, b) => +(a.getAttribute("srcOrd") ?? 0) - +(b.getAttribute("srcOrd") ?? 0)).map((c) => c.getAttribute("destId")!);
   const build = (id: string): SANode | null => {
     const pt = byId.get(id);
     const ptType = pt?.getAttribute("type");
     if (!pt || (ptType && ptType !== "node" && ptType !== "asst")) return null;
     const t = kids(pt, "t")[0];
-    const text = t ? all(t, "p").map((q) => all(q, "t").map((x) => x.textContent ?? "").join("")).join("\n").replace(/\n+$/, "") : "";
+    const text = t ? all(t, "p").map(dmlParaText).join("\n").replace(/\n+$/, "") : "";
     const n = mkNode(text, childrenOf(id).map(build).filter(Boolean) as SANode[]);
     if (ptType === "asst") n.asst = true;
     const sp = kids(pt, "spPr")[0];
     if (sp) {
       const f = kids(sp, "solidFill")[0];
       if (f) {
-        n.fill = clrOf(f);
+        n.fill = clrOf(f, theme);
         const al = alphaOf(f);
         if (al !== undefined && al < 1) n.alpha = al;
       }
@@ -1111,10 +1546,10 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
         const prst = pf.getAttribute("prst") ?? "ltUpDiag";
         const fgEl = kids(pf, "fgClr")[0] ?? null;
         const bgEl = kids(pf, "bgClr")[0] ?? null;
-        const fg = clrOf(fgEl);
+        const fg = clrOf(fgEl, theme);
         if (fg) {
           const bgAlpha = alphaOf(bgEl);
-          const bg = bgAlpha === 0 ? undefined : clrOf(bgEl);
+          const bg = bgAlpha === 0 ? undefined : clrOf(bgEl, theme);
           n.pattern = { kind: PATT_FROM_PRST[prst] ?? "diag", fg, ...(bg ? { bg } : {}) };
         }
       }
@@ -1126,7 +1561,7 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
         const isRadial = pathEl?.getAttribute("path") === "circle";
         const parsedStops = gsEls
           .map((g) => {
-            const c = clrOf(g);
+            const c = clrOf(g, theme);
             if (!c) return null;
             const offset = Math.max(0, Math.min(1, +(g.getAttribute("pos") ?? 0) / 100000));
             const sa = alphaOf(g);
@@ -1155,7 +1590,7 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
       if (ln) {
         const lf = kids(ln, "solidFill")[0];
         if (lf) {
-          n.line = clrOf(lf);
+          n.line = clrOf(lf, theme);
           const la = alphaOf(lf);
           if (la !== undefined && la < 1) n.lineAlpha = la;
         }
@@ -1178,7 +1613,7 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
           if (os.getAttribute("blurRad")) fxObj.shadowBlur = +os.getAttribute("blurRad")! / 12700;
           if (os.getAttribute("dist")) fxObj.shadowDist = +os.getAttribute("dist")! / 12700;
           if (os.getAttribute("dir")) fxObj.shadowAngle = +os.getAttribute("dir")! / 60000;
-          const sc = clrOf(os);
+          const sc = clrOf(os, theme);
           if (sc) fxObj.shadowColor = sc;
           const sa = alphaOf(os);
           if (sa !== undefined) fxObj.shadowAlpha = sa;
@@ -1186,7 +1621,7 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
         if (!os && kids(eLst, "innerShdw")[0]) fxObj.shadow = "inner";
         const gl = kids(eLst, "glow")[0];
         if (gl) {
-          const gc = clrOf(gl);
+          const gc = clrOf(gl, theme);
           if (gc) fxObj.glow = gc;
           if (gl.getAttribute("rad")) fxObj.glowSize = +gl.getAttribute("rad")! / 12700;
           const ga = alphaOf(gl);
@@ -1227,34 +1662,58 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
       }
       if (Object.keys(fxObj).length) n.fx = fxObj;
     }
-    const rp = t ? all(t, "rPr")[0] : undefined;
+    // Enrich missing fills/lines/text styles from Word/WPS/third-party cached drawing1.xml (merging across all linked pres shapes).
+    const dsList = [id, ...(presByNode.get(id) ?? [])].map((pid) => drawingStyles.get(pid)).filter((x): x is NonNullable<typeof x> => !!x);
+    const ds = dsList.length ? dsList.reduce((acc, cur) => ({
+      fill: acc.fill !== undefined && acc.fill !== null ? acc.fill : cur.fill,
+      line: acc.line !== undefined && acc.line !== null ? acc.line : cur.line,
+      lineW: acc.lineW ?? cur.lineW,
+      txColor: acc.txColor ?? cur.txColor,
+      txBold: acc.txBold ?? cur.txBold,
+      txItalic: acc.txItalic ?? cur.txItalic,
+      txFont: acc.txFont ?? cur.txFont,
+      txSize: acc.txSize ?? cur.txSize,
+    })) : undefined;
+    if (ds) {
+      if (n.fill === undefined && !n.grad && !n.pattern && ds.fill !== undefined && ds.fill !== null) n.fill = ds.fill;
+      if (n.line === undefined && ds.line !== undefined) n.line = ds.line;
+      if (n.lineW === undefined && ds.lineW !== undefined) n.lineW = ds.lineW;
+    }
+    const rp = t ? pickTextRunRPr(t) : undefined;
     const pp = t ? all(t, "pPr")[0] : undefined;
-    if (rp || pp) {
+    if (rp || pp || (ds && (ds.txColor || ds.txBold !== undefined || ds.txItalic !== undefined || ds.txFont || ds.txSize))) {
       const tx: NonNullable<SANode["tx"]> = {};
       if (rp) {
         if (rp.getAttribute("b") === "1") tx.bold = true;
         if (rp.getAttribute("i") === "1") tx.italic = true;
         if (rp.getAttribute("u") && rp.getAttribute("u") !== "none") tx.underline = true;
         if (rp.getAttribute("strike") && rp.getAttribute("strike") !== "noStrike") tx.strike = true;
-        const c = clrOf(kids(rp, "solidFill")[0] ?? null);
+        const c = clrOf(kids(rp, "solidFill")[0] ?? null, theme);
         if (c) tx.color = c;
         const rgf = kids(rp, "gradFill")[0];
         if (rgf) {
           const gs = all(rgf, "gs");
-          const ca = clrOf(gs[0] ?? null), cb = clrOf(gs[gs.length - 1] ?? null);
+          const ca = clrOf(gs[0] ?? null, theme), cb = clrOf(gs[gs.length - 1] ?? null, theme);
           if (ca && cb) tx.grad = [ca, cb];
         }
         const rln = kids(rp, "ln")[0];
-        if (rln) { const oc = clrOf(kids(rln, "solidFill")[0] ?? null); if (oc) tx.outline = oc; }
+        if (rln) { const oc = clrOf(kids(rln, "solidFill")[0] ?? null, theme); if (oc) tx.outline = oc; }
         const refx = kids(rp, "effectLst")[0];
         if (refx) {
           if (kids(refx, "outerShdw")[0]) tx.shadow = true;
           const rgl = kids(refx, "glow")[0];
-          if (rgl) { const rgc = clrOf(rgl); if (rgc) tx.glow = rgc; }
+          if (rgl) { const rgc = clrOf(rgl, theme); if (rgc) tx.glow = rgc; }
         }
         if (rp.getAttribute("sz")) tx.size = +rp.getAttribute("sz")! / 75;
         const fnt = rp.getElementsByTagNameNS("*", "latin")[0]?.getAttribute("typeface");
         if (fnt) tx.font = fnt;
+      }
+      if (ds) {
+        if (!tx.color && ds.txColor) tx.color = ds.txColor;
+        if (tx.bold === undefined && ds.txBold !== undefined) tx.bold = ds.txBold;
+        if (tx.italic === undefined && ds.txItalic !== undefined) tx.italic = ds.txItalic;
+        if (!tx.font && ds.txFont) tx.font = ds.txFont;
+        if (!tx.size && ds.txSize && ds.txSize >= 6 && ds.txSize <= 72) tx.size = Math.round(ds.txSize * 10) / 10;
       }
       if (pp) {
         const al2 = pp.getAttribute("algn");
@@ -1272,16 +1731,36 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
     return n;
   };
   const nodes = childrenOf(docId).map(build).filter(Boolean) as SANode[];
-  // layout resolution
-  const loId = suffix(pr?.getAttribute("loTypeId")) || suffix(p.layout ? parse(p.layout).documentElement.getAttribute("uniqueId") : "");
-  let lay = layoutByWordId(loId) ?? (pr?.getAttribute("loTypeId")?.startsWith("urn:auraword/layout/") ? LAYOUTS.find((l) => l.id === loId) : undefined);
+  // layout resolution (direct wordId, auraword id, Office/WPS alias map, then category fallback)
+  let layoutDoc: Document | null = null;
+  if (p.layout) { try { layoutDoc = parse(p.layout); } catch { layoutDoc = null; } }
+  const rawLoUri = (pr?.getAttribute("loTypeId") || layoutDoc?.documentElement.getAttribute("uniqueId") || "").trim().replace(/\/+$/, "");
+  const loId = suffix(rawLoUri);
+  const loLc = loId.toLowerCase();
+  const aliasId = loId ? (WORD_LAYOUT_ALIASES[loId] ?? WORD_LAYOUT_ALIASES_LC[loLc] ?? WORD_LAYOUT_ALIASES[loId.replace(/^\d+/, "")] ?? WORD_LAYOUT_ALIASES_LC[loLc.replace(/^\d+/, "")]) : undefined;
+  let lay = layoutByWordId(loId)
+    ?? (aliasId ? layoutById(aliasId) : undefined)
+    ?? (rawLoUri.startsWith("urn:auraword/layout/") ? LAYOUTS.find((l) => l.id === loId) : undefined)
+    ?? (LAYOUTS.find((l) => l.id.toLowerCase() === loLc));
   let warn: string | undefined;
   if (!lay) {
-    const cat = pr?.getAttribute("loCatId") || (p.layout ? all(parse(p.layout), "cat")[0]?.getAttribute("type") : "") || "list";
-    lay = layoutById(CAT_DEFAULT[cat] ?? "default");
-    warn = `Макет Word «${loId || "?"}» не входит в каталог AuraWord — использован ближайший макет «${lay.name}». Структура и текст сохранены; оригинальный макет сохранён в файле.`;
+    const cat = (pr?.getAttribute("loCatId") || (layoutDoc ? all(layoutDoc, "cat")[0]?.getAttribute("type") : "") || "").toLowerCase();
+    const algTypes = layoutDoc ? new Set(all(layoutDoc, "alg").map((a) => (a.getAttribute("type") ?? "").toLowerCase())) : new Set<string>();
+    const algPick = algTypes.has("cycle") ? "cycle2"
+      : algTypes.has("pyra") ? "pyramid1"
+      : algTypes.has("hierchild") || algTypes.has("hierroot") ? "hierarchy1"
+      : algTypes.has("snake") ? "snake1"
+      : algTypes.has("lin") ? "process1"
+      : undefined;
+    lay = layoutById((cat && CAT_DEFAULT[cat]) || algPick || "default");
+    warn = `Макет «${loId || "?"}» не входит в каталог AuraWord — использован ближайший макет «${lay.name}». Структура и текст сохранены; оригинальный макет сохранён в файле.`;
   }
-  const csId = suffix(pr?.getAttribute("csTypeId")), qsId = suffix(pr?.getAttribute("qsTypeId"));
+  const partUid = (xml: string | undefined) => {
+    if (!xml) return "";
+    try { return parse(xml).documentElement.getAttribute("uniqueId") ?? ""; } catch { return ""; }
+  };
+  const csId = suffix(pr?.getAttribute("csTypeId") || partUid(p.colors));
+  const qsId = suffix(pr?.getAttribute("qsTypeId") || partUid(p.style));
   const colors = COLOR_SCHEMES.find((c) => c.ooxml === csId)?.id ?? "accent1_2";
   const style = SA_STYLES.find((s) => s.ooxml === qsId)?.id ?? "simple";
   const m = defaultModel(lay.id, nodes.length ? nodes : [mkNode("")], colors, style);

@@ -6,11 +6,11 @@ import { NSW } from "./docxWrite";
 import { shapeFromDrawing } from "./shapes/ooxml";
 import { fromOMML, toLatex, ommlLossless } from "./math/math";
 import { eqSpanFromAst } from "./math/equation";
-import { hfOoxmlToHtml } from "./fields";
+import { hfOoxmlToHtml, parseBodyFieldInstr } from "./fields";
 import { readProps, type DocProps } from "./docProps";
 import { captureDrawing } from "./drawingKeep";
 
-export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string) => Promise<string | null> }
+export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string, themeXml?: string) => Promise<string | null> }
 export interface ReadResult {
   html: string;
   page?: {
@@ -58,23 +58,122 @@ const kid = (e: Element | null | undefined, n: string) => kids(e, n)[0] as Eleme
 const wa = (e: Element | null | undefined, n: string) => (e ? e.getAttributeNS(W, n) ?? e.getAttribute("w:" + n) : null) ?? null;
 const onOff = (e: Element | undefined) => !!e && !["0", "false", "off"].includes((wa(e, "val") ?? "true").toLowerCase());
 const HLX: Record<string, string> = { yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000", darkBlue: "#000080", darkCyan: "#008080", darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000", white: "#ffffff" };
+const isHex6 = (v: string | null | undefined): v is string => !!v && /^[0-9a-fA-F]{6}$/.test(v);
+const THEME_MAP_WML: Record<string, string> = {
+  dark1: "dk1", light1: "lt1", dark2: "dk2", light2: "lt2",
+  text1: "dk1", background1: "lt1", text2: "dk2", background2: "lt2",
+  hyperlink: "hlink", followedHyperlink: "folHlink",
+};
+function parseWmlThemeColors(themeXml: string | undefined, parseFn: (x: string) => Document): Record<string, string> {
+  const map: Record<string, string> = {
+    dk1: "#000000", lt1: "#ffffff", dk2: "#0e2841", lt2: "#e8e8e8",
+    accent1: "#156082", accent2: "#e97132", accent3: "#196b24",
+    accent4: "#0f9ed5", accent5: "#a02b93", accent6: "#4ea72e",
+    hlink: "#467886", folHlink: "#96607d",
+  };
+  if (!themeXml) return map;
+  try {
+    const td = parseFn(themeXml);
+    const scheme = td.getElementsByTagNameNS("*", "clrScheme")[0];
+    if (!scheme) return map;
+    for (const ch of Array.from(scheme.children)) {
+      const srgb = kid(ch, "srgbClr")?.getAttribute("val");
+      const sys = kid(ch, "sysClr")?.getAttribute("lastClr");
+      if (isHex6(srgb)) map[ch.localName] = "#" + srgb.toLowerCase();
+      else if (isHex6(sys)) map[ch.localName] = "#" + sys.toLowerCase();
+    }
+  } catch { /* keep defaults */ }
+  return map;
+}
+function mixRgb(a: [number, number, number], b: [number, number, number], t: number): string {
+  const c = (i: number) => Math.max(0, Math.min(255, Math.round(a[i] * (1 - t) + b[i] * t))).toString(16).padStart(2, "0");
+  return `#${c(0)}${c(1)}${c(2)}`;
+}
+function hexToRgbW(h: string): [number, number, number] {
+  const n = parseInt(h.replace("#", ""), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function applyWmlTintShade(hex: string, tint?: string | null, shade?: string | null): string {
+  let rgb = hexToRgbW(hex);
+  if (tint && /^[0-9a-fA-F]{1,2}$/.test(tint)) {
+    const tVal = parseInt(tint, 16) / 255;
+    rgb = hexToRgbW(mixRgb([255, 255, 255], rgb, tVal));
+  }
+  if (shade && /^[0-9a-fA-F]{1,2}$/.test(shade)) {
+    const sVal = parseInt(shade, 16) / 255;
+    rgb = hexToRgbW(mixRgb([0, 0, 0], rgb, sVal));
+  }
+  return "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+function resolveWmlColor(el: Element | undefined, valAttr: string, themeAttr: string, tintAttr: string, shadeAttr: string, theme: Record<string, string>): string | undefined {
+  if (!el) return undefined;
+  const raw = wa(el, valAttr);
+  if (raw && raw.toLowerCase() !== "auto" && isHex6(raw)) return "#" + raw.toLowerCase();
+  const th = wa(el, themeAttr);
+  if (th && th.toLowerCase() !== "none") {
+    const key = THEME_MAP_WML[th] ?? th;
+    const base = theme[key];
+    if (base) return applyWmlTintShade(base, wa(el, tintAttr), wa(el, shadeAttr));
+  }
+  return undefined;
+}
+function resolveWmlShd(shd: Element | undefined, theme: Record<string, string>): string | undefined {
+  if (!shd) return undefined;
+  const val = (wa(shd, "val") ?? "clear").toLowerCase();
+  if (val === "nil") return undefined;
+  const fill = resolveWmlColor(shd, "fill", "themeFill", "themeFillTint", "themeFillShade", theme);
+  const fg = resolveWmlColor(shd, "color", "themeColor", "themeTint", "themeShade", theme);
+  if (val === "solid") return fg ?? fill;
+  const pct = /^pct(\d+)$/.exec(val);
+  if (pct && fg) {
+    const f = Math.max(0, Math.min(1, parseInt(pct[1], 10) / 100));
+    const base = fill ? hexToRgbW(fill) : ([255, 255, 255] as [number, number, number]);
+    return mixRgb(base, hexToRgbW(fg), f);
+  }
+  return fill;
+}
+const BDR_CSS: Record<string, string> = {
+  single: "solid", thick: "solid", hair: "solid",
+  dashed: "dashed", dash: "dashed", dashSmallGap: "dashed", dotDash: "dashed", dotDotDash: "dashed",
+  dotted: "dotted",
+  double: "double", triple: "double", thinThickSmallGap: "double", thickThinSmallGap: "double",
+  thinThickMediumGap: "double", thickThinMediumGap: "double",
+  threeDEmboss: "ridge", threeDEngrave: "groove", outset: "outset", inset: "inset",
+};
+type BdrSide = { none: boolean; css: string; val: string; sz: number; color: string };
+function parseWmlBorderEl(e: Element | undefined, theme: Record<string, string>): BdrSide | null {
+  if (!e) return null;
+  const v = (wa(e, "val") ?? "").trim();
+  if (!v || v === "nil" || v === "none") return { none: true, css: "none", val: "nil", sz: 0, color: "" };
+  const sz = parseInt(wa(e, "sz") ?? "4", 10);
+  const safeSz = Number.isFinite(sz) && sz > 0 ? sz : 4;
+  const pt = Math.max(0.5, Math.round((safeSz / 8) * 100) / 100);
+  const col = resolveWmlColor(e, "color", "themeColor", "themeTint", "themeShade", theme) ?? "#000000";
+  const st = BDR_CSS[v] ?? "solid";
+  return { none: false, css: `${pt}pt ${st} ${col}`, val: v, sz: safeSz, color: col };
+}
+const safeHref = (url: string): string => {
+  const s = url.trim();
+  if (/^(javascript|vbscript|data):/i.test(s)) return "";
+  return s;
+};
 
 interface RP { b?: boolean; i?: boolean; u?: boolean; ul?: string; ulc?: string; dstrike?: boolean; pos?: number; fx?: string[]; strike?: boolean; sup?: boolean; sub?: boolean; color?: string; bg?: string; font?: string; pt?: number; spc?: number; scale?: number; kern?: number; caps?: boolean; smallCaps?: boolean; vanish?: boolean }
 interface PP { jc?: string; indL?: number; indR?: number; first?: number; hanging?: number; before?: number; after?: number; line?: number; lineRule?: string; bidi?: boolean; noWidow?: boolean; ctxSpace?: boolean; supLn?: boolean; noHyph?: boolean; outlineLvl?: number; tabsJson?: string; shd?: string; box?: string; bottom?: string; bd?: string[]; pageBreakBefore?: boolean; keepLines?: boolean; keepNext?: boolean }
-function rpOf(r: Element | undefined): RP {
+function rpOf(r: Element | undefined, theme: Record<string, string> = {}): RP {
   const o: RP = {};
   if (!r) return o;
   const b = kid(r, "b"); if (b) o.b = onOff(b);
   const i = kid(r, "i"); if (i) o.i = onOff(i);
-  const u = kid(r, "u"); if (u) { const uv = wa(u, "val") ?? "single"; o.u = uv !== "none"; if (o.u && uv !== "single") o.ul = uv; const uc = wa(u, "color"); if (o.u && uc && uc !== "auto" && /^[0-9a-fA-F]{6}$/.test(uc)) o.ulc = "#" + uc.toLowerCase(); }
+  const u = kid(r, "u"); if (u) { const uv = wa(u, "val") ?? "single"; o.u = uv !== "none"; if (o.u && uv !== "single") o.ul = uv; const uc = resolveWmlColor(u, "color", "themeColor", "themeTint", "themeShade", theme); if (o.u && uc) o.ulc = uc; }
   const s = kid(r, "strike") ?? kid(r, "dstrike"); if (s) o.strike = onOff(s);
   if (kid(r, "dstrike") && onOff(kid(r, "dstrike"))) o.dstrike = true;
   const fx = ["outline", "shadow", "emboss", "imprint"].filter((f) => kid(r, f) && onOff(kid(r, f))); if (fx.length) o.fx = fx;
   const pos = wa(kid(r, "position"), "val"); if (pos && +pos) o.pos = +pos / 2;
   const va = wa(kid(r, "vertAlign"), "val"); if (va) { o.sup = va === "superscript"; o.sub = va === "subscript"; }
-  const c = wa(kid(r, "color"), "val"); if (c && c !== "auto" && /^[0-9a-fA-F]{6}$/.test(c)) o.color = "#" + c.toLowerCase();
+  const c = resolveWmlColor(kid(r, "color"), "val", "themeColor", "themeTint", "themeShade", theme); if (c) o.color = c;
   const h = wa(kid(r, "highlight"), "val"); if (h && HLX[h]) o.bg = HLX[h];
-  const sh = kid(r, "shd"); const f = wa(sh, "fill"); if (f && f !== "auto" && /^[0-9a-fA-F]{6}$/.test(f) && !o.bg) o.bg = "#" + f.toLowerCase();
+  const shBg = resolveWmlShd(kid(r, "shd"), theme); if (shBg && !o.bg) o.bg = shBg;
   const rf = kid(r, "rFonts"); const font = wa(rf, "ascii") ?? wa(rf, "hAnsi"); if (font) o.font = font;
   const sz = wa(kid(r, "sz"), "val"); if (sz) o.pt = +sz / 2;
   const sp = wa(kid(r, "spacing"), "val"); if (sp) o.spc = +sp / 15;
@@ -85,7 +184,7 @@ function rpOf(r: Element | undefined): RP {
   const v = kid(r, "vanish"); if (v) o.vanish = onOff(v);
   return o;
 }
-function ppOf(p: Element | undefined): PP {
+function ppOf(p: Element | undefined, theme: Record<string, string> = {}): PP {
   const o: PP = {};
   if (!p) return o;
   const jc = wa(kid(p, "jc"), "val"); if (jc) o.jc = jc === "both" || jc === "distribute" ? "justify" : jc === "center" ? "center" : jc === "right" || jc === "end" ? "right" : "left";
@@ -98,15 +197,12 @@ function ppOf(p: Element | undefined): PP {
   if (sp) { const b = wa(sp, "before"), a = wa(sp, "after"), ln = wa(sp, "line"); if (b !== null) o.before = +b / 15; if (a !== null) o.after = +a / 15; if (ln !== null) { o.line = +ln; o.lineRule = wa(sp, "lineRule") ?? "auto"; } }
   if (kid(p, "widowControl") && !onOff(kid(p, "widowControl"))) o.noWidow = true;
   if (kid(p, "bidi") && onOff(kid(p, "bidi"))) o.bidi = true;
-  const f = wa(kid(p, "shd"), "fill"); if (f && f !== "auto" && /^[0-9a-fA-F]{6}$/.test(f)) o.shd = "#" + f.toLowerCase();
+  const shBg = resolveWmlShd(kid(p, "shd"), theme); if (shBg) o.shd = shBg;
   const bd = kid(p, "pBdr");
   if (bd) {
-    const CSS: Record<string, string> = { single: "solid", dashed: "dashed", dotted: "dotted", double: "double", thick: "solid", dotDash: "dashed", dash: "dashed" };
     o.bd = (["top", "left", "bottom", "right"] as const).flatMap((s) => {
-      const e = kid(bd, s); const v = wa(e, "val") ?? "";
-      if (!e || ["nil", "none", ""].includes(v)) return [];
-      const c = wa(e, "color"); const sz = parseInt(wa(e, "sz") ?? "4", 10) || 4;
-      return [`border-${s}:${Math.max(0.5, Math.round((sz / 8) * 100) / 100)}pt ${CSS[v] ?? "solid"} ${c && c !== "auto" ? "#" + c : "#000"}`];
+      const parsed = parseWmlBorderEl(kid(bd, s), theme);
+      return parsed && !parsed.none ? [`border-${s}:${parsed.css}`] : [];
     });
   }
   if (kid(p, "pageBreakBefore") && onOff(kid(p, "pageBreakBefore"))) o.pageBreakBefore = true;
@@ -211,7 +307,10 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   const relsF = zip.file("word/_rels/document.xml.rels");
   const rels: Record<string, { target: string; ext: boolean; type: string }> = {};
   const opaque: OpaqueObject[] = [];
-  if (relsF) Array.from(parse(await relsF.async("string")).getElementsByTagName("Relationship")).forEach((r) => { rels[r.getAttribute("Id")!] = { target: r.getAttribute("Target")!, ext: r.getAttribute("TargetMode") === "External", type: r.getAttribute("Type") ?? "" }; });
+  if (relsF) Array.from(parse(await relsF.async("string")).getElementsByTagNameNS("*", "Relationship")).forEach((r) => {
+    const id = r.getAttribute("Id"), tgt = r.getAttribute("Target");
+    if (id && tgt) rels[id] = { target: tgt, ext: r.getAttribute("TargetMode") === "External", type: r.getAttribute("Type") ?? "" };
+  });
   const partPath = (t: string) => (t.startsWith("/") ? t.slice(1) : "word/" + t);
   const resolveRelPath = (ownerPath: string, target: string) => {
     const base = target.startsWith("/") ? target.slice(1) : ownerPath.replace(/[^/]*$/, "") + target;
@@ -225,8 +324,15 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const relsPath = slash >= 0 ? `${ownerPath.slice(0, slash)}/_rels/${ownerPath.slice(slash + 1)}.rels` : `_rels/${ownerPath}.rels`;
     const rf = zip.file(relsPath); if (!rf) return undefined;
     const rx = await rf.async("string");
-    const m = rx.match(new RegExp(`<Relationship\\b[^>]*\\bId="${relId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>`));
-    const target = m?.[0]?.match(/\bTarget="([^"]+)"/)?.[1];
+    let target: string | null = null;
+    try {
+      const rDoc = parse(rx);
+      for (const rel of Array.from(rDoc.getElementsByTagNameNS("*", "Relationship"))) {
+        if (rel.getAttribute("Id") === relId) { target = rel.getAttribute("Target"); break; }
+      }
+    } catch {
+      return undefined;
+    }
     if (!target) return undefined;
     const tf = zip.file(resolveRelPath(ownerPath, target));
     return tf ? await tf.async("string") : undefined;
@@ -267,7 +373,13 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           for (const r of Array.from(pp.getElementsByTagNameNS(W, "r"))) {
             if (kid(r, "footnoteRef") || kid(r, "endnoteRef")) continue;
             const rp = kid(r, "rPr");
-            let t = kids(r, "t").map((x) => esc(x.textContent ?? "")).join("") + (kid(r, "tab") ? " " : "");
+            let t = "";
+            for (const ch of Array.from(r.children)) {
+              if (ch.localName === "t") t += esc(ch.textContent ?? "");
+              else if (ch.localName === "tab") t += " ";
+              else if (ch.localName === "br") t += "<br>";
+              else if (ch.localName === "noBreakHyphen") t += "-";
+            }
             if (!t) continue;
             if (rp && onOff(kid(rp, "u"))) t = `<u>${t}</u>`;
             if (rp && onOff(kid(rp, "i"))) t = `<i>${t}</i>`;
@@ -283,24 +395,64 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   const noteRefs: Record<"fn" | "en", string[]> = { fn: [], en: [] };
   const noteMark = (k: "fn" | "en", n: number) => (k === "en" ? ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"][n - 1] ?? String(n) : String(n));
 
-  /* styles */
-  type St = { name: string; basedOn?: string; ppr?: Element; rpr?: Element; type: string };
+  /* theme colors (needed for styles, runs, borders, table shading, and SmartArt) */
+  const themeRel = Object.values(rels).find((r) => !r.ext && /\/theme$/i.test(r.type));
+  const themeFile = (themeRel ? zip.file(partPath(themeRel.target)) : null) ?? zip.file("word/theme/theme1.xml");
+  const themeXml = themeFile ? await themeFile.async("string").catch(() => undefined) : undefined;
+  const themeColors = parseWmlThemeColors(themeXml, parse);
+
+  /* styles (including table styles, tblStylePr conditionals, and docDefaults) */
+  type TblStyleCond = { tblPr?: Element; tcPr?: Element; pPr?: Element; rPr?: Element };
+  type St = { name: string; basedOn?: string; ppr?: Element; rpr?: Element; tblPr?: Element; tcPr?: Element; cond?: Record<string, TblStyleCond>; type: string };
   const styles = new Map<string, St>();
+  let docDefaultR: RP = {};
   const sF = zip.file("word/styles.xml");
-  if (sF) Array.from(parse(await sF.async("string")).getElementsByTagNameNS(W, "style")).forEach((s) => { const id = wa(s, "styleId"); if (id) styles.set(id, { name: wa(kid(s, "name"), "val") ?? id, basedOn: wa(kid(s, "basedOn"), "val") ?? undefined, ppr: kid(s, "pPr"), rpr: kid(s, "rPr"), type: wa(s, "type") ?? "paragraph" }); });
+  if (sF) {
+    const sDoc = parse(await sF.async("string"));
+    const ddR = kid(kid(sDoc.getElementsByTagNameNS(W, "docDefaults")[0], "rPrDefault"), "rPr");
+    if (ddR) docDefaultR = rpOf(ddR, themeColors);
+    Array.from(sDoc.getElementsByTagNameNS(W, "style")).forEach((s) => {
+      const id = wa(s, "styleId");
+      if (!id) return;
+      const cond: Record<string, TblStyleCond> = {};
+      for (const sp of kids(s, "tblStylePr")) {
+        const ty = wa(sp, "type");
+        if (ty) cond[ty] = { tblPr: kid(sp, "tblPr"), tcPr: kid(sp, "tcPr"), pPr: kid(sp, "pPr"), rPr: kid(sp, "rPr") };
+      }
+      styles.set(id, {
+        name: wa(kid(s, "name"), "val") ?? id,
+        basedOn: wa(kid(s, "basedOn"), "val") ?? undefined,
+        ppr: kid(s, "pPr"), rpr: kid(s, "rPr"),
+        tblPr: kid(s, "tblPr"), tcPr: kid(s, "tcPr"),
+        cond: Object.keys(cond).length ? cond : undefined,
+        type: wa(s, "type") ?? "paragraph",
+      });
+    });
+  }
   const chain = (id: string | undefined): St[] => { const out: St[] = []; let g = 0; while (id && styles.has(id) && g++ < 12) { out.unshift(styles.get(id)!); id = styles.get(id)!.basedOn; } return out; };
   const headingLevel = (id: string | undefined): number => { for (const s of chain(id)) { const m = /^heading (\d)$/i.exec(s.name); if (m) return Math.min(6, +m[1]); if (/^title$/i.test(s.name)) return 1; } return 0; };
-  const styleP = (id: string | undefined): PP => Object.assign({}, ...chain(id).map((s) => ppOf(s.ppr)));
-  const styleR = (id: string | undefined): RP => Object.assign({}, ...chain(id).map((s) => rpOf(s.rpr)));
+  const styleP = (id: string | undefined): PP => Object.assign({}, ...chain(id).map((s) => ppOf(s.ppr, themeColors)));
+  const styleR = (id: string | undefined): RP => Object.assign({}, ...chain(id).map((s) => rpOf(s.rpr, themeColors)));
+  void docDefaultR;
 
   /* numbering */
   const absFmt = new Map<string, { fmt: string; start: number }>(); // "abs:lvl"
-  const numAbs = new Map<string, { abs: string; start: Map<number, number> }>();
+  const numAbs = new Map<string, { abs: string; start: Map<number, number>; fmt: Map<number, { fmt: string; start: number }> }>();
   const nF = zip.file("word/numbering.xml");
   if (nF) {
     const nd = parse(await nF.async("string"));
     Array.from(nd.getElementsByTagNameNS(W, "abstractNum")).forEach((a) => kids(a, "lvl").forEach((l) => absFmt.set(`${wa(a, "abstractNumId")}:${wa(l, "ilvl")}`, { fmt: wa(kid(l, "numFmt"), "val") ?? "decimal", start: +(wa(kid(l, "start"), "val") ?? 1) })));
-    Array.from(nd.getElementsByTagNameNS(W, "num")).forEach((n) => { const st = new Map<number, number>(); kids(n, "lvlOverride").forEach((o) => { const s = wa(kid(o, "startOverride"), "val"); if (s) st.set(+(wa(o, "ilvl") ?? 0), +s); }); numAbs.set(wa(n, "numId")!, { abs: wa(kid(n, "abstractNumId"), "val")!, start: st }); });
+    Array.from(nd.getElementsByTagNameNS(W, "num")).forEach((n) => {
+      const st = new Map<number, number>();
+      const fm = new Map<number, { fmt: string; start: number }>();
+      kids(n, "lvlOverride").forEach((o) => {
+        const ilvl = +(wa(o, "ilvl") ?? 0);
+        const s = wa(kid(o, "startOverride"), "val"); if (s) st.set(ilvl, +s);
+        const lv = kid(o, "lvl"); if (lv) fm.set(ilvl, { fmt: wa(kid(lv, "numFmt"), "val") ?? "decimal", start: +(wa(kid(lv, "start"), "val") ?? 1) });
+      });
+      const nid = wa(n, "numId"), aid = wa(kid(n, "abstractNumId"), "val");
+      if (nid && aid) numAbs.set(nid, { abs: aid, start: st, fmt: fm });
+    });
   }
 
   /* media + SmartArt pre-pass (async work must happen before the synchronous conversion) */
@@ -313,14 +465,13 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     if (mime) imgData.set(id, `data:${mime};base64,${await f.async("base64")}`);
   }
   const saHtml = new Map<Element, string>();
-  const saTableHtml = new Map<Element, string>();
   if (hooks.smartArt) {
     const saCustomModels = new Map<string, string>();
     const saModelNids = new Map<string, Set<string>>();
     const decodeModelNids = (b64: string): Set<string> => {
       const ids = new Set<string>();
       try {
-        const bin = atob(b64);
+        const bin = atob(b64.replace(/\s+/g, ""));
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { nodes?: unknown[] };
@@ -339,9 +490,9 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       return ids;
     };
     for (const [path, file] of Object.entries(zip.files)) {
-      if (!/^customXml\/item\d+\.xml$/i.test(path) || file.dir) continue;
+      if (!/^customXml\/[^/]+\.xml$/i.test(path) || /\/itemProps\d*\.xml$/i.test(path) || file.dir) continue;
       const txt = await file.async("string");
-      const mm = /<aw:smartArtModel\b[^>]*\bindex="(\d+)"[^>]*>([\s\S]*?)<\/aw:smartArtModel>/.exec(txt);
+      const mm = /<(?:[\w-]+:)?smartArtModel\b[^>]*\bindex=["'](\d+)["'][^>]*>([\s\S]*?)<\/(?:[\w-]+:)?smartArtModel>/.exec(txt);
       if (mm) {
         const b64 = mm[2].trim();
         saCustomModels.set(mm[1], b64);
@@ -349,7 +500,6 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       }
     }
     const usedCustomIndices = new Set<string>();
-    const consumedDrawings = new Set<Element>();
     const pickBestByNids = (nids: Set<string>): string | undefined => {
       if (nids.size === 0) return undefined;
       let bestIdx: string | undefined;
@@ -362,93 +512,10 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       }
       return bestIdx;
     };
-    const hasBodyTextOutsideTxbx = (rootEl: Element): boolean => {
-      for (const tEl of Array.from(rootEl.getElementsByTagNameNS(W, "t"))) {
-        if (!(tEl.textContent || "").trim()) continue;
-        let p: Node | null = tEl.parentNode;
-        let inTxbx = false;
-        while (p && p !== rootEl) {
-          if (p.nodeType === 1 && (p as Element).localName === "txbxContent") { inTxbx = true; break; }
-          p = p.parentNode;
-        }
-        if (!inTxbx) return true;
-      }
-      return false;
-    };
-    const serializeTableAsGroupFrag = (tbl: Element, drawings: Element[], idx: string): string => {
-      const tp = kid(tbl, "tblPr");
-      const tr = kids(tbl, "tr")[0];
-      const wTw = +(wa(kid(tp, "tblW"), "w") ?? 0);
-      const hTw = +(wa(kid(kid(tr, "trPr"), "trHeight"), "val") ?? 0);
-      const cx = Math.max(9525, Math.round((wTw > 0 ? wTw : 8640) * 635));
-      const cy = Math.max(9525, Math.round((hTw > 0 ? hTw : 5400) * 635));
-      const ser = new XMLSerializer();
-      const wspsXml: string[] = [];
-      for (const d of drawings) {
-        const dpDescr = d.getElementsByTagNameNS(NSW.wp, "docPr")[0]?.getAttribute("descr") || "";
-        for (const wsp of Array.from(d.getElementsByTagNameNS("*", "wsp"))) {
-          const clone = wsp.cloneNode(true) as Element;
-          if (dpDescr) {
-            const cNvPr = kids(clone, "cNvPr")[0];
-            if (cNvPr && !cNvPr.getAttribute("descr")) cNvPr.setAttribute("descr", dpDescr);
-          }
-          wspsXml.push(ser.serializeToString(clone));
-        }
-      }
-      return `<w:drawing xmlns:w="${W}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:r="${NSW.r}" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="AuraWordSmartArt_${idx}" descr=""/><wpg:wgp>${wspsXml.join("")}</wpg:wgp></wp:inline></w:drawing>`;
-    };
-
-    // 1. Scan 1x1 borderless SmartArt shape tables (ungrouped portableShapesTable compat mode).
-    const unmatchedTables: { tbl: Element; drawings: Element[] }[] = [];
-    if (saCustomModels.size > 0) {
-      for (const tbl of Array.from(doc.getElementsByTagNameNS(W, "tbl"))) {
-        const rows = kids(tbl, "tr");
-        if (rows.length !== 1) continue;
-        const tcs = kids(rows[0], "tc");
-        if (tcs.length !== 1) continue;
-        const tc = tcs[0];
-        if (hasBodyTextOutsideTxbx(tc)) continue;
-        const drawings = Array.from(tc.getElementsByTagNameNS(W, "drawing"));
-        if (!drawings.length) continue;
-        if (drawings.some((d) => d.getElementsByTagNameNS("*", "relIds").length > 0 || d.getElementsByTagNameNS("*", "wgp").length > 0)) continue;
-        if (!drawings.some((d) => d.getElementsByTagNameNS("*", "wsp").length > 0)) continue;
-
-        let mIdx: string | undefined;
-        const tableNids = new Set<string>();
-        for (const d of drawings) {
-          const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
-          const nm = dp?.getAttribute("name") || "";
-          if (!mIdx) {
-            const hit = /(?:AuraWordSmartArt_|safallback)(\d+)(?:_s\d+)?/i.exec(nm)?.[1];
-            if (hit && saCustomModels.has(hit) && !usedCustomIndices.has(hit)) mIdx = hit;
-          }
-          const dDescr = dp?.getAttribute("descr") || "";
-          const dm = /^aw-nid:(.+)$/.exec(dDescr)?.[1];
-          if (dm) tableNids.add(dm);
-          for (const el of Array.from(d.getElementsByTagNameNS("*", "cNvPr"))) {
-            const cm = /^aw-nid:(.+)$/.exec(el.getAttribute("descr") || "")?.[1];
-            if (cm) tableNids.add(cm);
-          }
-        }
-        if (!mIdx) mIdx = pickBestByNids(tableNids);
-        const customB64 = mIdx && !usedCustomIndices.has(mIdx) ? saCustomModels.get(mIdx) : undefined;
-        if (mIdx && customB64) {
-          usedCustomIndices.add(mIdx);
-          drawings.forEach((d) => consumedDrawings.add(d));
-          const frag = serializeTableAsGroupFrag(tbl, drawings, mIdx);
-          const html = await hooks.smartArt(frag, readRel, readPartRel, customB64);
-          if (html) saTableHtml.set(tbl, html);
-        } else {
-          unmatchedTables.push({ tbl, drawings });
-        }
-      }
-    }
-
-    // 2. Scan native dgm:*, grouped wpg:wgp, and static PNG SmartArt drawings.
+    // Scan native dgm:*, canvas wpc:wpc, grouped wpg:wgp, and static PNG SmartArt drawings.
     const allDrawings = Array.from(doc.getElementsByTagNameNS(W, "drawing"));
-    const unmatchedWpg: Element[] = [];
+    const unmatchedContainers: Element[] = [];
     for (const d of allDrawings) {
-      if (consumedDrawings.has(d)) continue;
       const rEl = d.getElementsByTagNameNS("*", "relIds")[0];
       if (rEl) {
         const dmId = rEl.getAttributeNS(NSW.r, "dm") || rEl.getAttribute("r:dm") || "";
@@ -456,7 +523,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
         const dmIdx = /data(\d+)\.xml$/i.exec(dmTarget)?.[1];
         const customB64 = dmIdx ? saCustomModels.get(dmIdx) : undefined;
         if (dmIdx && customB64) usedCustomIndices.add(dmIdx);
-        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
+        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml);
         if (html) saHtml.set(d, html);
         continue;
       }
@@ -479,29 +546,21 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
         const customB64 = mIdx && !usedCustomIndices.has(mIdx) ? saCustomModels.get(mIdx) : undefined;
         if (mIdx && customB64) {
           usedCustomIndices.add(mIdx);
-          const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
+          const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml);
           if (html) saHtml.set(d, html);
-        } else if (d.getElementsByTagNameNS("*", "wgp").length > 0) {
-          unmatchedWpg.push(d);
+        } else if (d.getElementsByTagNameNS("*", "wpc").length > 0 || d.getElementsByTagNameNS("*", "wgp").length > 0) {
+          unmatchedContainers.push(d);
         }
       }
     }
     // Last-resort recovery when a suite both renames wp:docPr and strips all descr attributes on a single SmartArt diagram.
     const unusedIndices = Array.from(saCustomModels.keys()).filter((k) => !usedCustomIndices.has(k));
-    if (unusedIndices.length === 1 && unmatchedTables.length === 1 && unmatchedWpg.length === 0) {
+    if (unusedIndices.length === 1 && unmatchedContainers.length === 1) {
       const idx = unusedIndices[0];
-      const { tbl, drawings } = unmatchedTables[0];
+      const d = unmatchedContainers[0];
       const customB64 = saCustomModels.get(idx);
       if (customB64) {
-        const html = await hooks.smartArt(serializeTableAsGroupFrag(tbl, drawings, idx), readRel, readPartRel, customB64);
-        if (html) saTableHtml.set(tbl, html);
-      }
-    } else if (unusedIndices.length === 1 && unmatchedWpg.length === 1 && unmatchedTables.length === 0) {
-      const idx = unusedIndices[0];
-      const d = unmatchedWpg[0];
-      const customB64 = saCustomModels.get(idx);
-      if (customB64) {
-        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
+        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml);
         if (html) saHtml.set(d, html);
       }
     }
@@ -520,8 +579,16 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const ast = fromOMML(om);
     return eqSpanFromAst(ast, { fmt: "latex", src: toLatex(ast), display, omml: ommlLossless(om) ? undefined : new XMLSerializer().serializeToString(om) });
   };
-  const drawingsOf = (r: Element): Element[] => Array.from(r.children).flatMap((x) => (x.localName === "drawing" ? [x] : x.localName === "AlternateContent" ? Array.from(kid(x, "Choice")?.children ?? []).filter((d) => d.localName === "drawing") : []));
-  const isShapeDrawing = (d: Element) => Array.from(d.getElementsByTagName("*")).some((e) => e.localName === "wsp" || e.localName === "wgp");
+  const drawingsOf = (r: Element): Element[] => Array.from(r.children).flatMap((x) => {
+    if (x.localName === "drawing") return [x];
+    if (x.localName === "AlternateContent") {
+      const chDs = Array.from(kid(x, "Choice")?.children ?? []).filter((d) => d.localName === "drawing");
+      if (chDs.length) return chDs;
+      return Array.from(kid(x, "Fallback")?.children ?? []).filter((d) => d.localName === "drawing");
+    }
+    return [];
+  });
+  const isShapeDrawing = (d: Element) => Array.from(d.getElementsByTagName("*")).some((e) => e.localName === "wsp" || e.localName === "wgp" || e.localName === "wpc");
   const shapeOnly = (p: Element) => {
     let has = false;
     for (const k of Array.from(p.children)) {
@@ -543,7 +610,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const rp: RP = { ...para };
     const rs = wa(kid(r, "rPr") ? kid(kid(r, "rPr"), "rStyle") : undefined, "val");
     if (rs && !/^hyperlink$/i.test(rs)) Object.assign(rp, styleR(rs));
-    Object.assign(rp, rpOf(kid(r, "rPr")));
+    Object.assign(rp, rpOf(kid(r, "rPr"), themeColors));
     const parts: { html: string; blocks: string[]; breakKind?: "page" | "column" }[] = [];
     let txt = "";
     const fmtAttrs = fmtChangeAttrs(kid(r, "rPr"));
@@ -577,8 +644,10 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
             const behindDoc = anchorEl.getAttribute("behindDoc") === "1";
             const hasSquare = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapSquare").length > 0;
             const hasTight = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTight").length > 0;
+            const hasThrough = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapThrough").length > 0;
+            const hasTopBottom = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTopAndBottom").length > 0;
             const hasNone = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapNone").length > 0;
-            const wrapMode = hasTight ? "tight" : hasSquare ? "square" : hasNone ? (behindDoc ? "behind" : "infront") : "square";
+            const wrapMode = hasThrough ? "through" : hasTopBottom ? "topBottom" : hasTight ? "tight" : hasSquare ? "square" : hasNone ? (behindDoc ? "behind" : "infront") : "square";
             extraAttrs.push(`data-wrap="${wrapMode}"`);
             const posH = anchorEl.getElementsByTagNameNS(NSW.wp, "positionH")[0];
             const alEl = posH?.getElementsByTagNameNS(NSW.wp, "align")[0];
@@ -635,6 +704,15 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
             if (handled) break;
           }
           if (handled) break;
+          for (const br of branches) {
+            const picts = Array.from(br.children).filter((d) => d.localName === "pict");
+            for (const pEl of picts) {
+              parts.push({ html: captureOpaque(pEl, "pict"), blocks: [] });
+              handled = true;
+            }
+            if (handled) break;
+          }
+          if (handled) break;
           stats.unsupported++; break;
         }
         case "footnoteReference": case "endnoteReference": {
@@ -664,42 +742,199 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const seg: string[] = [""];
     const openCm: string[] = [];
     const walk = (el: Element, ctx: { del?: boolean; link?: string }) => {
+      type FldFrame = { instr: string; phase: "instr" | "result"; cachedText: string; resultHtml: string; complex: boolean };
+      const fStack: FldFrame[] = [];
+      const markComplex = () => { for (const f of fStack) f.complex = true; };
+      const appendHtml = (s: string, plain?: string) => {
+        const top = fStack[fStack.length - 1];
+        if (top) {
+          if (top.phase === "instr") return;
+          top.resultHtml += s;
+          if (plain !== undefined) top.cachedText += plain;
+          else if (s) top.complex = true;
+          return;
+        }
+        seg[seg.length - 1] += s;
+      };
+      const emitFieldSpan = (instr: string, cachedText: string, fallbackHtml: string) => {
+        const parsed = parseBodyFieldInstr(instr);
+        if (!parsed) return fallbackHtml;
+        const swAttr = parsed.sw ? ` data-fswitch="${escA(parsed.sw)}"` : "";
+        return `<span data-field="${escA(parsed.kind)}"${swAttr} contenteditable="false">${esc(cachedText)}</span>`;
+      };
+      const walkRunWithFields = (r: Element, ctxR: { del?: boolean; link?: string }) => {
+        const hasFld = Array.from(r.children).some((ch) => ch.localName === "fldChar" || ch.localName === "instrText");
+        if (!hasFld && fStack.length === 0) {
+          for (const part of runHtml(r, base, ctxR)) {
+            if (part.breakKind) { pieces.push(seg.pop()!); pieces.push(`\u0001<div class="${part.breakKind === "page" ? "pgbrk" : "colbrk"}" contenteditable="false"${part.breakKind === "column" ? ' style="break-after:column"' : ""}><span>${part.breakKind === "page" ? "Разрыв страницы" : "Разрыв столбца"}</span></div>`); seg.push(""); }
+            else if (part.blocks.length) { pieces.push(seg.pop()!); part.blocks.forEach((b) => pieces.push("\u0001" + b)); seg.push(""); }
+            else seg[seg.length - 1] += part.html;
+          }
+          return;
+        }
+        const rp: RP = { ...base };
+        const rs = wa(kid(r, "rPr") ? kid(kid(r, "rPr"), "rStyle") : undefined, "val");
+        if (rs && !/^hyperlink$/i.test(rs)) Object.assign(rp, styleR(rs));
+        Object.assign(rp, rpOf(kid(r, "rPr"), themeColors));
+        const fmtAttrs = fmtChangeAttrs(kid(r, "rPr"));
+        let txtBuf = "";
+        let plainBuf = "";
+        const flushTxt = () => {
+          if (!txtBuf) return;
+          const h = wrapRun(txtBuf, rp);
+          appendHtml(fmtAttrs ? `<span class="tc-fmt"${fmtAttrs}>${h}</span>` : h, plainBuf);
+          txtBuf = "";
+          plainBuf = "";
+        };
+        for (const ch of Array.from(r.children)) {
+          if (ch.localName === "fldChar") {
+            flushTxt();
+            const fType = wa(ch, "fldCharType");
+            if (fType === "begin") {
+              markComplex();
+              fStack.push({ instr: "", phase: "instr", cachedText: "", resultHtml: "", complex: false });
+            } else if (fType === "separate") {
+              const top = fStack[fStack.length - 1];
+              if (top) top.phase = "result";
+            } else if (fType === "end") {
+              const done = fStack.pop();
+              if (done) {
+                const outFld = !done.complex ? emitFieldSpan(done.instr, done.cachedText, done.resultHtml) : done.resultHtml;
+                if (fStack.length > 0) {
+                  const parentFld = fStack[fStack.length - 1];
+                  if (parentFld.phase === "result") { parentFld.resultHtml += outFld; parentFld.complex = true; }
+                } else {
+                  seg[seg.length - 1] += outFld;
+                }
+              }
+            }
+          } else if (ch.localName === "instrText") {
+            const top = fStack[fStack.length - 1];
+            if (top && top.phase === "instr") top.instr += ch.textContent ?? "";
+          } else if (ch.localName === "t" || ch.localName === "delText") {
+            const top = fStack[fStack.length - 1];
+            if (top && top.phase === "instr") continue;
+            const rawT = ch.textContent ?? "";
+            txtBuf += esc(rawT);
+            plainBuf += rawT;
+          } else if (ch.localName === "tab") {
+            const top = fStack[fStack.length - 1];
+            if (top && top.phase === "instr") continue;
+            flushTxt();
+            appendHtml('<span style="white-space:pre">\t</span>', "\t");
+          } else if (ch.localName === "noBreakHyphen") {
+            const top = fStack[fStack.length - 1];
+            if (top && top.phase === "instr") continue;
+            txtBuf += "-";
+            plainBuf += "-";
+          } else if (ch.localName === "sym") {
+            const top = fStack[fStack.length - 1];
+            if (top && top.phase === "instr") continue;
+            const symCh = String.fromCodePoint(parseInt(wa(ch, "char") ?? "20", 16) & 0xffff);
+            txtBuf += esc(symCh);
+            plainBuf += symCh;
+          } else if (ch.localName === "br") {
+            const top = fStack[fStack.length - 1];
+            if (top && top.phase === "instr") continue;
+            flushTxt();
+            const bt = wa(ch, "type");
+            if (bt === "page" || bt === "column") {
+              markComplex();
+              while (fStack.length) {
+                const done = fStack.pop()!;
+                seg[seg.length - 1] += done.resultHtml;
+              }
+              pieces.push(seg.pop()!);
+              pieces.push(`\u0001<div class="${bt === "page" ? "pgbrk" : "colbrk"}" contenteditable="false"${bt === "column" ? ' style="break-after:column"' : ""}><span>${bt === "page" ? "Разрыв страницы" : "Разрыв столбца"}</span></div>`);
+              seg.push("");
+            } else {
+              appendHtml("<br>", "\n");
+              const cur = fStack[fStack.length - 1];
+              if (cur) cur.complex = true;
+            }
+          } else if (ch.localName === "drawing" || ch.localName === "AlternateContent" || ch.localName === "footnoteReference" || ch.localName === "endnoteReference" || ch.localName === "pict" || ch.localName === "object") {
+            flushTxt();
+            markComplex();
+            const top = fStack[fStack.length - 1];
+            if (top && top.phase === "instr") continue;
+            const mini = document.createElementNS(W, "r");
+            const rprEl = kid(r, "rPr");
+            if (rprEl) mini.appendChild(rprEl.cloneNode(true));
+            mini.appendChild(ch.cloneNode(true));
+            for (const part of runHtml(mini, base, ctxR)) {
+              if (part.blocks.length) {
+                while (fStack.length) {
+                  const done = fStack.pop()!;
+                  seg[seg.length - 1] += done.resultHtml;
+                }
+                pieces.push(seg.pop()!);
+                part.blocks.forEach((b) => pieces.push("\u0001" + b));
+                seg.push("");
+              } else {
+                appendHtml(part.html);
+              }
+            }
+          }
+        }
+        flushTxt();
+      };
       for (const c of Array.from(el.children)) {
         switch (c.localName) {
           case "r": {
-            for (const part of runHtml(c, base, ctx)) {
-              if (part.breakKind) { pieces.push(seg.pop()!); pieces.push(`\u0001<div class="${part.breakKind === "page" ? "pgbrk" : "colbrk"}" contenteditable="false"${part.breakKind === "column" ? ' style="break-after:column"' : ""}><span>${part.breakKind === "page" ? "Разрыв страницы" : "Разрыв столбца"}</span></div>`); seg.push(""); }
-              else if (part.blocks.length) { pieces.push(seg.pop()!); part.blocks.forEach((b) => pieces.push("\u0001" + b)); seg.push(""); }
-              else seg[seg.length - 1] += part.html;
-            }
+            walkRunWithFields(c, ctx);
             break;
           }
           case "hyperlink": {
+            markComplex();
             const id = c.getAttributeNS(NSW.r, "id") ?? c.getAttribute("r:id"), an = wa(c, "anchor");
-            const href = id && rels[id] ? rels[id].target : an ? (bmNames.has(an) ? "#bm-" : "#") + an : "";
+            const rawHref = id && rels[id] ? rels[id].target : an ? (bmNames.has(an) ? "#bm-" : "#") + an : "";
+            const href = safeHref(rawHref);
             const before = seg[seg.length - 1]; seg[seg.length - 1] = "";
             walk(c, ctx);
-            const inner = seg[seg.length - 1]; seg[seg.length - 1] = before + (href ? `<a href="${escA(href)}">${inner}</a>` : inner);
+            const inner = seg[seg.length - 1]; seg[seg.length - 1] = before;
+            appendHtml(href ? `<a href="${escA(href)}">${inner}</a>` : inner);
             break;
           }
           case "ins": case "del": {
+            markComplex();
             const before = seg[seg.length - 1]; seg[seg.length - 1] = "";
             walk(c, { ...ctx, del: c.localName === "del" });
-            const inner = seg[seg.length - 1];
+            const inner = seg[seg.length - 1]; seg[seg.length - 1] = before;
             // REV-01: keep the ORIGINAL revision id / author / date so a re-save does not rewrite history
             const rv = revAttrs(c);
-            seg[seg.length - 1] = before + `<${c.localName} class="tc"${rv}>${inner}</${c.localName}>`;
+            appendHtml(`<${c.localName} class="tc"${rv}>${inner}</${c.localName}>`);
             break;
           }
-          case "sdt": { const sc = kid(c, "sdtContent"); if (sc) walk(sc, ctx); break; }
-          case "smartTag": case "fldSimple": case "customXml": walk(c, ctx); break;
-          case "bookmarkStart": { const nm = wa(c, "name"); if (nm && !/^_GoBack$/.test(nm)) seg[seg.length - 1] += `<a data-bm="${escA(nm)}" id="bm-${escA(nm)}"${nm.startsWith("_") ? ' data-bm-hidden="1"' : ""}></a>`; break; }
-          case "commentRangeStart": { const cid = cmts.anchors.get(wa(c, "id") ?? ""); if (cid) { seg[seg.length - 1] += `<span class="cm" data-cid="${cid}">`; openCm.push(wa(c, "id")!); } break; }
-          case "commentRangeEnd": { const i = openCm.indexOf(wa(c, "id") ?? ""); if (i >= 0) { openCm.splice(i, 1); seg[seg.length - 1] += "</span>"; } break; }
-          case "AlternateContent": { const ch = kid(c, "Choice"); if (ch) walk(ch, ctx); break; }
-          case "oMath": seg[seg.length - 1] += mathSpan(c, false); break;
-          case "oMathPara": for (const om of kids(c, "oMath")) seg[seg.length - 1] += mathSpan(om, true); break;
+          case "sdt": { const sc = kid(c, "sdtContent"); if (sc) { markComplex(); walk(sc, ctx); } break; }
+          case "smartTag": case "customXml": markComplex(); walk(c, ctx); break;
+          case "fldSimple": {
+            const instr = wa(c, "instr") ?? "";
+            const parsed = parseBodyFieldInstr(instr);
+            if (parsed) {
+              const cached = c.textContent ?? "";
+              const swAttr = parsed.sw ? ` data-fswitch="${escA(parsed.sw)}"` : "";
+              appendHtml(`<span data-field="${escA(parsed.kind)}"${swAttr} contenteditable="false">${esc(cached)}</span>`, cached);
+            } else {
+              markComplex();
+              walk(c, ctx);
+            }
+            break;
+          }
+          case "bookmarkStart": { const nm = wa(c, "name"); if (nm && !/^_GoBack$/.test(nm)) appendHtml(`<a data-bm="${escA(nm)}" id="bm-${escA(nm)}"${nm.startsWith("_") ? ' data-bm-hidden="1"' : ""}></a>`); break; }
+          case "commentRangeStart": { const cid = cmts.anchors.get(wa(c, "id") ?? ""); if (cid) { appendHtml(`<span class="cm" data-cid="${cid}">`); openCm.push(wa(c, "id")!); } break; }
+          case "commentRangeEnd": { const i = openCm.indexOf(wa(c, "id") ?? ""); if (i >= 0) { openCm.splice(i, 1); appendHtml("</span>"); } break; }
+          case "AlternateContent": { markComplex(); const ch = kid(c, "Choice") ?? kid(c, "Fallback"); if (ch) walk(ch, ctx); break; }
+          case "oMath": appendHtml(mathSpan(c, false)); break;
+          case "oMathPara": for (const om of kids(c, "oMath")) appendHtml(mathSpan(om, true)); break;
           default: break;
+        }
+      }
+      // Close any unclosed complex field frames without dropping their cached result HTML.
+      while (fStack.length) {
+        const done = fStack.pop()!;
+        if (done.resultHtml) {
+          if (fStack.length) fStack[fStack.length - 1].resultHtml += done.resultHtml;
+          else seg[seg.length - 1] += done.resultHtml;
         }
       }
     };
@@ -710,13 +945,13 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     return { html: "", blocks: pieces };
   }
 
-  function paragraph(p: Element, inCell = false): { html: string; list?: { numId: string; lvl: number } ; inner: string; plain: boolean; css: string; tag: string } | { raw: string } {
+  function paragraph(p: Element, inCell = false, cellBaseR?: RP): { html: string; list?: { numId: string; lvl: number } ; inner: string; plain: boolean; css: string; tag: string } | { raw: string } {
     stats.paragraphs++;
     const ppr = kid(p, "pPr");
     const sid = wa(kid(ppr, "pStyle"), "val") ?? undefined;
     const hl = headingLevel(sid);
-    const pp: PP = { ...(hl ? {} : styleP(sid)), ...ppOf(ppr) };
-    const base: RP = hl ? {} : styleR(sid);
+    const pp: PP = { ...(hl ? {} : styleP(sid)), ...ppOf(ppr, themeColors) };
+    const base: RP = { ...(cellBaseR ?? {}), ...(hl ? {} : styleR(sid)) };
     const numPr = kid(ppr, "numPr");
     const numId = wa(kid(numPr, "numId"), "val"), lvl = +(wa(kid(numPr, "ilvl"), "val") ?? 0);
     const isList = !!numPr && !!numId && numId !== "0" && !hl && !inCell;
@@ -749,7 +984,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
 
   function openList(numId: string, lvl: number, pp: string) {
     const na = numAbs.get(numId);
-    const f = na ? absFmt.get(`${na.abs}:${lvl}`) : undefined;
+    const f = na ? (na.fmt.get(lvl) ?? absFmt.get(`${na.abs}:${lvl}`)) : undefined;
     const fmt = f?.fmt ?? "decimal";
     const bullet = fmt === "bullet" || fmt === "none";
     const tag = bullet ? "ul" : "ol";
@@ -775,51 +1010,251 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     out.push(inner);
   }
 
-  function cellBlocks(tc: Element): string {
+  function cellBlocks(tc: Element, cellBaseR?: RP): string {
     const saveOut = out.splice(0, out.length), saveStack = olStack; olStack = [];
-    body(tc, true);
+    body(tc, true, cellBaseR);
     const inner = out.splice(0, out.length).join(""); out.push(...saveOut); olStack = saveStack;
-    const m = /^<p( style="([^"]*)")?>((?:(?!<\/?p[ >]).)*)<\/p>$/s.exec(inner);
-    return m ? m[3] : inner.replace(/<p>/g, '<p style="margin:0">').replace(/<p style="/g, '<p style="margin:0;');
+    // Unwrap a single *unstyled* paragraph to keep cell HTML lean; preserve formatting when the paragraph carries style/data attrs!
+    const plain = /^<p>((?:(?!<\/?p[ >]).)*)<\/p>$/s.exec(inner);
+    if (plain) return plain[1];
+    return inner.replace(/<p(\s[^>]*)?>/g, (m, attrs = "") => attrs.includes('style="') ? m.replace('style="', 'style="margin:0;') : `<p${attrs} style="margin:0">`);
   }
-  function table(t: Element) {
+  const marPx = (marEl: Element | undefined, side: "top" | "left" | "bottom" | "right"): number | null => {
+    const e = kid(marEl, side) ?? (side === "left" ? kid(marEl, "start") : side === "right" ? kid(marEl, "end") : undefined);
+    const v = wa(e, "w");
+    if (v === null || v === "") return null;
+    const ty = (wa(e, "type") ?? "dxa").toLowerCase();
+    if (ty === "nil") return 0;
+    const n = +v;
+    return Number.isFinite(n) && n >= 0 ? Math.round((n / 15) * 10) / 10 : null;
+  };
+  const readTblBordersMap = (bdrEl: Element | undefined): Partial<Record<"top" | "left" | "bottom" | "right" | "insideH" | "insideV", BdrSide>> => {
+    const m: Partial<Record<"top" | "left" | "bottom" | "right" | "insideH" | "insideV", BdrSide>> = {};
+    if (!bdrEl) return m;
+    for (const s of ["top", "left", "bottom", "right", "insideH", "insideV"] as const) {
+      const el = kid(bdrEl, s) ?? (s === "left" ? kid(bdrEl, "start") : s === "right" ? kid(bdrEl, "end") : undefined);
+      const parsed = parseWmlBorderEl(el, themeColors);
+      if (parsed) m[s] = parsed;
+    }
+    return m;
+  };
+  function table(t: Element, hasNextSibling: boolean) {
     stats.tables++;
     closeAll();
-    const tp = kid(t, "tblPr"), tb = kid(tp, "tblBorders");
-    const none = !!tb && ["top", "left", "bottom", "right", "insideH", "insideV"].every((s) => { const e = kid(tb, s); return !e || ["nil", "none"].includes(wa(e, "val") ?? ""); });
-    const grid = kids(kid(t, "tblGrid"), "gridCol").map((g) => +(wa(g, "w") ?? 0) / 15);
+    const tp = kid(t, "tblPr");
+    const tblStyleId = wa(kid(tp, "tblStyle"), "val") ?? undefined;
+    const tblStyleChain = tblStyleId ? chain(tblStyleId) : [];
+    // Merge table-level borders: tblStyle base < direct tblPr/tblBorders
+    const styleTblBdrs = Object.assign({}, ...tblStyleChain.map((s) => readTblBordersMap(kid(s.tblPr, "tblBorders"))));
+    const directTblBdrs = readTblBordersMap(kid(tp, "tblBorders"));
+    const mergedTblBdrs: Partial<Record<"top" | "left" | "bottom" | "right" | "insideH" | "insideV", BdrSide>> = { ...styleTblBdrs, ...directTblBdrs };
+    const hasExplicitTblBdr = Object.keys(directTblBdrs).length > 0 || Object.keys(styleTblBdrs).length > 0;
+    const allNone = hasExplicitTblBdr && (["top", "left", "bottom", "right", "insideH", "insideV"] as const).every((s) => !mergedTblBdrs[s] || mergedTblBdrs[s]!.none);
+    // Merge table-level shading & cell margins
+    const styleTblShd = tblStyleChain.map((s) => resolveWmlShd(kid(s.tblPr, "shd"), themeColors)).filter(Boolean).pop();
+    const tblShd = resolveWmlShd(kid(tp, "shd"), themeColors) ?? styleTblShd;
+    const styleTblMar = tblStyleChain.map((s) => kid(s.tblPr, "tblCellMar")).filter(Boolean).pop();
+    const tblMar = kid(tp, "tblCellMar") ?? styleTblMar;
+    // Conditional table style lookup (tblLook + tblStylePr)
+    const lookEl = kid(tp, "tblLook");
+    const lookBits = lookEl && wa(lookEl, "val") ? parseInt(wa(lookEl, "val")!, 16) : 0;
+    const lookFlag = (attr: string, bit: number, def = false): boolean => {
+      if (!lookEl) return def;
+      const v = wa(lookEl, attr);
+      if (v !== null) return !["0", "false", "off"].includes(v.toLowerCase());
+      return lookBits ? (lookBits & bit) !== 0 : def;
+    };
+    const lFirstRow = lookFlag("firstRow", 0x0020);
+    const lLastRow = lookFlag("lastRow", 0x0040);
+    const lFirstCol = lookFlag("firstColumn", 0x0080);
+    const lLastCol = lookFlag("lastColumn", 0x0100);
+    const lBandH = lookEl ? !lookFlag("noHBand", 0x0200, true) : false;
+    const lBandV = lookEl ? !lookFlag("noVBand", 0x0400, true) : false;
+    const condOf = (condKey: string) => {
+      let shd: string | undefined;
+      let bdrs: Partial<Record<"top" | "left" | "bottom" | "right" | "insideH" | "insideV", BdrSide>> = {};
+      let rp: RP = {};
+      for (const s of tblStyleChain) {
+        const cp = s.cond?.[condKey];
+        if (!cp) continue;
+        const cShd = resolveWmlShd(kid(cp.tcPr, "shd"), themeColors);
+        if (cShd) shd = cShd;
+        bdrs = { ...bdrs, ...readTblBordersMap(kid(cp.tcPr, "tcBorders")) };
+        if (cp.rPr) rp = { ...rp, ...rpOf(cp.rPr, themeColors) };
+      }
+      return { shd, bdrs, rp };
+    };
+    // Table width / alignment / indent
+    const tblWEl = kid(tp, "tblW");
+    const tblWVal = tblWEl ? +(wa(tblWEl, "w") ?? 0) : 0;
+    const tblWType = (wa(tblWEl, "type") ?? "auto").toLowerCase();
+    const tblStyleCss: string[] = [];
+    if (tblWType === "pct" && tblWVal > 0 && tblWVal < 5000) tblStyleCss.push(`width:${Math.round((tblWVal / 50) * 100) / 100}%`);
+    else if (tblWType === "dxa" && tblWVal > 0) tblStyleCss.push(`width:${px(tblWVal / 15)}`);
+    const tblJc = (wa(kid(tp, "jc"), "val") ?? "").toLowerCase();
+    let tblJcAttr = "";
+    if (tblJc === "center") { tblStyleCss.push("margin-left:auto", "margin-right:auto"); tblJcAttr = ' data-tbl-jc="center"'; }
+    else if (tblJc === "right" || tblJc === "end") { tblStyleCss.push("margin-left:auto"); tblJcAttr = ' data-tbl-jc="right"'; }
+    else {
+      const indEl = kid(tp, "tblInd");
+      const indW = indEl && (wa(indEl, "type") ?? "dxa") === "dxa" ? +(wa(indEl, "w") ?? 0) : 0;
+      if (indW > 0) tblStyleCss.push(`margin-left:${px(indW / 15)}`);
+    }
+    if (tblShd) tblStyleCss.push(`background-color:${tblShd}`);
+    // Grid + cell geometry (honoring gridBefore/gridAfter, gridSpan, vMerge)
+    const rawGrid = kids(kid(t, "tblGrid"), "gridCol").map((g) => +(wa(g, "w") ?? 0) / 15);
     type Cell = { el: Element; c: number; cs: number; rs: number; r: number };
     const rows = kids(t, "tr");
     const cells: Cell[] = [], ownerAt = new Map<number, Cell>();
+    const rowMeta = rows.map((tr) => {
+      const trp = kid(tr, "trPr");
+      return {
+        before: Math.max(0, +(wa(kid(trp, "gridBefore"), "val") ?? 0) || 0),
+        after: Math.max(0, +(wa(kid(trp, "gridAfter"), "val") ?? 0) || 0),
+        hdr: !!kid(trp, "tblHeader"),
+        cantSplit: !!kid(trp, "cantSplit"),
+        hh: wa(kid(trp, "trHeight"), "val"),
+        hRule: (wa(kid(trp, "trHeight"), "hRule") ?? "").toLowerCase(),
+      };
+    });
+    let maxCol = rawGrid.length;
     rows.forEach((tr, r) => {
-      let c = 0;
-      kids(tr, "trPr").forEach(() => 0);
+      let c = rowMeta[r].before;
       for (const tc of kids(tr, "tc")) {
-        const tcp = kid(tc, "tcPr"), cs = +(wa(kid(tcp, "gridSpan"), "val") ?? 1), vm = kid(tcp, "vMerge");
+        const tcp = kid(tc, "tcPr"), cs = Math.max(1, +(wa(kid(tcp, "gridSpan"), "val") ?? 1) || 1), vm = kid(tcp, "vMerge");
         if (vm && (wa(vm, "val") ?? "continue") === "continue") { const o = ownerAt.get(c); if (o) o.rs++; c += cs; continue; }
         const cell: Cell = { el: tc, c, cs, rs: 1, r }; cells.push(cell); for (let k = 0; k < cs; k++) ownerAt.set(c + k, cell); c += cs;
       }
+      maxCol = Math.max(maxCol, c + rowMeta[r].after);
     });
-    let h = `<table class="wt${none ? " none" : ""}"><tbody>`;
-    let inHead = false;
-    rows.forEach((tr, r) => {
-      const hdr = !!kid(kid(tr, "trPr"), "tblHeader");
-      if (hdr && !inHead && r === 0) { h = h.replace("<tbody>", "<thead>"); inHead = true; }
-      if (!hdr && inHead) { h += "</thead><tbody>"; inHead = false; }
-      const hh = wa(kid(kid(tr, "trPr"), "trHeight"), "val");
-      h += `<tr${hh ? ` style="height:${px(+hh / 15)}"` : ""}>`;
+    // Build <colgroup> from tblGrid (or fallback tcW) — works even when row 0 has colspan > 1!
+    let colgroup = "";
+    const colWidths = rawGrid.length ? rawGrid : Array.from({ length: maxCol }, (_, ci) => {
+      const single = cells.find((cl) => cl.c === ci && cl.cs === 1);
+      const tcw = kid(kid(single?.el, "tcPr"), "tcW");
+      return tcw && (wa(tcw, "type") ?? "dxa") === "dxa" ? +(wa(tcw, "w") ?? 0) / 15 : 0;
+    });
+    const gridTotal = colWidths.reduce((a, b) => a + (b > 0 ? b : 0), 0);
+    if (colWidths.length && colWidths.every((w) => w > 0) && gridTotal > 0) {
+      colgroup = `<colgroup>${colWidths.map((w) => `<col style="width:${((w / gridTotal) * 100).toFixed(2)}%">`).join("")}</colgroup>`;
+    }
+    const tblClasses = ["wt"];
+    if (allNone) tblClasses.push("none");
+    // Only add opt-* classes when table has explicit non-default conditional styling
+    const hasCondStyles = tblStyleChain.some((s) => !!s.cond);
+    if (hasCondStyles && lFirstRow) tblClasses.push("opt-hdr");
+    if (hasCondStyles && lLastRow) tblClasses.push("opt-total");
+    if (hasCondStyles && lFirstCol) tblClasses.push("opt-first");
+    if (hasCondStyles && lLastCol) tblClasses.push("opt-last");
+    if (hasCondStyles && lBandH) tblClasses.push("opt-brows");
+    if (hasCondStyles && lBandV) tblClasses.push("opt-bcols");
+    const tblStyleAttr = tblStyleCss.length ? ` style="${tblStyleCss.join(";")}"` : "";
+    let h = `<table class="${tblClasses.join(" ")}"${tblJcAttr}${tblStyleAttr}>${colgroup}`;
+    const hasHead = rowMeta.length > 0 && rowMeta[0].hdr;
+    const headEndIdx = hasHead ? rowMeta.findIndex((m) => !m.hdr) : 0;
+    const splitHead = hasHead && headEndIdx > 0; // avoid empty <tbody> when all rows have tblHeader
+    let inHead = false, inBody = false;
+    const baseStyleTcShd = tblStyleChain.map((s) => resolveWmlShd(kid(s.tcPr, "shd"), themeColors)).filter(Boolean).pop();
+    const baseStyleMar = tblStyleChain.map((s) => kid(s.tcPr, "tcMar")).filter(Boolean).pop();
+    let bodyRowCounter = 0;
+    rows.forEach((_tr, r) => {
+      const rm = rowMeta[r];
+      const wantHead = splitHead && r < headEndIdx;
+      if (wantHead && !inHead) { h += "<thead>"; inHead = true; }
+      if (!wantHead && inHead) { h += "</thead>"; inHead = false; }
+      if (!wantHead && !inBody) { h += "<tbody>"; inBody = true; }
+      if (!wantHead && !(lFirstRow && r === 0)) bodyRowCounter++;
+      const trCss: string[] = [];
+      if (rm.hh && +rm.hh > 0) trCss.push(`height:${px(+rm.hh / 15)}`);
+      if (rm.cantSplit) trCss.push("break-inside:avoid");
+      h += `<tr${rm.hh && rm.hRule === "exact" ? ' data-hrule="exact"' : ""}${trCss.length ? ` style="${trCss.join(";")}"` : ""}>`;
+      if (rm.before > 0) h += `<td colspan="${rm.before}" style="border:none;background:transparent"><br></td>`;
+      const isFirstRow = r === 0;
+      const isLastRow = r === rows.length - 1;
       for (const cell of cells.filter((x) => x.r === r)) {
         const tcp = kid(cell.el, "tcPr");
-        const fill = wa(kid(tcp, "shd"), "fill"), va = wa(kid(tcp, "vAlign"), "val");
-        const w = r === 0 && cell.cs === 1 && grid[cell.c] ? grid[cell.c] : 0;
-        const css = [fill && fill !== "auto" ? `background-color:#${fill.toLowerCase()}` : "", va === "center" ? "vertical-align:middle" : va === "bottom" ? "vertical-align:bottom" : "", w ? `width:${px(w)}` : ""].filter(Boolean).join(";");
-        h += `<td${cell.cs > 1 ? ` colspan="${cell.cs}"` : ""}${cell.rs > 1 ? ` rowspan="${cell.rs}"` : ""}${css ? ` style="${css}"` : ""}>${cellBlocks(cell.el) || "<br>"}</td>`;
+        const isFirstCol = cell.c === 0;
+        const isLastCol = cell.c + cell.cs >= maxCol;
+        // Apply tblStylePr conditionals in ECMA-376 priority order (low -> high)
+        const conds: string[] = [];
+        if (lBandV) conds.push(cell.c % 2 === 0 ? "band1Vert" : "band2Vert");
+        if (lBandH && !wantHead && !(lLastRow && isLastRow)) conds.push(bodyRowCounter % 2 === 1 ? "band1Horz" : "band2Horz");
+        if (lFirstCol && isFirstCol) conds.push("firstCol");
+        if (lLastCol && isLastCol) conds.push("lastCol");
+        if (lFirstRow && isFirstRow) conds.push("firstRow");
+        if (lLastRow && isLastRow) conds.push("lastRow");
+        if (lFirstRow && lFirstCol && isFirstRow && isFirstCol) conds.push("nwCell");
+        if (lFirstRow && lLastCol && isFirstRow && isLastCol) conds.push("neCell");
+        if (lLastRow && lFirstCol && isLastRow && isFirstCol) conds.push("swCell");
+        if (lLastRow && lLastCol && isLastRow && isLastCol) conds.push("seCell");
+        let condShd: string | undefined;
+        let condBdrs: Partial<Record<"top" | "left" | "bottom" | "right" | "insideH" | "insideV", BdrSide>> = {};
+        let condRP: RP = {};
+        for (const ck of conds) {
+          const co = condOf(ck);
+          if (co.shd) condShd = co.shd;
+          condBdrs = { ...condBdrs, ...co.bdrs };
+          condRP = { ...condRP, ...co.rp };
+        }
+        const fill = resolveWmlShd(kid(tcp, "shd"), themeColors) ?? condShd ?? baseStyleTcShd;
+        const va = wa(kid(tcp, "vAlign"), "val");
+        const directCellBdrs = readTblBordersMap(kid(tcp, "tcBorders"));
+        const cellCss: string[] = [];
+        if (fill) cellCss.push(`background-color:${fill}`);
+        if (va === "center") cellCss.push("vertical-align:middle");
+        else if (va === "bottom") cellCss.push("vertical-align:bottom");
+        // Width: preserve explicit % or px on single-span cells when no colgroup was built
+        if (!colgroup && cell.cs === 1) {
+          const tcw = kid(tcp, "tcW");
+          const wType = (wa(tcw, "type") ?? "dxa").toLowerCase();
+          const wVal = +(wa(tcw, "w") ?? 0);
+          if (wType === "pct" && wVal > 0) cellCss.push(`width:${Math.round((wVal / 50) * 100) / 100}%`);
+          else if (wType === "dxa" && wVal > 0) cellCss.push(`width:${px(wVal / 15)}`);
+          else if (rawGrid[cell.c] > 0) cellCss.push(`width:${px(rawGrid[cell.c])}`);
+        }
+        // Per-side borders (skip emitting redundant border CSS when table is allNone and cell has no override)
+        if (!allNone || Object.keys(directCellBdrs).length > 0) {
+          for (const side of ["top", "left", "bottom", "right"] as const) {
+            const isOuter = (side === "top" && isFirstRow)
+              || (side === "bottom" && (cell.r + cell.rs >= rows.length))
+              || (side === "left" && isFirstCol)
+              || (side === "right" && isLastCol);
+            const fallbackKey = isOuter ? side : (side === "top" || side === "bottom" ? "insideH" : "insideV");
+            const b = directCellBdrs[side] ?? condBdrs[side] ?? condBdrs[fallbackKey] ?? mergedTblBdrs[fallbackKey] ?? mergedTblBdrs[side];
+            if (b && (hasExplicitTblBdr || directCellBdrs[side] || condBdrs[side])) {
+              cellCss.push(`border-${side}:${b.none ? "none" : b.css}`);
+            }
+          }
+        }
+        // Per-cell / table cell padding (tcMar > tblCellMar)
+        const tcMarEl = kid(tcp, "tcMar") ?? baseStyleMar;
+        const pT = marPx(tcMarEl, "top") ?? marPx(tblMar, "top");
+        const pR = marPx(tcMarEl, "right") ?? marPx(tblMar, "right");
+        const pB = marPx(tcMarEl, "bottom") ?? marPx(tblMar, "bottom");
+        const pL = marPx(tcMarEl, "left") ?? marPx(tblMar, "left");
+        if (pT !== null || pR !== null || pB !== null || pL !== null) {
+          // Only emit inline padding when it differs from AuraWord's default CSS (4px 8px)
+          const tVal = pT ?? 4, rVal = pR ?? 8, bVal = pB ?? 4, lVal = pL ?? 8;
+          if (Math.abs(tVal - 4) > 0.5 || Math.abs(bVal - 4) > 0.5 || Math.abs(rVal - 8) > 0.5 || Math.abs(lVal - 8) > 0.5) {
+            cellCss.push(`padding:${tVal}px ${rVal}px ${bVal}px ${lVal}px`);
+          }
+        }
+        if (kid(tcp, "noWrap")) cellCss.push("white-space:nowrap");
+        const td = wa(kid(tcp, "textDirection"), "val");
+        if (td === "btLr" || td === "tbRl") cellCss.push("writing-mode:vertical-rl");
+        const cellTag = wantHead ? "th" : "td";
+        const cellInner = cellBlocks(cell.el, Object.keys(condRP).length ? condRP : undefined) || "<br>";
+        const fMatch = /^<p([^>]*)><span data-field="=" data-fswitch="([^"]*)" contenteditable="false">([\s\S]*?)<\/span><\/p>$/.exec(cellInner.trim());
+        const fAttr = fMatch ? ` data-tbl-formula="=${fMatch[2]}"` : "";
+        const finalInner = fMatch ? (fMatch[1].trim() ? `<p${fMatch[1]}>${fMatch[3] || "<br>"}</p>` : (fMatch[3] || "<br>")) : cellInner;
+        h += `<${cellTag}${cell.cs > 1 ? ` colspan="${cell.cs}"` : ""}${cell.rs > 1 ? ` rowspan="${cell.rs}"` : ""}${fAttr}${cellCss.length ? ` style="${cellCss.join(";")}"` : ""}>${finalInner}</${cellTag}>`;
       }
+      if (rm.after > 0) h += `<td colspan="${rm.after}" style="border:none;background:transparent"><br></td>`;
       h += "</tr>";
     });
-    h += inHead ? "</thead><tbody></tbody></table>" : "</tbody></table>";
-    out.push(h.replace("<thead><tr", "<thead><tr"));
-    out.push("<p><br></p>");
+    h += inHead ? "</thead></table>" : "</tbody></table>";
+    out.push(h);
+    if (!hasNextSibling) out.push("<p><br></p>");
   }
   function txbxHtml(tb: Element): string {
     const saved = olStack; olStack = [];
@@ -827,20 +1262,63 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const html = out.splice(mark).join("");
     olStack = saved; return html;
   }
-  function body(parent: Element, inCell = false) {
-    for (const c of Array.from(parent.children)) {
+  function body(parent: Element, inCell = false, cellBaseR?: RP) {
+    const chList = Array.from(parent.children);
+    for (let idx = 0; idx < chList.length; idx++) {
+      const c = chList[idx];
       switch (c.localName) {
         case "p": {
+          // ECMA-376 §17.3.1.11: merge standalone w:framePr w:dropCap paragraph back into the following paragraph.
+          const fp = kid(kid(c, "pPr"), "framePr");
+          const dcAttr = fp ? wa(fp, "dropCap") : null;
+          if (dcAttr === "drop" || dcAttr === "margin") {
+            const nextEl = chList[idx + 1];
+            const dcText = (c.textContent ?? "").replace(/\r?\n/g, "");
+            const dcSimple = c.getElementsByTagNameNS(W, "instrText").length === 0 && c.getElementsByTagNameNS(W, "drawing").length === 0;
+            if (dcText && dcSimple && nextEl && nextEl.localName === "p" && !shapeOnly(nextEl)) {
+              const nextR = paragraph(nextEl, inCell, cellBaseR);
+              if (!("raw" in nextR) && !nextR.list && /^<p\b/i.test(nextR.html)) {
+                const dcMode = dcAttr === "margin" ? "margin" : "dropped";
+                const dcLines = Math.max(1, Math.min(10, Math.round(+(wa(fp, "lines") ?? 3) || 3)));
+                const dcHSpaceTw = +(wa(fp, "hSpace") ?? 0) || 0;
+                const dcDistCm = +(dcHSpaceTw / 567).toFixed(2);
+                const firstR = kid(c, "r");
+                const rFonts = kid(kid(firstR, "rPr"), "rFonts");
+                const dcFont = (wa(rFonts, "ascii") || wa(rFonts, "hAnsi") || wa(rFonts, "cs") || "").trim();
+                const dcCls = dcMode === "margin" ? "aw-dropcap aw-dropcap-margin" : "aw-dropcap";
+                const dcData = `data-dropcap="${dcMode}" data-dropcap-lines="${dcLines}"${dcFont ? ` data-dropcap-font="${escA(dcFont)}"` : ""} data-dropcap-dist="${dcDistCm}"`;
+                const dcVars = `--aw-dc-lines:${dcLines};${dcFont ? `--aw-dc-font:${escA(dcFont)};` : ""}--aw-dc-dist:${dcDistCm}cm`;
+                let merged = nextR.html.replace(/^<p([^>]*)>/i, (_m, attrs: string) => {
+                  const withCls = /\bclass="([^"]*)"/i.test(attrs)
+                    ? attrs.replace(/\bclass="([^"]*)"/i, `class="$1 ${dcCls}"`)
+                    : `${attrs} class="${dcCls}"`;
+                  const withStyle = /\bstyle="([^"]*)"/i.test(withCls)
+                    ? withCls.replace(/\bstyle="([^"]*)"/i, `style="$1;${dcVars}"`)
+                    : `${withCls} style="${dcVars}"`;
+                  return `<p${withStyle} ${dcData}>${esc(dcText)}`;
+                });
+                closeAll();
+                out.push(merged);
+                idx++;
+                break;
+              }
+            }
+          }
           if (shapeOnly(c)) { closeAll(); for (const r of Array.from(c.children).filter((k) => k.localName === "r")) for (const d of drawingsOf(r)) { const sa = saHtml.get(d); if (sa) { stats.smartart++; out.push(sa); continue; } const shp = shapeFromDrawing(d, txbxHtml, place, ++zc); if (shp) { stats.shapes++; out.push(shp); } } break; }
-          const r = paragraph(c, inCell);
+          const r = paragraph(c, inCell, cellBaseR);
           if ("raw" in r) { closeAll(); out.push(r.raw); break; }
           if (r.list) { const li = r.css; emitListItem(r.list.numId, r.list.lvl, r.inner, li); }
           else { closeAll(); out.push(r.html); }
           break;
         }
-        case "tbl": { const sa = saTableHtml.get(c); if (sa) { closeAll(); stats.smartart++; out.push(sa); break; } table(c); break; }
-        case "sdt": { const sc = kid(c, "sdtContent"); if (sc) body(sc, inCell); break; }
-        case "customXml": case "ins": body(c, inCell); break;
+        case "tbl": {
+          const next = chList[idx + 1];
+          const hasNext = !!next && next.localName !== "sectPr";
+          table(c, hasNext);
+          break;
+        }
+        case "sdt": { const sc = kid(c, "sdtContent"); if (sc) body(sc, inCell, cellBaseR); break; }
+        case "customXml": case "ins": body(c, inCell, cellBaseR); break;
         default: break;
       }
     }

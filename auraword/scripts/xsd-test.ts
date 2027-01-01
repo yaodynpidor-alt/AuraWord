@@ -56,19 +56,86 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
   const seed = await buildDocx(body);
   const g = await reopenSave(seed);
   add("rev.xml", g.docXml);
-  // ---- portableGroupRun & portableShapesTable validation against wml.xsd ----
+  // ---- portableCanvasRun & portableGroupRun validation against wml.xsd + [MS-ODRAWXML] structure ----
+  const { JSDOM } = await import("jsdom");
+  const xDom = new JSDOM("<!doctype html><body></body>");
   const { defaultModel: saDef, mkNode: saMk } = await import("../src/smartart/model");
-  const { portableGroupRun, portableShapesTable } = await import("../src/smartart/ooxml");
+  const { portableCanvasRun, portableGroupRun } = await import("../src/smartart/ooxml");
+  const NS_ALL = `${W} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"`;
   const pgModel = saDef("process1", [
     { ...saMk("Шаг 1"), tx: { font: "Georgia", color: "#FFFFFF", bold: true, italic: true, underline: true, indent: 8 } },
     saMk("Шаг 2"),
   ]);
   const pgRun = portableGroupRun(pgModel, 100);
-  const txbxParas = [...pgRun.matchAll(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g)].map((m) => m[1]).join("");
-  add("pg-txbx.xml", `<w:document ${W}><w:body>${txbxParas}</w:body></w:document>`);
-  const ptTbl = portableShapesTable(saDef("cycleSeg", [saMk("Шаг 1"), saMk("Шаг 2"), saMk("Шаг 3")]), 200);
-  const tblNoDrawing = ptTbl.replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, "");
-  add("pt-tbl.xml", `<w:document ${W}><w:body>${tblNoDrawing}<w:sectPr/></w:body></w:document>`);
+  const pgTxbx = [...pgRun.matchAll(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g)].map((m) => m[1]).join("");
+  add("pg-txbx.xml", `<w:document ${W}><w:body>${pgTxbx}</w:body></w:document>`);
+  const pcRun = portableCanvasRun(saDef("cycleSeg", [saMk("Шаг 1"), saMk("Шаг 2"), saMk("Шаг 3")]), 200);
+  const pcChoiceDrawing = /<mc:Choice\b[^>]*>([\s\S]*?)<\/mc:Choice>/.exec(pcRun)?.[1] ?? "";
+  const pcFallbackPict = /<mc:Fallback>([\s\S]*?)<\/mc:Fallback>/.exec(pcRun)?.[1] ?? "";
+  // Validate the REAL <w:drawing> (NEVER stripped!) and the REAL VML <w:pict> fallback against wml.xsd
+  add("pc-choice.xml", `<w:document ${NS_ALL}><w:body><w:p><w:r>${pcChoiceDrawing}</w:r></w:p><w:sectPr/></w:body></w:document>`);
+  add("pc-fallback.xml", `<w:document ${NS_ALL}><w:body><w:p><w:r>${pcFallbackPict}</w:r></w:p><w:sectPr/></w:body></w:document>`);
+  const pcChoiceTxbx = [...pcChoiceDrawing.matchAll(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g)].map((m) => m[1]).join("");
+  const pcFallbackTxbx = [...pcFallbackPict.matchAll(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g)].map((m) => m[1]).join("");
+  add("pc-txbx.xml", `<w:document ${W}><w:body>${pcChoiceTxbx}${pcFallbackTxbx}</w:body></w:document>`);
+  const pcEmptyRun = portableCanvasRun(saDef("process1", [saMk(""), saMk(""), saMk("")]), 300);
+  const pcEmptyChoiceTxbx = [...(/<mc:Choice\b[^>]*>([\s\S]*?)<\/mc:Choice>/.exec(pcEmptyRun)?.[1] ?? "").matchAll(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g)].map((m) => m[1]).join("");
+  const pcEmptyFallbackTxbx = [...(/<mc:Fallback>([\s\S]*?)<\/mc:Fallback>/.exec(pcEmptyRun)?.[1] ?? "").matchAll(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g)].map((m) => m[1]).join("");
+  add("pc-empty-txbx.xml", `<w:document ${W}><w:body>${pcEmptyChoiceTxbx}${pcEmptyFallbackTxbx}</w:body></w:document>`);
+  const validateCanvasStructure = (frag: string): string[] => {
+    const errs: string[] = [];
+    const parsed = new xDom.window.DOMParser().parseFromString(`<w:p ${NS_ALL}>${frag}</w:p>`, "application/xml");
+    if (parsed.getElementsByTagName("parsererror").length > 0) return ["XML parse error"];
+    const ac = parsed.getElementsByTagNameNS("http://schemas.openxmlformats.org/markup-compatibility/2006", "AlternateContent")[0];
+    if (!ac) return ["missing mc:AlternateContent"];
+    const choice = Array.from(ac.children).find((c) => c.localName === "Choice");
+    const fallback = Array.from(ac.children).find((c) => c.localName === "Fallback");
+    if (!choice || choice.getAttribute("Requires") !== "wpc") errs.push('mc:Choice must have Requires="wpc"');
+    if (!fallback) errs.push("missing mc:Fallback");
+    const inline = choice?.getElementsByTagNameNS("http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing", "inline")[0];
+    if (!inline) errs.push("Choice must use wp:inline");
+    if (choice?.getElementsByTagNameNS("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "tbl").length) errs.push("Choice must not contain w:tbl");
+    if (frag.includes("layoutInCell")) errs.push("Choice must not use layoutInCell anchor hack");
+    const wpc = choice?.getElementsByTagNameNS("http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas", "wpc")[0];
+    if (!wpc) { errs.push("missing wpc:wpc"); return errs; }
+    // CT_WordprocessingCanvas strict child order: bg?, whole?, (wsp|...)*
+    const wpcKids = Array.from(wpc.children).map((c) => c.localName);
+    const wpcOrder = ["bg", "whole", "wsp"];
+    let maxIdx = -1;
+    for (const k of wpcKids) {
+      const idx = wpcOrder.indexOf(k);
+      if (idx < 0) errs.push(`unexpected wpc child: ${k}`);
+      else if (idx < maxIdx) errs.push(`CT_WordprocessingCanvas order violation: ${k} after ${wpcOrder[maxIdx]}`);
+      else maxIdx = idx;
+    }
+    // CT_WordprocessingShape strict child order: cNvPr?, (cNvSpPr|cNvCnPr), spPr, style?, extLst?, txbx?, bodyPr
+    const wspIds = new Set<string>();
+    const wspOrder = ["cNvPr", "cNvSpPr", "cNvCnPr", "spPr", "style", "extLst", "txbx", "bodyPr"];
+    for (const wsp of Array.from(wpc.children).filter((c) => c.localName === "wsp")) {
+      const kids = Array.from(wsp.children).map((c) => c.localName);
+      let wi = -1;
+      for (const k of kids) {
+        const idx = wspOrder.indexOf(k);
+        if (idx < 0) errs.push(`unexpected wsp child: ${k}`);
+        else if (idx < wi) errs.push(`CT_WordprocessingShape order violation: ${k} after ${wspOrder[wi]}`);
+        else wi = idx;
+      }
+      const cNvPr = Array.from(wsp.children).find((c) => c.localName === "cNvPr");
+      const id = cNvPr?.getAttribute("id") || "";
+      if (!id || wspIds.has(id)) errs.push(`duplicate/empty cNvPr id: ${id}`);
+      wspIds.add(id);
+    }
+    const vGrp = fallback?.getElementsByTagNameNS("urn:schemas-microsoft-com:vml", "group")[0];
+    if (!vGrp) errs.push("Fallback must contain w:pict/v:group");
+    const vIds = new Set<string>();
+    for (const vEl of Array.from(fallback?.getElementsByTagNameNS("urn:schemas-microsoft-com:vml", "*") ?? [])) {
+      const vid = vEl.getAttribute("id");
+      if (!vid) continue;
+      if (vIds.has(vid)) errs.push(`duplicate VML id: ${vid}`);
+      vIds.add(vid);
+    }
+    return errs;
+  };
   void PNG_BYTES;
   results = await validateAll(docs);
   await check("NEGATIVE: unknown element inside a run is rejected", () => expectInvalid("bad1.xml", /bogus/));
@@ -79,11 +146,40 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
   for (const p of parts) await check(`AuraWord output ${p} is valid WordprocessingML (ECMA-376 transitional)`, () => expectValid(p));
   await check("round-trip with tracked changes + rPrChange stays schema-valid", () => expectValid("rev.xml"));
   await check("portableGroupRun w:txbxContent passes wml.xsd (strict CT_PPr/CT_RPr order)", () => {
-    assert.ok(txbxParas.length > 0, "expected portableGroupRun to emit w:txbxContent");
+    assert.ok(pgTxbx.length > 0, "expected portableGroupRun to emit w:txbxContent");
     expectValid("pg-txbx.xml");
   });
-  await check("portableShapesTable 1x1 table shell passes wml.xsd (strict CT_Tbl/CT_Tr/CT_Tc order)", () => {
-    expectValid("pt-tbl.xml");
+  await check("portableCanvasRun Choice <w:drawing> passes wml.xsd WITHOUT stripping <w:drawing> (except unbundled 2010 wpc XSD)", () => {
+    assert.ok(pcChoiceDrawing.includes("<w:drawing>"), "expected Choice to contain <w:drawing>");
+    const errs = results.get("pc-choice.xml") ?? [];
+    const unexpected = errs.filter(
+      (e) => !/\{http:\/\/schemas\.microsoft\.com\/office\/word\/2010\/wordprocessingCanvas\}wpc': No matching global element declaration available/.test(e),
+    );
+    assert.equal(unexpected.length, 0, "pc-choice.xml violates wml.xsd:\n" + unexpected.slice(0, 6).join("\n"));
+  });
+  await check("portableCanvasRun Fallback <w:pict> passes wml.xsd", () => {
+    assert.ok(pcFallbackPict.includes("<w:pict>"), "expected Fallback to contain <w:pict>");
+    expectValid("pc-fallback.xml");
+  });
+  await check("portableCanvasRun Choice + Fallback w:txbxContent pass wml.xsd", () => {
+    assert.ok(pcChoiceTxbx.length > 0 && pcFallbackTxbx.length > 0, "expected txbxContent in both Choice and Fallback");
+    expectValid("pc-txbx.xml");
+  });
+  await check("portableCanvasRun satisfies strict [MS-ODRAWXML] CT_WordprocessingCanvas & CT_WordprocessingShape structure", () => {
+    const errs = validateCanvasStructure(pcRun);
+    assert.equal(errs.length, 0, errs.join("; "));
+  });
+  await check("empty SmartArt portableCanvasRun emits valid editable w:txbxContent in Choice + Fallback", () => {
+    assert.ok(pcEmptyChoiceTxbx.includes('<w:t xml:space="preserve"> </w:t>') && pcEmptyFallbackTxbx.includes('<w:t xml:space="preserve"> </w:t>'), "empty SmartArt must emit editable space-only textboxes in Choice and Fallback");
+    expectValid("pc-empty-txbx.xml");
+    const errs = validateCanvasStructure(pcEmptyRun);
+    assert.equal(errs.length, 0, errs.join("; "));
+  });
+  await check("NEGATIVE: MS-ODRAWXML structural validator rejects bad wpc/wsp child order", () => {
+    const badWpc = pcRun.replace("<wpc:bg><a:noFill/></wpc:bg><wpc:whole><a:ln><a:noFill/></a:ln><a:effectLst/></wpc:whole>", "").replace("</wpc:wpc>", "<wpc:bg><a:noFill/></wpc:bg></wpc:wpc>");
+    assert.ok(validateCanvasStructure(badWpc).some((e) => e.includes("CT_WordprocessingCanvas")), "must reject wpc:bg after wps:wsp");
+    const badWsp = pcRun.replace(/<wps:cNvSpPr([^>]*)\/><wps:spPr>/, "<wps:spPr/><wps:cNvSpPr$1/>");
+    assert.ok(validateCanvasStructure(badWsp).length > 0, "must reject bad CT_WordprocessingShape order");
   });
 
   // ---- SmartArt DrawingML Diagram XSD validation (ECMA-376 dml-diagram.xsd, all 78 layouts) ----

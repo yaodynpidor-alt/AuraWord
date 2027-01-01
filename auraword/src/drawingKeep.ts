@@ -37,10 +37,20 @@ export function captureDrawing(host: Element, snap: DrawingSnap): string {
 
 export interface DrawingNow { w: number; h: number; wrap: string; alignH: string; posX: string; posY: string; alt: string; docPrId: number; rid: string }
 
+const normWrap = (w: string): string => {
+  const x = (w || "").toLowerCase();
+  if (x === "inline") return "";
+  if (x === "front") return "infront";
+  if (x === "topbottom") return "topBottom";
+  return x;
+};
 function wrapFragment(mode: string): string {
   const ns = `xmlns:wp="${NS.wp}"`;
-  if (mode === "tight") return `<wp:wrapTight ${ns} wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapTight>`;
-  if (mode === "behind" || mode === "infront") return `<wp:wrapNone ${ns}/>`;
+  const m = normWrap(mode);
+  if (m === "tight") return `<wp:wrapTight ${ns} wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapTight>`;
+  if (m === "through") return `<wp:wrapThrough ${ns} wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapThrough>`;
+  if (m === "topBottom") return `<wp:wrapTopAndBottom ${ns}/>`;
+  if (m === "behind" || m === "infront") return `<wp:wrapNone ${ns}/>`;
   return `<wp:wrapSquare ${ns} wrapText="bothSides"/>`;
 }
 
@@ -57,8 +67,10 @@ export function rebuildDrawing(img: Element, now: DrawingNow): { xml: string; pa
   const isAnchor = host.localName === "anchor";
   const patched: string[] = [];
 
+  const snapWrap = normWrap(snap.wrap);
+  const nowWrap = normWrap(now.wrap);
   // inline ⇄ floating conversion changes the element kind: regenerate
-  if ((snap.wrap === "") !== (now.wrap === "") || (!isAnchor && now.wrap !== "")) return null;
+  if ((snapWrap === "") !== (nowWrap === "") || (!isAnchor && nowWrap !== "")) return null;
 
   // 1. relationship + ids (always)
   const blip = host.getElementsByTagNameNS(NS.a, "blip")[0];
@@ -86,13 +98,13 @@ export function rebuildDrawing(img: Element, now: DrawingNow): { xml: string; pa
 
   if (isAnchor) {
     // 3. wrap
-    if (now.wrap !== snap.wrap) {
+    if (nowWrap !== snapWrap) {
       const old = Array.from(host.children).find((c) => c.namespaceURI === NS.wp && WRAP_EL.includes(c.localName));
-      const frag = new DOMParser().parseFromString(wrapFragment(now.wrap), "application/xml").documentElement;
+      const frag = new DOMParser().parseFromString(wrapFragment(nowWrap), "application/xml").documentElement;
       const imported = dom.importNode(frag, true);
       if (old) host.replaceChild(imported, old);
       else { const dp = direct(host, "docPr")[0]; host.insertBefore(imported, dp ?? null); }
-      host.setAttribute("behindDoc", now.wrap === "behind" ? "1" : "0");
+      host.setAttribute("behindDoc", nowWrap === "behind" ? "1" : "0");
       patched.push("wrap");
     }
     // 4. position (only the axis that moved; relativeFrom and every other attribute stay)

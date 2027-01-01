@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FIELDS, fieldSpan } from "./fields";
+import { FIELDS, fieldSpan, stripPageNumFields } from "./fields";
 import { Icon } from "./icons";
 import { Big, BigSplit, Chev, ChevIcon, ColorGrid, DropSq, Group, MenuItem, MenuSep, Pop, saveFeedbackLocally, Sep, SmallRow, Spin, Split, Sq, TextIcon } from "./ui";
 import { FONTS, SIZES, STYLES, STYLE_GROUPS, stylePreview } from "./useEditor";
 import { esc } from "./useEditor";
-import { linkHref } from "./sanitize";
+import { linkHref, safeUrl } from "./sanitize";
 import { SADesign, SAFormat } from "./smartart/ui";
 import { WORDART } from "./smartart/model";
 import { CM, PAGE_CM, type AppCtx, type PageSize } from "./types";
@@ -785,7 +785,7 @@ function Insert({ c }: { c: AppCtx }) {
           {(close) => (
             <div style={{ width: 238 }}>
               <MenuItem icon="picture" label="Это устройство…" onClick={() => { close(); pickFile("image/*", insertImageFile); }} />
-              <MenuItem icon="link" label="По URL-адресу…" onClick={() => { close(); c.ask("Рисунок по URL", [{ key: "u", label: "Адрес изображения" }]).then((r) => r?.u && ed.insertHTML(`<img src="${esc(r.u)}" style="max-width:100%">`)); }} />
+              <MenuItem icon="link" label="По URL-адресу…" onClick={() => { close(); c.ask("Рисунок по URL", [{ key: "u", label: "Адрес изображения" }, { key: "a", label: "Описание (alt)", value: "" }]).then((r) => { if (!r?.u) return; const u = r.u.trim(); if (!safeUrl(u, "img", false)) { c.toast("Недопустимый URL изображения: разрешены http(s) и растровые data:image"); return; } ed.insertHTML(`<img src="${esc(u)}" alt="${esc((r.a || "").trim())}" style="max-width:100%">`); }); }} />
             </div>
           )}
         </Pop>
@@ -796,7 +796,7 @@ function Insert({ c }: { c: AppCtx }) {
             <div className="wa-grid" style={{ width: 236 }}>
               {WORDART.map((w) => (
                 <button key={w.id} className="wa-cell" title={w.name} aria-label={w.name} style={{ color: Array.isArray(w.fill) ? w.fill[0] : w.fill, WebkitTextStroke: w.stroke ? `0.6px ${w.stroke}` : undefined, fontWeight: w.bold ? 700 : 400, fontStyle: w.italic ? "italic" : undefined, textShadow: w.shadow ? "1px 1px 2px #0006" : w.glow ? `0 0 4px ${w.glow}` : undefined }}
-                  onClick={() => { close(); const f = Array.isArray(w.fill) ? `background:linear-gradient(90deg,${w.fill.join(",")});-webkit-background-clip:text;background-clip:text;color:transparent;` : `color:${w.fill};`; ed.insertHTML(`<div class="textbox wordart" data-shape="rect" style="${f}${w.stroke ? `-webkit-text-stroke:${w.sw ?? 0.8}px ${w.stroke};` : ""}${w.shadow ? "text-shadow:2px 3px 3px #0006;" : ""}${w.bold ? "font-weight:700;" : ""}${w.italic ? "font-style:italic;" : ""}"><p>Текст WordArt</p></div><p><br></p>`); }}>A</button>
+                  onClick={() => { close(); const primaryColor = Array.isArray(w.fill) ? w.fill[0] : w.fill; const f = Array.isArray(w.fill) ? `background:linear-gradient(90deg,${w.fill.join(",")});-webkit-background-clip:text;background-clip:text;color:transparent;` : `color:${w.fill};`; const innerStyle = `color:${primaryColor};${w.stroke ? `-webkit-text-stroke:${w.sw ?? 0.8}px ${w.stroke};` : ""}${w.shadow ? "text-shadow:2px 3px 3px #0006;" : ""}${w.bold ? "font-weight:700;" : ""}${w.italic ? "font-style:italic;" : ""}`; ed.insertHTML(`<div class="textbox wordart" data-shape="rect" data-wa-fill="${esc(primaryColor)}"${Array.isArray(w.fill) ? ` data-wa-grad="${esc(w.fill.join(","))}"` : ""}${w.stroke ? ` data-wa-stroke="${esc(w.stroke)}"` : ""} style="${f}${w.stroke ? `-webkit-text-stroke:${w.sw ?? 0.8}px ${w.stroke};` : ""}${w.shadow ? "text-shadow:2px 3px 3px #0006;" : ""}${w.bold ? "font-weight:700;" : ""}${w.italic ? "font-style:italic;" : ""}"><p style="${innerStyle}">Текст WordArt</p></div><p><br></p>`); }}>A</button>
               ))}
             </div>
           )}
@@ -827,7 +827,7 @@ function Insert({ c }: { c: AppCtx }) {
             const bms = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("a[data-bm]:not([data-bm-hidden])") ?? []);
             return (
               <div style={{ width: 238 }}>
-                <MenuItem icon="plus" label="Добавить закладку…" onClick={() => { close(); c.ask("Закладка", [{ key: "n", label: "Имя закладки" }]).then((r) => r?.n && ed.insertHTML(`<a data-bm="${esc(r.n)}" id="bm-${esc(r.n)}" class="bm">\u200b</a>`)); }} />
+                <MenuItem icon="plus" label="Добавить закладку…" onClick={() => { close(); c.ask("Закладка", [{ key: "n", label: "Имя закладки" }]).then((r) => { if (!r?.n) return; const raw = r.n.trim().replace(/[^\p{L}\p{N}_]/gu, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, ""); if (!raw) { c.toast("Недопустимое имя закладки"); return; } const clean = (/^[\p{L}_]/u.test(raw) ? raw : "_" + raw).slice(0, 40); const exists = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("a[data-bm]") ?? []).some((el) => (el.dataset.bm || "").toLowerCase() === clean.toLowerCase()); if (exists) { c.toast(`Закладка «${clean}» уже существует`); return; } ed.insertHTML(`<a data-bm="${esc(clean)}" id="bm-${esc(clean)}" class="bm">\u200b</a>`); }); }} />
                 {bms.length > 0 && <MenuSep />}
                 {bms.map((b) => (
                   <div key={b.id} className="bm-row">
@@ -859,10 +859,32 @@ function Insert({ c }: { c: AppCtx }) {
       <Group label="Носитель">
         <Big icon="video" label={"Видео из\nИнтернета"} onClick={() => c.ask("Видео из Интернета", [{ key: "u", label: "Ссылка YouTube / Vimeo" }]).then((r) => {
           if (!r?.u) return;
-          const m = r.u.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{6,})/);
-          const lh = m ? null : linkHref(r.u);
-          if (!m && !lh) { c.toast("Недопустимый адрес: разрешены http(s), mailto, tel"); return; }
-          ed.insertHTML(m ? `<div class="aw-video" contenteditable="false"><iframe width="480" height="270" src="https://www.youtube.com/embed/${m[1]}" frameborder="0" allowfullscreen></iframe></div><p><br></p>` : `<p><a href="${esc(lh!)}">${esc(r.u)}</a></p>`);
+          const lh = linkHref(r.u);
+          if (!lh) { c.toast("Недопустимый адрес: разрешены http(s), mailto, tel"); return; }
+          let provider = "", vid = "";
+          try {
+            const u = new URL(lh);
+            const host = u.hostname.toLowerCase().replace(/^www\./, "");
+            if (host === "youtu.be") {
+              const id = u.pathname.slice(1).split("/")[0];
+              if (/^[\w-]{6,20}$/.test(id)) { provider = "youtube"; vid = id; }
+            } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+              const vParam = u.searchParams.get("v");
+              const mPath = /^\/(?:embed|shorts|live)\/([\w-]{6,20})/.exec(u.pathname);
+              const id = vParam || mPath?.[1] || "";
+              if (/^[\w-]{6,20}$/.test(id)) { provider = "youtube"; vid = id; }
+            } else if (host === "vimeo.com" || host === "player.vimeo.com") {
+              const mV = /^\/(?:video\/)?(\d{5,15})/.exec(u.pathname);
+              if (mV) { provider = "vimeo"; vid = mV[1]; }
+            }
+          } catch { /* fallback to plain link */ }
+          if (provider && vid) {
+            const watchUrl = provider === "youtube" ? `https://www.youtube.com/watch?v=${vid}` : `https://vimeo.com/${vid}`;
+            const label = provider === "youtube" ? `Видео YouTube (${vid})` : `Видео Vimeo (${vid})`;
+            ed.insertHTML(`<div class="aw-video" data-video-url="${esc(watchUrl)}" data-video-provider="${provider}" data-video-id="${esc(vid)}" contenteditable="false" style="margin:6px 0;padding:10px 14px;border:1px solid #d0d7de;border-radius:6px;background:#f6f8fa"><a href="${esc(watchUrl)}">▶ ${esc(label)}</a></div><p><br></p>`);
+          } else {
+            ed.insertHTML(`<p><a href="${esc(lh)}">${esc(r.u.trim())}</a></p>`);
+          }
         })} />
         <Big icon="video" label={"Аудио /\nВидео файл"} onClick={c.insertMediaFile} />
       </Group>
@@ -876,7 +898,7 @@ function Insert({ c }: { c: AppCtx }) {
               <MenuItem label="Внизу страницы (по центру)" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">${fieldSpan("page")}</p>` }); close(); }} />
               <MenuItem label="Внизу: «Страница X из Y»" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">Страница ${fieldSpan("page")} из ${fieldSpan("numpages")}</p>` }); close(); }} />
               <MenuItem label="Внизу: римские цифры (i, ii, iii)" chevron onClick={() => { c.setHF({ footer: `<p style="text-align:center">${fieldSpan("page", "", "\\* roman")}</p>` }); close(); }} />
-              <MenuItem label="Удалить номера страниц" onClick={() => { c.setHF({ header: "", footer: "" }); close(); }} />
+              <MenuItem label="Удалить номера страниц" onClick={() => { c.setHF({ header: stripPageNumFields(c.hf.header), footer: stripPageNumFields(c.hf.footer) }); close(); }} />
             </div>
           )}
         </Pop>

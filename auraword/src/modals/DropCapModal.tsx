@@ -18,6 +18,12 @@ export function DropCapModal({ ctx, onClose }: { ctx: AppCtx; onClose: () => voi
       const cur = bl.getAttribute("data-dropcap");
       if (cur === "margin" || cur === "dropped") setMode(cur);
       else if (bl.classList.contains("aw-dropcap")) setMode("dropped");
+      const curLines = bl.getAttribute("data-dropcap-lines");
+      if (curLines && Number.isFinite(+curLines)) setLines(curLines);
+      const curFont = bl.getAttribute("data-dropcap-font");
+      if (curFont) setFont(curFont);
+      const curDist = bl.getAttribute("data-dropcap-dist");
+      if (curDist !== null && curDist !== "" && Number.isFinite(+curDist)) setDistCm(curDist);
     }
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", onKey);
