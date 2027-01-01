@@ -497,7 +497,8 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const wordart = el.classList.contains("wordart");
     const w = cssPx(el.style?.width) ?? textW / 15 / 2, h = cssPx(el.style?.minHeight) ?? 50;
     const waFill = el.getAttribute("data-wa-fill") || (el.style?.color && el.style.color !== "transparent" ? el.style.color : "") || (el.getAttribute("data-wa-grad") || "").split(",")[0] || "";
-    writeShape(t, { prst, w: Math.round(Math.min(w, textW / 15)), h: Math.round(h), wrap: "inline", fill: wordart ? "none" : "#" + (cssColor(el.style?.backgroundColor) ?? "FFFFFF"), line: wordart ? "none" : "#" + (cssColor(el.style?.borderColor) ?? "333333"), lw: 0.75, tx: true, name: wordart ? "WordArt" : tbLabel() });
+    const waWarp = wordart ? (el.getAttribute("data-txwarp") || el.getAttribute("data-wa-warp") || undefined) : undefined;
+    writeShape(t, { prst, w: Math.round(Math.min(w, textW / 15)), h: Math.round(h), wrap: "inline", fill: wordart ? "none" : "#" + (cssColor(el.style?.backgroundColor) ?? "FFFFFF"), line: wordart ? "none" : "#" + (cssColor(el.style?.borderColor) ?? "333333"), lw: 0.75, tx: true, name: wordart ? "WordArt" : tbLabel(), ...(wordart ? { fromWordArt: true, ...(waWarp ? { txWarp: waWarp } : {}) } : {}) });
     const st = document.createElement("div"); st.className = "aw-st"; st.innerHTML = el.innerHTML;
     if (wordart) {
       const innerEls = st.querySelectorAll<HTMLElement>("p,span");
@@ -583,28 +584,59 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const maxW = Math.max(40, textW / 15);
     let w = Math.max(16, Number.isFinite(wPx) ? wPx : 120), h = Math.max(16, Number.isFinite(hPx) ? hPx : 80);
     if (w > maxW) { h = Math.max(16, (h * maxW) / w); w = maxW; }
-    const hasRealPng = !!(pngBytes && pngBytes.length > 100);
     const safePng = pngBytes && pngBytes.length > 0 ? pngBytes : MINIMAL_PNG_BYTES;
     const nPng = ++media, pngPath = `media/image${nPng}.png`;
     pkg.addFile("word/" + pngPath, safePng); defaults.add("png");
     const pngRid = pkg.addRel("image", pngPath);
+    // Always preserve the original SVG vector part, its relationship, and the PNG fallback (ECMA-376 + MS-ODRAWXML asvg:svgBlip).
+    const nSvg = ++media, svgPath = `media/image${nSvg}.svg`;
+    pkg.addFile("word/" + svgPath, svgBytes); defaults.add("svg");
+    const svgRid = pkg.addRel("image", svgPath);
     const fx = blipEffectsXml(imgEl);
-    // Use pure raster PNG when successfully rasterized (eliminates LibreOffice/WPS/Docs asvg:svgBlip bugs)
-    let blip = fx ? `<a:blip r:embed="${pngRid}">${fx}</a:blip>` : `<a:blip r:embed="${pngRid}"/>`;
-    if (!hasRealPng) {
-      const nSvg = ++media, svgPath = `media/image${nSvg}.svg`;
-      pkg.addFile("word/" + svgPath, svgBytes); defaults.add("svg");
-      const svgRid = pkg.addRel("image", svgPath);
-      blip = `<a:blip r:embed="${pngRid}">${fx}<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG_NS}" r:embed="${svgRid}"/></a:ext></a:extLst></a:blip>`;
-    }
+    const blip = `<a:blip r:embed="${pngRid}">${fx}<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG_NS}" r:embed="${svgRid}"/></a:ext></a:extLst></a:blip>`;
     const extName = `image${nPng}.png`;
     const cx = Math.max(9525, Math.round(w * 9525)), cy = Math.max(9525, Math.round(h * 9525));
     const docId = pkg.nextDocPrId(), picId = pkg.nextDocPrId();
     stats.images++;
+    if (imgEl?.hasAttribute("data-drawing-xml")) {
+      const rawWrapAttr = (imgEl.getAttribute("data-wrap") || "").toLowerCase();
+      const wrapAttr = rawWrapAttr === "front" ? "infront" : rawWrapAttr === "topbottom" ? "topBottom" : rawWrapAttr === "inline" ? "" : rawWrapAttr;
+      const cssFloat = (imgEl.style?.cssFloat || imgEl.style?.float || "").toLowerCase();
+      const alignNow = (imgEl.getAttribute("data-align-h") || (cssFloat === "right" ? "right" : cssFloat === "left" ? "left" : "")).toLowerCase();
+      const kept = rebuildDrawing(imgEl, { w: cssPx(imgEl.style?.width) ?? w, h: cssPx(imgEl.style?.height) ?? h, wrap: wrapAttr, alignH: alignNow, posX: imgEl.getAttribute("data-pos-x") || "", posY: imgEl.getAttribute("data-pos-y") || "", alt, docPrId: docId, rid: pngRid, svgRid });
+      if (kept) { stats.drawingsPreserved = (stats.drawingsPreserved ?? 0) + 1; return `<w:r><w:drawing>${kept.xml}</w:drawing></w:r>`; }
+      stats.drawingsSimplified = (stats.drawingsSimplified ?? 0) + 1;
+    }
     const bodyPic = `<wp:docPr id="${docId}" name="${esc(nameBase)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="${extName}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}${srcRectXml(imgEl)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
     return wrapDrawingHtml(imgEl, cx, cy, docId, bodyPic);
   };
+  /* OPC-01: direct paths reachable from re-emitted opaque body objects (charts, OLE, VML pict) */
+  const opaqueDirect: string[] = [];
+  const emitOpaqueById = (opaqueId: string | null): string | null => {
+    if (!opaqueId) return null;
+    const ob = o.kept?.opaque?.find((x) => String(x.id) === opaqueId);
+    if (!ob) return null;
+    let xml = ob.xml;
+    for (const r of ob.rels) {
+      const target = r.external ? r.target : r.path ? (r.path.startsWith("word/") ? r.path.slice(5) : "../" + r.path) : null;
+      if (target === null) { stats.unsupported++; xml = xml.split(r.token).join(""); continue; }
+      if (!r.external && r.path) opaqueDirect.push(r.path);
+      xml = xml.split(r.token).join(pkg.addRel(r.type, target, r.external));
+    }
+    stats.opaquePreserved = (stats.opaquePreserved ?? 0) + 1;
+    return `<w:r>${xml}</w:r>`;
+  };
   const chartRun = (el: HTMLElement): string => {
+    const rawJson = el.getAttribute("data-chart");
+    // Unmodified imported ChartML: emit original <w:drawing> + relationships + embedded workbook + style/color parts byte-identically.
+    const chartOpaqueId = el.getAttribute("data-chart-opaque");
+    if (chartOpaqueId && (rawJson ?? "") === (el.getAttribute("data-chart-orig") ?? "")) {
+      const keptXml = emitOpaqueById(chartOpaqueId);
+      if (keptXml) {
+        stats.charts = (stats.charts ?? 0) + 1;
+        return keptXml;
+      }
+    }
     const svg = el.querySelector("svg");
     const vb = ((svg?.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number));
     const wRaw = parseFloat(el.style?.width || "") || parseFloat(svg?.getAttribute("width") || "") || (vb.length === 4 ? vb[2] : 540);
@@ -613,7 +645,6 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     let w = Math.max(80, Number.isFinite(wRaw) ? wRaw : 540), h = Math.max(60, Number.isFinite(hRaw) ? hRaw : 300);
     if (w > maxW) { h = Math.max(60, (h * maxW) / w); w = maxW; }
     // Prefer native ECMA-376 DrawingML chart (<c:chart>) using inline strLit/numLit
-    const rawJson = el.getAttribute("data-chart");
     if (rawJson) {
       try {
         const parsed = normalizeChartData(JSON.parse(rawJson));
@@ -654,7 +685,9 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     if (d.ext === "svg") {
       const w = cssPx(img.style?.width) ?? (parseFloat(img.getAttribute("width") || "") || 48);
       const h = cssPx(img.style?.height) ?? (parseFloat(img.getAttribute("height") || "") || w);
-      const pngBytes = o.svgPngMap?.get(src) ?? o.svgPngMap?.get(img.getAttribute("data-aw-raster-key") || "");
+      const importedFb = img.getAttribute("data-png-fallback");
+      const fbDecoded = importedFb ? dataUrl(importedFb) : null;
+      const pngBytes = o.svgPngMap?.get(src) ?? o.svgPngMap?.get(img.getAttribute("data-aw-raster-key") || "") ?? (fbDecoded && fbDecoded.ext !== "svg" ? fbDecoded.bytes : undefined);
       return emitSvgWithFallback(d.bytes, pngBytes, w, h, alt, picLabel(media + 1), img);
     }
     const nat = imgSize(d.bytes) ?? [200, 150];
@@ -682,19 +715,10 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     return wrapDrawingHtml(img, cx, cy, id, bodyPic);
   };
   /* OPC-01: re-emit an opaque body object (chart / OLE / VML pict) from its original XML with fresh relationship ids */
-  const opaqueDirect: string[] = [];
   const opaqueRun = (el: HTMLElement): string => {
-    const ob = o.kept?.opaque?.find((x) => String(x.id) === el.getAttribute("data-opaque"));
-    if (!ob) { stats.unsupported++; return ""; }
-    let xml = ob.xml;
-    for (const r of ob.rels) {
-      const target = r.external ? r.target : r.path ? (r.path.startsWith("word/") ? r.path.slice(5) : "../" + r.path) : null;
-      if (target === null) { stats.unsupported++; xml = xml.split(r.token).join(""); continue; }
-      if (!r.external && r.path) opaqueDirect.push(r.path);
-      xml = xml.split(r.token).join(pkg.addRel(r.type, target, r.external));
-    }
-    stats.opaquePreserved = (stats.opaquePreserved ?? 0) + 1;
-    return `<w:r>${xml}</w:r>`;
+    const outXml = emitOpaqueById(el.getAttribute("data-opaque"));
+    if (!outXml) { stats.unsupported++; return ""; }
+    return outXml;
   };
   const inline = (node: Node, r: RPr, c: Ctx): string => {
     if (node.nodeType === 3) { const t = (node.textContent ?? "").replace(/[ \n\r\f]+/g, " "); return runText(t, r, c); }
@@ -705,7 +729,8 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     if (tag === "script" || tag === "style" || tag === "svg" || tag === "math") return "";
     if (tag === "sup" && (el.classList.contains("fnref") || el.classList.contains("enref"))) {
       const k: NoteKind = el.classList.contains("fnref") ? "fn" : "en";
-      const item = noteItems[k][noteSeen[k]];
+      const explicitN = el.getAttribute("data-n");
+      const item = (explicitN ? noteItems[k].find((it) => it.getAttribute("data-note-id") === explicitN) : undefined) ?? noteItems[k][noteSeen[k]];
       if (item) {
         const id = ++noteSeen[k];
         const it = item.cloneNode(true) as HTMLElement;

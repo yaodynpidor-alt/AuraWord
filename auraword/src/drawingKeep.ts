@@ -14,7 +14,10 @@ const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
   r: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
   pic: "http://schemas.openxmlformats.org/drawingml/2006/picture",
+  asvg: "http://schemas.microsoft.com/office/drawing/2016/svg/main",
 };
+const isSvgBlipEl = (el: Element): boolean =>
+  el.localName === "svgBlip" && (!el.namespaceURI || /svg\/main$/i.test(el.namespaceURI));
 
 export interface DrawingSnap { kind: "anchor" | "inline"; w: number; h: number; wrap: string; alignH: string; posX: string; posY: string }
 
@@ -24,18 +27,34 @@ const direct = (e: Element, name: string) => Array.from(e.children).filter((c) =
 /** reader side: returns the data-* attribute string to put on the <img>, or "" when the drawing cannot be carried losslessly */
 export function captureDrawing(host: Element, snap: DrawingSnap): string {
   if (typeof XMLSerializer === "undefined") return ""; // no serializer in this environment: fall back to the simplified model
-  // every relationship reference other than the single picture blip would dangle after the package is rewritten
-  let rAttrs = 0;
-  for (const el of [host, ...Array.from(host.getElementsByTagName("*"))]) for (const at of Array.from(el.attributes)) if (at.namespaceURI === NS.r) rAttrs++;
-  if (rAttrs !== 1) return "";
+  // Every relationship reference other than the picture a:blip (and optional asvg:svgBlip) would dangle after the package is rewritten.
+  const allEls = [host, ...Array.from(host.getElementsByTagName("*"))];
+  const rAttrPairs: { el: Element; at: Attr }[] = [];
+  for (const el of allEls) {
+    for (const at of Array.from(el.attributes)) {
+      if (at.namespaceURI === NS.r) rAttrPairs.push({ el, at });
+    }
+  }
   const blips = host.getElementsByTagNameNS(NS.a, "blip");
-  if (blips.length !== 1 || !blips[0].getAttributeNS(NS.r, "embed")) return "";
+  if (blips.length !== 1) return "";
+  const blip = blips[0];
+  if (!blip.getAttributeNS(NS.r, "embed")) return "";
+  const svgBlips = allEls.filter(isSvgBlipEl);
+  if (svgBlips.length > 1) return "";
+  const svgBlip = svgBlips[0] ?? null;
+  if (svgBlip && !svgBlip.getAttributeNS(NS.r, "embed")) return "";
+  const allowedCount = svgBlip ? 2 : 1;
+  if (rAttrPairs.length !== allowedCount) return "";
+  const allAllowed = rAttrPairs.every(({ el, at }) =>
+    at.localName === "embed" && (el === blip || el === svgBlip)
+  );
+  if (!allAllowed) return "";
   const xml = new XMLSerializer().serializeToString(host);
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return ` data-drawing-xml="${esc(xml)}" data-drawing-snap="${esc(JSON.stringify(snap))}"`;
 }
 
-export interface DrawingNow { w: number; h: number; wrap: string; alignH: string; posX: string; posY: string; alt: string; docPrId: number; rid: string }
+export interface DrawingNow { w: number; h: number; wrap: string; alignH: string; posX: string; posY: string; alt: string; docPrId: number; rid: string; svgRid?: string }
 
 const normWrap = (w: string): string => {
   const x = (w || "").toLowerCase();
@@ -79,6 +98,46 @@ export function rebuildDrawing(img: Element, now: DrawingNow): { xml: string; pa
   for (const at of Array.from(blip.attributes)) if (at.name.startsWith("xmlns:") && at.value === NS.r && at.name !== "xmlns:r") blip.removeAttribute(at.name);
   blip.removeAttributeNS(NS.r, "embed");
   blip.setAttributeNS(NS.r, "r:embed", now.rid);
+
+  // 1b. SVG vector extension (asvg:svgBlip)
+  const existingSvgBlip = Array.from(blip.getElementsByTagName("*")).find(isSvgBlipEl);
+  if (now.svgRid) {
+    if (existingSvgBlip) {
+      const svgNs = existingSvgBlip.namespaceURI && /svg\/main$/i.test(existingSvgBlip.namespaceURI) ? existingSvgBlip.namespaceURI : NS.asvg;
+      for (const at of Array.from(existingSvgBlip.attributes)) {
+        if (at.name.startsWith("xmlns:") && at.value === NS.r && at.name !== "xmlns:r") existingSvgBlip.removeAttribute(at.name);
+      }
+      existingSvgBlip.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:asvg", svgNs);
+      existingSvgBlip.removeAttributeNS(NS.r, "embed");
+      existingSvgBlip.setAttributeNS(NS.r, "r:embed", now.svgRid);
+    } else {
+      let extLst = Array.from(blip.children).find((c) => c.localName === "extLst" && c.namespaceURI === NS.a);
+      if (!extLst) {
+        extLst = dom.createElementNS(NS.a, "a:extLst");
+        blip.appendChild(extLst);
+      }
+      const extEl = dom.createElementNS(NS.a, "a:ext");
+      extEl.setAttribute("uri", "{96DAC541-7B7A-43D3-8B79-37D633B846F1}");
+      const sb = dom.createElementNS(NS.asvg, "asvg:svgBlip");
+      sb.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:asvg", NS.asvg);
+      sb.setAttributeNS(NS.r, "r:embed", now.svgRid);
+      extEl.appendChild(sb);
+      extLst.appendChild(extEl);
+      patched.push("svgBlip");
+    }
+  } else if (existingSvgBlip) {
+    // Original drawing had asvg:svgBlip, but the current image is no longer SVG: drop the stale ext to avoid a dangling rId.
+    const extEl = existingSvgBlip.parentElement;
+    const extLst = extEl?.parentElement;
+    if (extEl && extEl.localName === "ext" && extLst) {
+      extLst.removeChild(extEl);
+      if (!extLst.children.length && extLst.parentElement) extLst.parentElement.removeChild(extLst);
+    } else {
+      existingSvgBlip.parentElement?.removeChild(existingSvgBlip);
+    }
+    patched.push("svgBlipRemoved");
+  }
+
   const docPr = direct(host, "docPr")[0];
   if (docPr) {
     docPr.setAttribute("id", String(now.docPrId));

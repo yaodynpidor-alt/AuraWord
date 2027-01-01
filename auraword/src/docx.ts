@@ -223,7 +223,8 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
   const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
   const drawingHasEmbed = !!(m.imp?.drawing && /\b(?:[\w-]+:)?embed=["']/.test(m.imp.drawing));
   const keepDrawing = keep && !!m.imp!.drawing && /<(?:[\w-]+:)?dataModelExt\b/.test(m.imp!.data!) && (!drawingHasEmbed || !!m.imp!.drawingRels);
-  if (mode === "compat" && !keepDrawing) {
+  // Keep native word/diagrams/* parts intact whenever an imported SmartArt diagram was not edited.
+  if (mode === "compat" && !keep) {
     const imgRels: string[] = [];
     const imgRel = (src: string) => {
       const d = dataUrl(src); if (!d) return null;
@@ -349,6 +350,8 @@ export async function buildDocx(root: HTMLElement, o: ExportOpts): Promise<{ blo
         const src = img.getAttribute("src") || "";
         const d = dataUrl(src);
         if (!d || d.ext !== "svg") continue;
+        // Preserve the original PNG fallback bytes from imported Word SVG drawings verbatim.
+        if (img.getAttribute("data-png-fallback") && img.hasAttribute("data-drawing-xml")) continue;
         const svgText = new TextDecoder().decode(d.bytes);
         const w = parseFloat(img.style?.width || "") || parseFloat(img.getAttribute("width") || "") || 48;
         const h = parseFloat(img.style?.height || "") || parseFloat(img.getAttribute("height") || "") || w;

@@ -199,8 +199,10 @@ impl PageGeometry {
     pub fn content_px(&self) -> (f64, f64) {
         const CM_TO_PX: f64 = 37.7953;
         let (pw, ph) = self.physical_px();
-        let cw = (pw - (self.margins.left.max(0.0) + self.margins.right.max(0.0)) * CM_TO_PX).max(24.0);
-        let ch = (ph - (self.margins.top.max(0.0) + self.margins.bottom.max(0.0)) * CM_TO_PX).max(24.0);
+        let cw =
+            (pw - (self.margins.left.max(0.0) + self.margins.right.max(0.0)) * CM_TO_PX).max(24.0);
+        let ch =
+            (ph - (self.margins.top.max(0.0) + self.margins.bottom.max(0.0)) * CM_TO_PX).max(24.0);
         (cw, ch)
     }
 }

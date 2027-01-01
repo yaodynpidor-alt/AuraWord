@@ -85,11 +85,7 @@ pub struct LayoutResult {
 
 fn estimate_paragraph_lines(p: &Paragraph, content_w_px: f64) -> Vec<f64> {
     if !p.line_heights_px.is_empty() {
-        return p
-            .line_heights_px
-            .iter()
-            .map(|h| h.max(8.0))
-            .collect();
+        return p.line_heights_px.iter().map(|h| h.max(8.0)).collect();
     }
     let font_pt = p
         .runs
@@ -184,7 +180,11 @@ fn new_page(
     }
 }
 
-fn footnote_reserve(note_ids: &[String], notes_map: &HashMap<&str, &Note>, existing: &[String]) -> f64 {
+fn footnote_reserve(
+    note_ids: &[String],
+    notes_map: &HashMap<&str, &Note>,
+    existing: &[String],
+) -> f64 {
     let mut add = 0.0;
     for id in note_ids {
         if existing.iter().any(|x| x == id) {
@@ -425,7 +425,9 @@ pub fn paginate_document(doc: &Document) -> LayoutResult {
                             while line_idx + take < total_lines {
                                 let lh = lines[line_idx + take];
                                 let need = used + lh;
-                                if need <= avail_chunk || (take == 0 && pages.last().unwrap().items.is_empty()) {
+                                if need <= avail_chunk
+                                    || (take == 0 && pages.last().unwrap().items.is_empty())
+                                {
                                     used = need;
                                     take += 1;
                                 } else {
@@ -434,13 +436,16 @@ pub fn paginate_document(doc: &Document) -> LayoutResult {
                             }
 
                             let rem = total_lines - (line_idx + take);
-                            if take < widow_min && pages.last().map(|pg| !pg.items.is_empty()).unwrap_or(false) {
+                            if take < widow_min
+                                && pages.last().map(|pg| !pg.items.is_empty()).unwrap_or(false)
+                            {
                                 push_page(&mut pages, &mut sec_page_num, BreakReason::Overflow);
                                 continue;
                             }
                             if rem > 0 && rem < widow_min && take > widow_min {
                                 take -= widow_min - rem;
-                                used = pad_top + lines[line_idx..line_idx + take].iter().sum::<f64>();
+                                used =
+                                    pad_top + lines[line_idx..line_idx + take].iter().sum::<f64>();
                             }
 
                             if take == 0 {

@@ -345,7 +345,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   };
   const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0, shapes: 0, equations: 0, opaque: 0 };
   /** OPC-01: carry an object AuraWord cannot edit (chart, OLE, VML pict, unknown DrawingML) verbatim; the editor shows a non-editable chip at the same position */
-  const captureOpaque = (el: Element, kind: OpaqueObject["kind"]): string => {
+  const captureOpaqueEntry = (el: Element, kind: OpaqueObject["kind"], countAsOpaque = true): { id: number; label: string } => {
     const cl = el.cloneNode(true) as Element;
     const id = opaque.length, orels: OpaqueRel[] = [];
     for (const e of [cl, ...Array.from(cl.getElementsByTagName("*"))]) for (const at of Array.from(e.attributes)) {
@@ -359,8 +359,45 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const uri = el.getElementsByTagNameNS(NSW.a, "graphicData")[0]?.getAttribute("uri") ?? "";
     const label = kind === "object" ? "Встроенный объект (OLE)" : kind === "pict" ? "Объект VML" : /chart/i.test(uri) ? "Диаграмма" : /ink/i.test(uri) ? "Рукописный ввод" : "Графический объект";
     opaque.push({ id, kind, label, xml: new XMLSerializer().serializeToString(cl), rels: orels });
-    stats.opaque++;
+    if (countAsOpaque) stats.opaque++;
+    return { id, label };
+  };
+  const captureOpaque = (el: Element, kind: OpaqueObject["kind"]): string => {
+    const { id, label } = captureOpaqueEntry(el, kind, true);
     return `<span class="aw-opaque" contenteditable="false" data-opaque="${id}" title="${escA(label + " — сохраняется без изменений, редактирование не поддерживается")}">${esc("⟦" + label + "⟧")}</span>`;
+  };
+
+  /* theme colors (needed for styles, runs, notes, borders, table shading, and SmartArt) */
+  const themeRel = Object.values(rels).find((r) => !r.ext && /\/theme$/i.test(r.type));
+  const themeFile = (themeRel ? zip.file(partPath(themeRel.target)) : null) ?? zip.file("word/theme/theme1.xml");
+  const themeXml = themeFile ? await themeFile.async("string").catch(() => undefined) : undefined;
+  const themeColors = parseWmlThemeColors(themeXml, parse);
+
+  const safeHrefNote = (u: string) => {
+    const s = (u || "").trim();
+    if (!s) return "";
+    if (s.startsWith("#") || /^(https?:|mailto:|tel:)/i.test(s)) return s;
+    return "";
+  };
+  const toLowerRoman = (num: number): string => {
+    let n = Math.max(1, Math.min(3999, Math.floor(num)));
+    const tbl: [number, string][] = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
+    let outR = "";
+    for (const [v, s] of tbl) while (n >= v) { outR += s; n -= v; }
+    return outR;
+  };
+  const readPartRelsMap = async (relsPath: string): Promise<Record<string, string>> => {
+    const outM: Record<string, string> = {};
+    const rf = zip.file(relsPath);
+    if (!rf) return outM;
+    try {
+      const rd = parse(await rf.async("string"));
+      for (const rel of Array.from(rd.getElementsByTagNameNS("*", "Relationship"))) {
+        const id = rel.getAttribute("Id"), tgt = rel.getAttribute("Target");
+        if (id && tgt) outM[id] = tgt;
+      }
+    } catch { /* ignore malformed note rels */ }
+    return outM;
   };
 
   /* footnotes / endnotes (word/footnotes.xml, word/endnotes.xml): id → inline HTML. They come back as <sup class="fnref"> + a note list, the editor's own note model */
@@ -371,26 +408,36 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   for (const [k, part, tag] of [["fn", "word/footnotes.xml", "footnote"], ["en", "word/endnotes.xml", "endnote"]] as const) {
     const nf = zip.file(part);
     if (!nf) continue;
+    const noteRels = await readPartRelsMap(part.replace(/^word\//, "word/_rels/") + ".rels");
+    const renderNoteRun = (r: Element): string => {
+      if (kid(r, "footnoteRef") || kid(r, "endnoteRef")) return "";
+      const rp = rpOf(kid(r, "rPr"), themeColors);
+      let t = "";
+      for (const ch of Array.from(r.children)) {
+        if (ch.localName === "t") t += esc(ch.textContent ?? "");
+        else if (ch.localName === "tab") t += '<span style="white-space:pre">\t</span>';
+        else if (ch.localName === "br") t += "<br>";
+        else if (ch.localName === "noBreakHyphen") t += "-";
+        else if (ch.localName === "sym") t += esc(String.fromCodePoint(parseInt(wa(ch, "char") ?? "20", 16) & 0xffff));
+      }
+      return t ? wrapRun(t, rp) : "";
+    };
     try {
       for (const n of Array.from(parse(await nf.async("string")).getElementsByTagNameNS(W, tag))) {
         if (wa(n, "type") && wa(n, "type") !== "normal") continue;
         const paras = Array.from(n.getElementsByTagNameNS(W, "p")).map((pp) => {
           let h = "";
-          for (const r of Array.from(pp.getElementsByTagNameNS(W, "r"))) {
-            if (kid(r, "footnoteRef") || kid(r, "endnoteRef")) continue;
-            const rp = kid(r, "rPr");
-            let t = "";
-            for (const ch of Array.from(r.children)) {
-              if (ch.localName === "t") t += esc(ch.textContent ?? "");
-              else if (ch.localName === "tab") t += " ";
-              else if (ch.localName === "br") t += "<br>";
-              else if (ch.localName === "noBreakHyphen") t += "-";
+          for (const ch of Array.from(pp.children)) {
+            if (ch.localName === "r") {
+              h += renderNoteRun(ch);
+            } else if (ch.localName === "hyperlink") {
+              const rid = ch.getAttributeNS(NSW.r, "id") ?? ch.getAttribute("r:id");
+              const anchor = wa(ch, "anchor");
+              const raw = rid && noteRels[rid] ? noteRels[rid] : anchor ? `#${anchor}` : "";
+              const href = safeHrefNote(raw);
+              const inner = Array.from(ch.children).filter((x) => x.localName === "r").map(renderNoteRun).join("");
+              h += href ? `<a href="${escA(href)}">${inner}</a>` : inner;
             }
-            if (!t) continue;
-            if (rp && onOff(kid(rp, "u"))) t = `<u>${t}</u>`;
-            if (rp && onOff(kid(rp, "i"))) t = `<i>${t}</i>`;
-            if (rp && onOff(kid(rp, "b"))) t = `<b>${t}</b>`;
-            h += t;
           }
           return h.trim();
         }).filter(Boolean);
@@ -399,13 +446,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     } catch { /* a damaged notes part must not block opening the document */ }
   }
   const noteRefs: Record<"fn" | "en", string[]> = { fn: [], en: [] };
-  const noteMark = (k: "fn" | "en", n: number) => (k === "en" ? ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"][n - 1] ?? String(n) : String(n));
-
-  /* theme colors (needed for styles, runs, borders, table shading, and SmartArt) */
-  const themeRel = Object.values(rels).find((r) => !r.ext && /\/theme$/i.test(r.type));
-  const themeFile = (themeRel ? zip.file(partPath(themeRel.target)) : null) ?? zip.file("word/theme/theme1.xml");
-  const themeXml = themeFile ? await themeFile.async("string").catch(() => undefined) : undefined;
-  const themeColors = parseWmlThemeColors(themeXml, parse);
+  const noteMark = (k: "fn" | "en", n: number) => (k === "en" ? toLowerRoman(n) : String(n));
 
   /* styles (including table styles, tblStylePr conditionals, and docDefaults) */
   type TblStyleCond = { tblPr?: Element; tcPr?: Element; pPr?: Element; rPr?: Element };
@@ -463,12 +504,21 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
 
   /* media + SmartArt pre-pass (async work must happen before the synchronous conversion) */
   const imgData = new Map<string, string>();
-  for (const b of Array.from(doc.getElementsByTagNameNS(NSW.a, "blip"))) {
-    const id = b.getAttributeNS(NSW.r, "embed") ?? b.getAttribute("r:embed"); if (!id || imgData.has(id) || !rels[id]) continue;
-    const f = zip.file(partPath(rels[id].target)); if (!f) continue;
+  const isSvgBlipNode = (el: Element): boolean =>
+    el.localName === "svgBlip" && (!el.namespaceURI || /svg\/main$/i.test(el.namespaceURI));
+  const loadMediaByRelId = async (id: string | null | undefined) => {
+    if (!id || imgData.has(id) || !rels[id]) return;
+    const f = zip.file(partPath(rels[id].target));
+    if (!f) return;
     const ext = rels[id].target.split(".").pop()!.toLowerCase();
     const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : ext === "webp" ? "image/webp" : ext === "svg" ? "image/svg+xml" : "";
     if (mime) imgData.set(id, `data:${mime};base64,${await f.async("base64")}`);
+  };
+  for (const b of Array.from(doc.getElementsByTagNameNS(NSW.a, "blip"))) {
+    await loadMediaByRelId(b.getAttributeNS(NSW.r, "embed") ?? b.getAttribute("r:embed"));
+  }
+  for (const sb of Array.from(doc.getElementsByTagName("*")).filter(isSvgBlipNode)) {
+    await loadMediaByRelId(sb.getAttributeNS(NSW.r, "embed") ?? sb.getAttribute("r:embed"));
   }
   const chartDataMap = new Map<string, ChartData>();
   for (const chRef of Array.from(doc.getElementsByTagName("*"))) {
@@ -628,12 +678,42 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const hpx = ext ? Math.round(+(ext.getAttribute("cy") ?? 0) / 9525) : 300;
     const W = Math.max(180, wpx || 540), H = Math.max(120, hpx || 300);
     const jsonAttr = escA(JSON.stringify(cData));
-    return `<div class="aw-chart" data-chart="${jsonAttr}" contenteditable="false" style="margin:8px 0;text-align:center;width:${W}px">${renderChartSvg(cData, W, H)}</div>`;
+    // Preserve original chart XML, relationships, embedded Excel workbook, style/color parts verbatim when unmodified.
+    const { id: opaqueId } = captureOpaqueEntry(d, "drawing", false);
+    const anchorEl = d.getElementsByTagNameNS(NSW.wp, "anchor")[0];
+    const anchorAttrs: string[] = [];
+    if (anchorEl) {
+      const behindDoc = anchorEl.getAttribute("behindDoc") === "1";
+      const hasSquare = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapSquare").length > 0;
+      const hasTight = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTight").length > 0;
+      const hasThrough = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapThrough").length > 0;
+      const hasTopBottom = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTopAndBottom").length > 0;
+      const hasNone = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapNone").length > 0;
+      const wrapMode = hasThrough ? "through" : hasTopBottom ? "topBottom" : hasTight ? "tight" : hasSquare ? "square" : hasNone ? (behindDoc ? "behind" : "infront") : "square";
+      anchorAttrs.push(`data-wrap="${wrapMode}"`);
+      const posH = anchorEl.getElementsByTagNameNS(NSW.wp, "positionH")[0];
+      const alEl = posH?.getElementsByTagNameNS(NSW.wp, "align")[0];
+      const poH = posH?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+      if (alEl?.textContent) {
+        const al = alEl.textContent.trim();
+        if (al === "left" || al === "right" || al === "center") anchorAttrs.push(`data-align-h="${al}"`);
+      } else if (poH?.textContent) anchorAttrs.push(`data-pos-x="${Math.round(+poH.textContent / 9525)}"`);
+      const poV = anchorEl.getElementsByTagNameNS(NSW.wp, "positionV")[0]?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+      if (poV?.textContent) anchorAttrs.push(`data-pos-y="${Math.round(+poV.textContent / 9525)}"`);
+    }
+    const extraA = anchorAttrs.length ? " " + anchorAttrs.join(" ") : "";
+    return `<div class="aw-chart" data-chart="${jsonAttr}" data-chart-orig="${jsonAttr}" data-chart-opaque="${opaqueId}"${extraA} contenteditable="false" style="margin:8px 0;text-align:center;width:${W}px">${renderChartSvg(cData, W, H)}</div>`;
   };
   const drawingImgHtml = (d: Element): string | null => {
+    const allEls = Array.from(d.getElementsByTagName("*"));
+    if (allEls.some((el) => el.localName === "wgp" || el.localName === "wpc" || el.localName === "wsp" || el.localName === "graphicFrame")) return null;
     const blip = d.getElementsByTagNameNS(NSW.a, "blip")[0];
     const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
-    const src = id ? imgData.get(id) : undefined;
+    const pngSrc = id ? imgData.get(id) : undefined;
+    const svgBlip = blip ? Array.from(blip.getElementsByTagName("*")).find(isSvgBlipNode) : undefined;
+    const svgId = svgBlip?.getAttributeNS(NSW.r, "embed") ?? svgBlip?.getAttribute("r:embed");
+    const svgSrc = svgId ? imgData.get(svgId) : undefined;
+    const src = svgSrc ?? pngSrc;
     if (!src) return null;
     const ext = d.getElementsByTagNameNS(NSW.wp, "extent")[0];
     const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
@@ -642,6 +722,9 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     stats.images++;
     const anchorEl = d.getElementsByTagNameNS(NSW.wp, "anchor")[0];
     const extraAttrs: string[] = [];
+    if (svgSrc && pngSrc && pngSrc !== svgSrc) {
+      extraAttrs.push(`data-png-fallback="${escA(pngSrc)}"`);
+    }
     const imgCss: string[] = [];
     if (wpx) { imgCss.push(`width:${wpx}px`); imgCss.push(`height:${hpx}px`); }
     // Import crop (a:srcRect) and basic blip effects (alphaModFix, grayscl, lum)
@@ -762,6 +845,16 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
             const picts = Array.from(br.children).filter((d) => d.localName === "pict");
             for (const pEl of picts) {
               parts.push({ html: captureOpaque(pEl, "pict"), blocks: [] });
+              handled = true;
+            }
+            if (handled) break;
+          }
+          if (handled) break;
+          // Preserve unhandled drawings (e.g. mixed wpg:wgp/wpc:wpc containing pictures or unknown graphicData) opaquely.
+          for (const br of branches) {
+            const drawings = Array.from(br.children).filter((d) => d.localName === "drawing");
+            for (const d of drawings) {
+              parts.push({ html: captureOpaque(d, "drawing"), blocks: [] });
               handled = true;
             }
             if (handled) break;
@@ -1366,7 +1459,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
               }
             }
           }
-          if (shapeOnly(c)) { closeAll(); for (const r of Array.from(c.children).filter((k) => k.localName === "r")) for (const d of drawingsOf(r)) { const sa = saHtml.get(d); if (sa) { stats.smartart++; out.push(sa); continue; } const shp = shapeFromDrawing(d, txbxHtml, place, ++zc); if (shp) { stats.shapes++; out.push(shp); } } break; }
+          if (shapeOnly(c)) { closeAll(); for (const r of Array.from(c.children).filter((k) => k.localName === "r")) for (const d of drawingsOf(r)) { const sa = saHtml.get(d); if (sa) { stats.smartart++; out.push(sa); continue; } const shp = shapeFromDrawing(d, txbxHtml, place, ++zc); if (shp) { stats.shapes++; out.push(shp); continue; } out.push(`<p>${captureOpaque(d, "drawing")}</p>`); } break; }
           const r = paragraph(c, inCell, cellBaseR);
           if ("raw" in r) { closeAll(); out.push(r.raw); break; }
           if (r.list) { const li = r.css; emitListItem(r.list.numId, r.list.lvl, r.inner, li); }
@@ -1463,7 +1556,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   if (!html.trim()) html = "<p><br></p>";
 
   /* page setup + header/footer */
-  const area = (k: "fn" | "en") => noteRefs[k].length ? `<div class="${k}-area">${k === "en" ? '<p class="note-head">Концевые сноски</p>' : "<hr>"}${noteRefs[k].map((t, i) => `<p class="note-item"><sup>${noteMark(k, i + 1)}</sup> ${t}</p>`).join("")}</div>` : "";
+  const area = (k: "fn" | "en") => noteRefs[k].length ? `<div class="${k}-area">${k === "en" ? '<p class="note-head">Концевые сноски</p>' : "<hr>"}${noteRefs[k].map((t, i) => `<p class="note-item" data-note-id="${i + 1}"><sup>${noteMark(k, i + 1)}</sup> ${t}</p>`).join("")}</div>` : "";
   // Populate per-section HF metadata on intermediate .secbrk elements
   for (let i = 0; i < sectElsForHF.length; i++) {
     const sEl = sectElsForHF[i];
@@ -1537,7 +1630,30 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   }
   try { res.props = readProps(await zip.file("docProps/core.xml")?.async("string"), await zip.file("docProps/app.xml")?.async("string"), await zip.file("docProps/custom.xml")?.async("string")); } catch { /* damaged properties never block opening */ }
   if (cmts.list.length) {
-    for (const c of cmts.list) { const m = new RegExp(`<span class="cm" data-cid="${c.id}">([\\s\\S]*?)</span>`).exec(res.html); c.quote = m ? m[1].replace(/<[^>]*>/g, "").slice(0, 120) : ""; }
+    const extractSpanText = (htmlStr: string, cid: string): string => {
+      const marker = `<span class="cm" data-cid="${cid}">`;
+      const start = htmlStr.indexOf(marker);
+      if (start < 0) return "";
+      let i = start + marker.length;
+      let depth = 1;
+      const openRe = /<span\b[^>]*>/gi;
+      const closeRe = /<\/span>/gi;
+      while (i < htmlStr.length && depth > 0) {
+        openRe.lastIndex = i;
+        closeRe.lastIndex = i;
+        const mOpen = openRe.exec(htmlStr);
+        const mClose = closeRe.exec(htmlStr);
+        if (!mClose) break;
+        if (mOpen && mOpen.index < mClose.index) { depth++; i = openRe.lastIndex; }
+        else {
+          depth--;
+          if (depth === 0) return htmlStr.slice(start + marker.length, mClose.index).replace(/<[^>]*>/g, "").slice(0, 120);
+          i = closeRe.lastIndex;
+        }
+      }
+      return "";
+    };
+    for (const c of cmts.list) c.quote = extractSpanText(res.html, c.id);
     res.comments = cmts.list;
   }
   try { res.kept = await collectKept(zip, opaque); } catch { /* preservation is best-effort; the document itself is already read */ }

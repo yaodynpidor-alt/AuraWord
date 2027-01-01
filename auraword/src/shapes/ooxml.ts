@@ -43,19 +43,110 @@ const sp3d = (d: D3, fillColor?: string, lineColor?: string) => {
   return `<a:sp3d${d.depth ? ` extrusionH="${Math.round(d.depth * 12700)}"` : ""} prstMaterial="${mat}">${bev}${extClr}</a:sp3d>`;
 };
 
+const VALID_TX_WARPS = new Set([
+  "textNoShape", "textPlain", "textStop", "textTriangle", "textTriangleInverted",
+  "textChevron", "textChevronInverted", "textRingInside", "textRingOutside",
+  "textArchUp", "textArchDown", "textCircle", "textButton",
+  "textArchUpPour", "textArchDownPour", "textCirclePour", "textButtonPour",
+  "textCurveUp", "textCurveDown", "textCanUp", "textCanDown",
+  "textWave1", "textWave2", "textDoubleWave1", "textWave4",
+  "textInflate", "textDeflate", "textInflateBottom", "textDeflateBottom",
+  "textInflateTop", "textDeflateTop", "textDeflateInflate", "textDeflateInflateDeflate",
+  "textFadeRight", "textFadeLeft", "textFadeUp", "textFadeDown",
+  "textSlantUp", "textSlantDown", "textCascadeUp", "textCascadeDown",
+]);
+const serializeAvLst = (avEl: Element | undefined): string | undefined => {
+  if (!avEl) return undefined;
+  const gds = Array.from(avEl.children)
+    .filter((c) => c.localName === "gd")
+    .map((c) => {
+      const name = (c.getAttribute("name") || "").trim();
+      const fmla = (c.getAttribute("fmla") || "").trim();
+      return name && fmla ? `${name}=${fmla}` : "";
+    })
+    .filter(Boolean);
+  return gds.length ? gds.join(";") : undefined;
+};
+const avLstXml = (raw: string | undefined): string => {
+  if (!raw) return "<a:avLst/>";
+  const gds = raw.split(";").map((pair) => {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) return "";
+    const name = pair.slice(0, eq).trim();
+    const fmla = pair.slice(eq + 1).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !fmla) return "";
+    return `<a:gd name="${esc(name)}" fmla="${esc(fmla)}"/>`;
+  }).filter(Boolean);
+  return gds.length ? `<a:avLst>${gds.join("")}</a:avLst>` : "<a:avLst/>";
+};
+const sanitizeCustGeomXml = (raw: string | undefined): string | null => {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (!/^<(?:a:)?custGeom\b/.test(s) || !/<\/(?:a:)?custGeom>$/.test(s)) return null;
+  if (typeof DOMParser !== "undefined") {
+    const doc = new DOMParser().parseFromString(s.includes("xmlns:a=") ? s : s.replace(/^<a:custGeom\b/, `<a:custGeom xmlns:a="${NS.a}"`), "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) return null;
+  }
+  return s.replace(/\s+xmlns:a="[^"]*"/g, "");
+};
+const gradFillXml = (raw: string | undefined): string | null => {
+  if (!raw) return null;
+  const [angRaw, stopsRaw] = raw.split("|");
+  if (!stopsRaw) return null;
+  const stops = stopsRaw.split(",").map((s) => {
+    const [posS, clrS, alphaS] = s.split(":");
+    const pos = Math.max(0, Math.min(100000, Math.round(Number(posS))));
+    const clr = (clrS || "").replace("#", "").toUpperCase();
+    if (!Number.isFinite(pos) || !/^[0-9A-F]{6}$/.test(clr)) return "";
+    const aNum = alphaS !== undefined ? Math.max(0, Math.min(100000, Math.round(Number(alphaS) * 1000))) : 100000;
+    const inner = aNum < 100000 ? `<a:alpha val="${aNum}"/>` : "";
+    return `<a:gs pos="${pos}"><a:srgbClr val="${clr}">${inner}</a:srgbClr></a:gs>`;
+  }).filter(Boolean);
+  if (stops.length < 2) return null;
+  const ang = Number.isFinite(Number(angRaw)) ? Math.round(Number(angRaw)) : 5400000;
+  return `<a:gradFill rotWithShape="1"><a:gsLst>${stops.join("")}</a:gsLst><a:lin ang="${ang}" scaled="0"/></a:gradFill>`;
+};
+const VALID_BODY_ANCHORS = new Set(["t", "ctr", "b", "just", "dist"]);
+const VALID_BODY_VERTS = new Set(["horz", "vert", "vert270", "wordArtVert", "eaVert", "mongolianVert", "wordArtVertRtl"]);
+const VALID_BODY_WRAPS = new Set(["square", "none"]);
+
+function buildBodyPrXml(p: ShapeProps): string {
+  const rot = p.bodyRot ? norm360(p.bodyRot) : 0;
+  const vert = p.bodyVert && VALID_BODY_VERTS.has(p.bodyVert) ? p.bodyVert : "horz";
+  const wrap = p.bodyWrap && VALID_BODY_WRAPS.has(p.bodyWrap) ? p.bodyWrap : "square";
+  const anchor = p.bodyAnchor && VALID_BODY_ANCHORS.has(p.bodyAnchor) ? p.bodyAnchor : (p.tx ? "t" : "ctr");
+  let lIns = 91440, tIns = 45720, rIns = 91440, bIns = 45720;
+  if (p.bodyIns) {
+    const parts = p.bodyIns.split(",").map((v) => parseInt(v, 10));
+    if (parts.length === 4 && parts.every((v) => Number.isFinite(v) && v >= 0)) {
+      [lIns, tIns, rIns, bIns] = parts;
+    }
+  }
+  const fwa = p.fromWordArt ? ' fromWordArt="1"' : "";
+  // ECMA-376 CT_TextBodyProperties sequence: prstTxWarp MUST precede autofit elements.
+  const warpXml = p.txWarp && VALID_TX_WARPS.has(p.txWarp)
+    ? `<a:prstTxWarp prst="${p.txWarp}">${avLstXml(p.txWarpAdj)}</a:prstTxWarp>`
+    : "";
+  const afXml = p.autofit === "shape" ? "<a:spAutoFit/>" : p.autofit === "norm" ? "<a:normAutofit/>" : "<a:noAutofit/>";
+  return `<wps:bodyPr rot="${rot}" vert="${vert}" wrap="${wrap}" lIns="${lIns}" tIns="${tIns}" rIns="${rIns}" bIns="${bIns}"${fwa} anchor="${anchor}" anchorCtr="0">${warpXml}${afXml}</wps:bodyPr>`;
+}
+
 function geomXml(p: ShapeProps): string {
+  const rawCust = sanitizeCustGeomXml(p.custGeom);
+  if (rawCust) return rawCust;
   if (p.prst === "custom" && p.pts) {
     const pts = p.pts.split(" ").map((s) => s.split(",").map(Number));
     const W = emu(p.w), H = emu(p.h);
     const path = pts.map((q, i) => `<a:${i ? "lnTo" : "moveTo"}><a:pt x="${emu(q[0])}" y="${emu(q[1])}"/></a:${i ? "lnTo" : "moveTo"}>`).join("");
     return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${W}" h="${H}" fill="none">${path}</a:path></a:pathLst></a:custGeom>`;
   }
-  return `<a:prstGeom prst="${p.prst}"><a:avLst/></a:prstGeom>`;
+  return `<a:prstGeom prst="${p.prst}">${avLstXml(p.geomAdj)}</a:prstGeom>`;
 }
 function spPr(p: ShapeProps, x: number, y: number): string {
   const rot = p.rot ? ` rot="${norm360(p.rot)}"` : "", fl = (p.flipH ? ' flipH="1"' : "") + (p.flipV ? ' flipV="1"' : "");
   const alpha = p.opacity < 100 ? `<a:alpha val="${Math.round(p.opacity * 1000)}"/>` : "";
-  const fill = p.fill === "none" ? "<a:noFill/>" : `<a:solidFill><a:srgbClr val="${hex(p.fill)}">${alpha}</a:srgbClr></a:solidFill>`;
+  const gradXml = p.fill !== "none" ? gradFillXml(p.grad) : null;
+  const fill = p.fill === "none" ? "<a:noFill/>" : (gradXml ?? `<a:solidFill><a:srgbClr val="${hex(p.fill)}">${alpha}</a:srgbClr></a:solidFill>`);
   const ln = p.line === "none" ? "<a:ln><a:noFill/></a:ln>" : `<a:ln w="${Math.round(p.lw * 12700)}"><a:solidFill><a:srgbClr val="${hex(p.line)}"/></a:solidFill><a:prstDash val="${DASH[p.dash] ?? "solid"}"/><a:round/>${HEAD[p.head] ? `<a:headEnd type="${HEAD[p.head]}"/>` : ""}${HEAD[p.tail] ? `<a:tailEnd type="${HEAD[p.tail]}"/>` : ""}</a:ln>`;
   const fx = p.shadow ? `<a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="40000"/></a:prstClr></a:outerShdw></a:effectLst>` : "";
   const d3 = p.d3 ? scene3d(p.d3) + sp3d(p.d3, p.fill, p.line) : "";
@@ -67,7 +158,8 @@ export function wspXml(el: HTMLElement, content: string | null, x: number, y: nu
   const line = isLinePrst(p.prst);
   const hasText = !line && !!content;
   const styleBlock = '<wps:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></wps:style>';
-  return `<wps:wsp><wps:cNvPr id="${id}" name="${esc(p.name || "Фигура")}"/>${line ? "<wps:cNvCnPr/>" : `<wps:cNvSpPr${p.tx ? ' txBox="1"' : ""}/>`}${spPr(p, x, y)}${styleBlock}${hasText ? `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` : ""}<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="${p.tx ? "t" : "ctr"}" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp>`;
+  const descrAttr = p.alt ? ` descr="${esc(p.alt)}"` : "";
+  return `<wps:wsp><wps:cNvPr id="${id}" name="${esc(p.name || "Фигура")}"${descrAttr}/>${line ? "<wps:cNvCnPr/>" : `<wps:cNvSpPr${p.tx ? ' txBox="1"' : ""}/>`}${spPr(p, x, y)}${styleBlock}${hasText ? `<wps:txbx><w:txbxContent>${content}</w:txbxContent></wps:txbx>` : ""}${buildBodyPrXml(p)}</wps:wsp>`;
 }
 function shapeHexShade(c: string, k: number): string {
   const h = hex(c);
@@ -261,28 +353,87 @@ const colorOf = (fillParent: Element | undefined): { color: string; alpha: numbe
   if (sc && sv) { const al = att(ch(sc, "alpha"), "val"); return { color: applyMods(SCHEME[sv] ?? "#4472c4", sc), alpha: al ? +al / 1000 : 100 }; }
   return null;
 };
+function parseGradMeta(fillParent: Element | undefined): string | undefined {
+  const gf = fillParent ? ch(fillParent, "gradFill") : undefined;
+  const gsLst = ch(gf, "gsLst");
+  if (!gf || !gsLst) return undefined;
+  const stops = Array.from(gsLst.children).filter((c) => ln(c) === "gs").map((gs) => {
+    const pos = Math.max(0, Math.min(100000, Math.round(+(att(gs, "pos") ?? 0) || 0)));
+    const srgb = ch(gs, "srgbClr");
+    const sys = ch(gs, "sysClr");
+    const pr = ch(gs, "prstClr");
+    const sc = ch(gs, "schemeClr");
+    let base: string | null = null;
+    let cEl: Element | undefined;
+    if (srgb && hex6(att(srgb, "val"))) { base = hex6(att(srgb, "val")); cEl = srgb; }
+    else if (sys && hex6(att(sys, "lastClr"))) { base = hex6(att(sys, "lastClr")); cEl = sys; }
+    else if (pr && PRST_CLR[att(pr, "val") ?? ""]) { base = PRST_CLR[att(pr, "val")!]; cEl = pr; }
+    else if (sc && att(sc, "val")) {
+      const SCHEME: Record<string, string> = { accent1: "#4472c4", accent2: "#ed7d31", accent3: "#a5a5a5", accent4: "#ffc000", accent5: "#5b9bd5", accent6: "#70ad47", tx1: "#000000", bg1: "#ffffff", dk1: "#000000", lt1: "#ffffff", tx2: "#44546a", bg2: "#e7e6e6" };
+      base = SCHEME[att(sc, "val")!] ?? "#4472c4";
+      cEl = sc;
+    }
+    if (!base || !cEl) return "";
+    const resolved = applyMods(base, cEl).replace("#", "");
+    const al = att(ch(cEl, "alpha"), "val");
+    const alphaPct = al ? Math.round((+al / 1000) * 100) / 100 : 100;
+    return alphaPct < 100 ? `${pos}:${resolved}:${alphaPct}` : `${pos}:${resolved}`;
+  }).filter(Boolean);
+  if (stops.length < 2) return undefined;
+  const ang = +(att(ch(gf, "lin"), "ang") ?? 5400000) || 5400000;
+  return `${Math.round(ang)}|${stops.join(",")}`;
+}
 function parseWsp(wsp: Element, textHtml: (txbxContent: Element) => string, dx = 0, dy = 0): { props: Partial<ShapeProps>; html: string } | null {
   const sp = ch(wsp, "spPr"); if (!sp) return null;
   const xf = ch(sp, "xfrm"); const off = ch(xf, "off"), ext = ch(xf, "ext");
   const prstG = ch(sp, "prstGeom"); const cust = ch(sp, "custGeom");
-  let prst = att(prstG, "prst") ?? "rect"; let pts: string | undefined;
-  if (cust) { // custom geometry: keep polyline of the first path, otherwise degrade to the bounding rectangle
+  let prst = att(prstG, "prst") ?? "rect"; let pts: string | undefined; let custGeom: string | undefined;
+  const geomAdj = serializeAvLst(ch(prstG, "avLst"));
+  if (cust) {
+    // Keep polyline directly for editable simple polygons; preserve full a:custGeom XML for curves/arcs/subpaths.
     const path = ch(ch(cust, "pathLst"), "path");
     const list = path ? Array.from(path.children).filter((c) => ["moveTo", "lnTo"].includes(ln(c))).map((c) => ch(c, "pt")).filter(Boolean) as Element[] : [];
-    if (list.length > 1 && path && Array.from(path.children).every((c) => ["moveTo", "lnTo"].includes(ln(c)))) { prst = "custom"; pts = list.map((q) => `${px(att(q, "x"))},${px(att(q, "y"))}`).join(" "); } else prst = "rect";
+    const paths = ch(cust, "pathLst") ? Array.from(ch(cust, "pathLst")!.children).filter((c) => ln(c) === "path") : [];
+    if (paths.length === 1 && list.length > 1 && path && Array.from(path.children).every((c) => ["moveTo", "lnTo"].includes(ln(c)))) {
+      prst = "custom"; pts = list.map((q) => `${px(att(q, "x"))},${px(att(q, "y"))}`).join(" ");
+    } else {
+      prst = "rect";
+      if (typeof XMLSerializer !== "undefined") {
+        custGeom = new XMLSerializer().serializeToString(cust).replace(/\s+xmlns:a="[^"]*"/g, "");
+      }
+    }
   }
   const fill = colorOf(sp); const lnE = ch(sp, "ln"); const line = lnE ? colorOf(lnE) : null;
+  const grad = parseGradMeta(sp);
   const isTxBox = att(ch(wsp, "cNvSpPr"), "txBox") === "1";
+  const bodyPr = ch(wsp, "bodyPr");
+  const txWarpEl = ch(bodyPr, "prstTxWarp");
+  const rawTxWarp = att(txWarpEl, "prst") ?? undefined;
+  const txWarp = rawTxWarp && VALID_TX_WARPS.has(rawTxWarp) ? rawTxWarp : undefined;
+  const txWarpAdj = txWarp ? serializeAvLst(ch(txWarpEl, "avLst")) : undefined;
+  const bodyAnchor = att(bodyPr, "anchor") ?? undefined;
+  const bodyVert = att(bodyPr, "vert") ?? undefined;
+  const bodyRotRaw = att(bodyPr, "rot");
+  const bodyRot = bodyRotRaw ? Math.round((+bodyRotRaw / 60000) * 100) / 100 : undefined;
+  const bodyWrap = att(bodyPr, "wrap") ?? undefined;
+  const fromWordArt = att(bodyPr, "fromWordArt") === "1" ? true : undefined;
+  const lIns = att(bodyPr, "lIns"), tIns = att(bodyPr, "tIns"), rIns = att(bodyPr, "rIns"), bIns = att(bodyPr, "bIns");
+  const bodyIns = lIns !== null || tIns !== null || rIns !== null || bIns !== null
+    ? `${lIns ?? 91440},${tIns ?? 45720},${rIns ?? 91440},${bIns ?? 45720}`
+    : undefined;
+  const autofit = ch(bodyPr, "spAutoFit") ? "shape" : ch(bodyPr, "normAutofit") ? "norm" : undefined;
   const d: Partial<ShapeProps> = {
     prst, x: px(att(off, "x")) + dx, y: px(att(off, "y")) + dy, w: Math.max(1, px(att(ext, "cx"))), h: Math.max(1, px(att(ext, "cy"))),
     rot: xf?.getAttribute("rot") ? Math.round((+xf.getAttribute("rot")! / 60000) * 100) / 100 : 0, flipH: xf?.getAttribute("flipH") === "1", flipV: xf?.getAttribute("flipV") === "1", pts,
+    geomAdj, custGeom, grad,
     fill: fill === "none" ? "none" : fill ? fill.color : prst === "line" || isLinePrst(prst) || isTxBox ? "none" : "#4472c4", opacity: fill && fill !== "none" ? fill.alpha : 100,
     line: line === "none" ? "none" : line ? line.color : isTxBox ? "none" : "#2f528f", lw: lnE?.getAttribute("w") ? +lnE.getAttribute("w")! / 12700 : 1,
     dash: ({ dash: "dash", sysDash: "dash", sysDot: "dot", dot: "dot" } as Record<string, string>)[att(ch(lnE, "prstDash"), "val") ?? ""] ?? "solid",
     head: ({ triangle: "triangle", arrow: "open", stealth: "triangle", oval: "oval", diamond: "diamond" } as Record<string, string>)[att(ch(lnE, "headEnd"), "type") ?? ""] ?? "none",
     tail: ({ triangle: "triangle", arrow: "open", stealth: "triangle", oval: "oval", diamond: "diamond" } as Record<string, string>)[att(ch(lnE, "tailEnd"), "type") ?? ""] ?? "none",
     shadow: !!ch(ch(sp, "effectLst"), "outerShdw"),
-    name: att(ch(wsp, "cNvPr"), "name") ?? "", tx: isTxBox,
+    name: att(ch(wsp, "cNvPr"), "name") ?? "", alt: att(ch(wsp, "cNvPr"), "descr") ?? "", tx: isTxBox,
+    txWarp, txWarpAdj, bodyAnchor, bodyVert, bodyRot, bodyIns, bodyWrap, fromWordArt, autofit,
   };
   const sc = ch(sp, "scene3d"), s3 = ch(sp, "sp3d");
   if (sc || s3) {
@@ -329,6 +480,8 @@ export function shapeFromDrawing(drawing: Element, textHtml: (txbxContent: Eleme
   const all = Array.from(drawing.getElementsByTagName("*"));
   const wgp = all.find((e) => ln(e) === "wgp" || ln(e) === "wpc"), wsp = all.find((e) => ln(e) === "wsp");
   if (!wsp && !wgp) return null;
+  // Mixed group/canvas containing pictures, charts, or OLE objects must stay opaque so inner media/relationships are never dropped.
+  if (wgp && Array.from(wgp.getElementsByTagName("*")).some((e) => ln(e) === "pic" || ln(e) === "graphicFrame")) return null;
   const host = ch(drawing, "anchor") ?? ch(drawing, "inline"); if (!host) return null;
   const ext = ch(host, "extent");
   let wrap: Wrap = "inline", x = 0, y = 0;

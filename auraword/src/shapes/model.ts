@@ -7,6 +7,24 @@ export interface D3 { rx: number; ry: number; rz: number; depth: number; bevel: 
 export interface ShapeProps {
   prst: string; x: number; y: number; w: number; h: number; rot: number; fill: string; line: string; lw: number; dash: string; head: string; tail: string;
   wrap: Wrap; z: number; flipH: boolean; flipV: boolean; alt: string; name: string; opacity: number; shadow: boolean; tx: boolean; pts?: string; d3?: D3; group?: boolean;
+  /** ECMA-376 ST_TextShapeType preset name for WordArt text warp (e.g. textArchUp, textWave1). */
+  txWarp?: string;
+  /** Serialized a:avLst guide list for a:prstTxWarp (e.g. "adj=10800000"). */
+  txWarpAdj?: string;
+  /** Serialized a:avLst guide list for a:prstGeom (shape adjustment handles). */
+  geomAdj?: string;
+  /** Original a:custGeom XML when custom geometry includes curves/arcs/subpaths. */
+  custGeom?: string;
+  /** Serialized linear/path gradient fill metadata for lossless a:gradFill round-trip. */
+  grad?: string;
+  /** wps:bodyPr attributes preserved on round-trip. */
+  bodyAnchor?: string;
+  bodyVert?: string;
+  bodyRot?: number;
+  bodyIns?: string;
+  bodyWrap?: string;
+  fromWordArt?: boolean;
+  autofit?: string;
 }
 export const DEFAULT_D3: D3 = { rx: 0, ry: 0, rz: 0, depth: 0, bevel: 0, mat: "matte", light: "threePt", persp: 0 };
 export const MATERIALS: [string, string][] = [["matte", "Матовый"], ["warmMatte", "Тёплый матовый"], ["plastic", "Пластик"], ["metal", "Металл"], ["dkEdge", "Тёмный край"], ["softEdge", "Мягкий край"], ["flat", "Плоский"], ["softmetal", "Мягкий металл"], ["clear", "Прозрачный"], ["powder", "Пудра"], ["translucentPowder", "Полупрозрачная пудра"]];
@@ -35,6 +53,12 @@ export function readShape(el: HTMLElement): ShapeProps {
     prst: d.prst ?? "rect", x: num(d.x, 0), y: num(d.y, 0), w: num(d.w, 120), h: num(d.h, 80), rot: num(d.rot, 0), fill: d.fill ?? "#4472c4", line: d.line ?? "#2f528f", lw: num(d.lw, 1.5), dash: d.dash ?? "solid",
     head: d.head ?? "none", tail: d.tail ?? "none", wrap: (d.wrap as Wrap) ?? "front", z: num(d.z, 1), flipH: d.fliph === "1", flipV: d.flipv === "1", alt: d.alt ?? "", name: d.name ?? "", opacity: num(d.op, 100),
     shadow: d.shadow === "1", tx: d.tx === "1", pts: d.pts, d3, group: el.classList.contains("aw-group"),
+    txWarp: d.txwarp || undefined, txWarpAdj: d.txwarpAdj || undefined, geomAdj: d.geomAdj || undefined,
+    custGeom: d.custGeom || undefined, grad: d.grad || undefined,
+    bodyAnchor: d.bodyAnchor || undefined, bodyVert: d.bodyVert || undefined,
+    bodyRot: d.bodyRot !== undefined ? num(d.bodyRot, 0) : undefined,
+    bodyIns: d.bodyIns || undefined, bodyWrap: d.bodyWrap || undefined,
+    fromWordArt: d.fromWordart === "1" ? true : undefined, autofit: d.autofit || undefined,
   };
 }
 export function writeShape(el: HTMLElement, p: Partial<ShapeProps>) {
@@ -46,6 +70,18 @@ export function writeShape(el: HTMLElement, p: Partial<ShapeProps>) {
   if (p.flipH !== undefined) set("fliph", p.flipH); if (p.flipV !== undefined) set("flipv", p.flipV);
   if (p.shadow !== undefined) set("shadow", p.shadow); if (p.tx !== undefined) set("tx", p.tx);
   if ("d3" in p) { const t = p.d3; if (!t || (!t.rx && !t.ry && !t.rz && !t.depth && !t.persp && !t.bevel)) el.removeAttribute("data-d3"); else el.setAttribute("data-d3", [t.rx, t.ry, t.rz, t.depth, t.bevel, t.mat, t.light, t.persp].join(",")); }
+  if ("txWarp" in p) set("txwarp", p.txWarp ?? "");
+  if ("txWarpAdj" in p) set("txwarp-adj", p.txWarpAdj ?? "");
+  if ("geomAdj" in p) set("geom-adj", p.geomAdj ?? "");
+  if ("custGeom" in p) set("cust-geom", p.custGeom ?? "");
+  if ("grad" in p) set("grad", p.grad ?? "");
+  if ("bodyAnchor" in p) set("body-anchor", p.bodyAnchor ?? "");
+  if ("bodyVert" in p) set("body-vert", p.bodyVert ?? "");
+  if ("bodyRot" in p) set("body-rot", p.bodyRot ?? "");
+  if ("bodyIns" in p) set("body-ins", p.bodyIns ?? "");
+  if ("bodyWrap" in p) set("body-wrap", p.bodyWrap ?? "");
+  if ("fromWordArt" in p) set("from-wordart", p.fromWordArt ?? false);
+  if ("autofit" in p) set("autofit", p.autofit ?? "");
 }
 
 const shade = (hex: string, k: number) => {

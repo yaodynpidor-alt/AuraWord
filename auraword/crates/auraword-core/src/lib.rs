@@ -59,7 +59,9 @@ impl std::fmt::Display for CoreError {
             CoreError::MissingPart(p) => write!(f, "В пакете отсутствует обязательная часть {p}"),
             CoreError::InvalidUtf8(p) => write!(f, "Недопустимая кодировка UTF-8 в XML-части: {p}"),
             CoreError::MalformedXml(e) => write!(f, "Повреждённый XML в пакете DOCX: {e}"),
-            CoreError::InvalidRelationship(e) => write!(f, "Некорректная связь (relationship): {e}"),
+            CoreError::InvalidRelationship(e) => {
+                write!(f, "Некорректная связь (relationship): {e}")
+            }
             CoreError::MissingRelationshipTarget(e) => {
                 write!(f, "Отсутствует целевая часть для связи: {e}")
             }
@@ -556,10 +558,14 @@ pub fn inspect_docx(bytes: &[u8]) -> Result<Report, CoreError> {
     r.uncompressed_bytes = total;
 
     if r.has_macros {
-        r.warnings.push("Документ содержит макросы (VBA). AuraWord никогда не выполняет макросы; часть vbaProject.bin сохраняется без изменений только в режиме «сохранить как есть».".into());
+        r.warnings.push(
+            "Документ содержит макросы (VBA). AuraWord никогда не выполняет макросы; часть vbaProject.bin сохраняется без изменений только в режиме «сохранить как есть».".into(),
+        );
     }
     if r.alt_chunks > 0 {
-        r.warnings.push("Документ содержит altChunk (встроенный HTML/MHT): содержимое будет импортировано приближённо.".into());
+        r.warnings.push(
+            "Документ содержит altChunk (встроенный HTML/MHT): содержимое будет импортировано приближённо.".into(),
+        );
     }
     if r.external_links > 0 {
         r.warnings.push(format!(

@@ -31,7 +31,7 @@ ok(d.querySelectorAll("sup.fnref").length === 2 && d.querySelectorAll("sup.enref
 const items = Array.from(d.querySelectorAll(".fn-area p.note-item")).map((x) => x.textContent!.trim());
 ok(items.length === 2 && /первой сноски & символ/.test(items[0]) && /Вторая/.test(items[1]), "footnote texts read back in order", JSON.stringify(items));
 ok(/Концевая заметка/.test(d.querySelector(".en-area p.note-item")?.textContent ?? ""), "endnote text read back");
-ok(!!d.querySelector(".fn-area p.note-item b"), "bold inside note read back");
+ok(!!d.querySelector(".fn-area p.note-item b, .fn-area p.note-item strong"), "bold inside note read back");
 // second generation is stable
 const r2 = await writeDocxNative(d.body as unknown as HTMLElement, { orientation: "portrait", margins: { top: 1134, right: 1134, bottom: 1134, left: 1134 }, title: "t" });
 const z2 = await JSZip.loadAsync(r2.data);
