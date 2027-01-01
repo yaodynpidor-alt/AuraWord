@@ -313,36 +313,196 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     if (mime) imgData.set(id, `data:${mime};base64,${await f.async("base64")}`);
   }
   const saHtml = new Map<Element, string>();
+  const saTableHtml = new Map<Element, string>();
   if (hooks.smartArt) {
     const saCustomModels = new Map<string, string>();
+    const saModelNids = new Map<string, Set<string>>();
+    const decodeModelNids = (b64: string): Set<string> => {
+      const ids = new Set<string>();
+      try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const parsed = JSON.parse(new TextDecoder().decode(bytes)) as { nodes?: unknown[] };
+        const walk = (arr: unknown[]) => {
+          for (const item of arr) {
+            if (!item || typeof item !== "object") continue;
+            const n = item as { id?: unknown; children?: unknown[] };
+            if (typeof n.id === "string" && n.id) ids.add(n.id);
+            if (Array.isArray(n.children)) walk(n.children);
+          }
+        };
+        if (Array.isArray(parsed.nodes)) walk(parsed.nodes);
+      } catch {
+        // Ignore malformed customXml payload; fallback handles it.
+      }
+      return ids;
+    };
     for (const [path, file] of Object.entries(zip.files)) {
       if (!/^customXml\/item\d+\.xml$/i.test(path) || file.dir) continue;
       const txt = await file.async("string");
       const mm = /<aw:smartArtModel\b[^>]*\bindex="(\d+)"[^>]*>([\s\S]*?)<\/aw:smartArtModel>/.exec(txt);
-      if (mm) saCustomModels.set(mm[1], mm[2].trim());
+      if (mm) {
+        const b64 = mm[2].trim();
+        saCustomModels.set(mm[1], b64);
+        saModelNids.set(mm[1], decodeModelNids(b64));
+      }
     }
-    for (const d of Array.from(doc.getElementsByTagNameNS(W, "drawing"))) {
+    const usedCustomIndices = new Set<string>();
+    const consumedDrawings = new Set<Element>();
+    const pickBestByNids = (nids: Set<string>): string | undefined => {
+      if (nids.size === 0) return undefined;
+      let bestIdx: string | undefined;
+      let bestScore = 0;
+      for (const [idx, modelIds] of saModelNids.entries()) {
+        if (usedCustomIndices.has(idx)) continue;
+        let score = 0;
+        for (const id of nids) if (modelIds.has(id)) score++;
+        if (score > bestScore) { bestScore = score; bestIdx = idx; }
+      }
+      return bestIdx;
+    };
+    const hasBodyTextOutsideTxbx = (rootEl: Element): boolean => {
+      for (const tEl of Array.from(rootEl.getElementsByTagNameNS(W, "t"))) {
+        if (!(tEl.textContent || "").trim()) continue;
+        let p: Node | null = tEl.parentNode;
+        let inTxbx = false;
+        while (p && p !== rootEl) {
+          if (p.nodeType === 1 && (p as Element).localName === "txbxContent") { inTxbx = true; break; }
+          p = p.parentNode;
+        }
+        if (!inTxbx) return true;
+      }
+      return false;
+    };
+    const serializeTableAsGroupFrag = (tbl: Element, drawings: Element[], idx: string): string => {
+      const tp = kid(tbl, "tblPr");
+      const tr = kids(tbl, "tr")[0];
+      const wTw = +(wa(kid(tp, "tblW"), "w") ?? 0);
+      const hTw = +(wa(kid(kid(tr, "trPr"), "trHeight"), "val") ?? 0);
+      const cx = Math.max(9525, Math.round((wTw > 0 ? wTw : 8640) * 635));
+      const cy = Math.max(9525, Math.round((hTw > 0 ? hTw : 5400) * 635));
+      const ser = new XMLSerializer();
+      const wspsXml: string[] = [];
+      for (const d of drawings) {
+        const dpDescr = d.getElementsByTagNameNS(NSW.wp, "docPr")[0]?.getAttribute("descr") || "";
+        for (const wsp of Array.from(d.getElementsByTagNameNS("*", "wsp"))) {
+          const clone = wsp.cloneNode(true) as Element;
+          if (dpDescr) {
+            const cNvPr = kids(clone, "cNvPr")[0];
+            if (cNvPr && !cNvPr.getAttribute("descr")) cNvPr.setAttribute("descr", dpDescr);
+          }
+          wspsXml.push(ser.serializeToString(clone));
+        }
+      }
+      return `<w:drawing xmlns:w="${W}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:r="${NSW.r}" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="AuraWordSmartArt_${idx}" descr=""/><wpg:wgp>${wspsXml.join("")}</wpg:wgp></wp:inline></w:drawing>`;
+    };
+
+    // 1. Scan 1x1 borderless SmartArt shape tables (ungrouped portableShapesTable compat mode).
+    const unmatchedTables: { tbl: Element; drawings: Element[] }[] = [];
+    if (saCustomModels.size > 0) {
+      for (const tbl of Array.from(doc.getElementsByTagNameNS(W, "tbl"))) {
+        const rows = kids(tbl, "tr");
+        if (rows.length !== 1) continue;
+        const tcs = kids(rows[0], "tc");
+        if (tcs.length !== 1) continue;
+        const tc = tcs[0];
+        if (hasBodyTextOutsideTxbx(tc)) continue;
+        const drawings = Array.from(tc.getElementsByTagNameNS(W, "drawing"));
+        if (!drawings.length) continue;
+        if (drawings.some((d) => d.getElementsByTagNameNS("*", "relIds").length > 0 || d.getElementsByTagNameNS("*", "wgp").length > 0)) continue;
+        if (!drawings.some((d) => d.getElementsByTagNameNS("*", "wsp").length > 0)) continue;
+
+        let mIdx: string | undefined;
+        const tableNids = new Set<string>();
+        for (const d of drawings) {
+          const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
+          const nm = dp?.getAttribute("name") || "";
+          if (!mIdx) {
+            const hit = /(?:AuraWordSmartArt_|safallback)(\d+)(?:_s\d+)?/i.exec(nm)?.[1];
+            if (hit && saCustomModels.has(hit) && !usedCustomIndices.has(hit)) mIdx = hit;
+          }
+          const dDescr = dp?.getAttribute("descr") || "";
+          const dm = /^aw-nid:(.+)$/.exec(dDescr)?.[1];
+          if (dm) tableNids.add(dm);
+          for (const el of Array.from(d.getElementsByTagNameNS("*", "cNvPr"))) {
+            const cm = /^aw-nid:(.+)$/.exec(el.getAttribute("descr") || "")?.[1];
+            if (cm) tableNids.add(cm);
+          }
+        }
+        if (!mIdx) mIdx = pickBestByNids(tableNids);
+        const customB64 = mIdx && !usedCustomIndices.has(mIdx) ? saCustomModels.get(mIdx) : undefined;
+        if (mIdx && customB64) {
+          usedCustomIndices.add(mIdx);
+          drawings.forEach((d) => consumedDrawings.add(d));
+          const frag = serializeTableAsGroupFrag(tbl, drawings, mIdx);
+          const html = await hooks.smartArt(frag, readRel, readPartRel, customB64);
+          if (html) saTableHtml.set(tbl, html);
+        } else {
+          unmatchedTables.push({ tbl, drawings });
+        }
+      }
+    }
+
+    // 2. Scan native dgm:*, grouped wpg:wgp, and static PNG SmartArt drawings.
+    const allDrawings = Array.from(doc.getElementsByTagNameNS(W, "drawing"));
+    const unmatchedWpg: Element[] = [];
+    for (const d of allDrawings) {
+      if (consumedDrawings.has(d)) continue;
       const rEl = d.getElementsByTagNameNS("*", "relIds")[0];
       if (rEl) {
         const dmId = rEl.getAttributeNS(NSW.r, "dm") || rEl.getAttribute("r:dm") || "";
         const dmTarget = dmId && rels[dmId]?.target ? rels[dmId].target : "";
         const dmIdx = /data(\d+)\.xml$/i.exec(dmTarget)?.[1];
         const customB64 = dmIdx ? saCustomModels.get(dmIdx) : undefined;
+        if (dmIdx && customB64) usedCustomIndices.add(dmIdx);
         const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
         if (html) saHtml.set(d, html);
         continue;
       }
-      // Universal PNG SmartArt mode: restore lossless editable SmartArt model from linked customXml/item{N}.xml
+      // Portable / PNG SmartArt mode: restore lossless editable SmartArt model from linked customXml/item{N}.xml
       if (saCustomModels.size > 0) {
         const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
         const cNv = d.getElementsByTagNameNS("*", "cNvPr")[0];
         const marker = `${dp?.getAttribute("name") || ""} ${cNv?.getAttribute("name") || ""}`;
-        const mIdx = /(?:AuraWordSmartArt_|safallback)(\d+)/i.exec(marker)?.[1];
-        const customB64 = mIdx ? saCustomModels.get(mIdx) : undefined;
-        if (customB64) {
+        let mIdx = /(?:AuraWordSmartArt_|safallback)(\d+)/i.exec(marker)?.[1];
+        if (!mIdx || !saCustomModels.has(mIdx) || usedCustomIndices.has(mIdx)) {
+          // WPS/Word may rename wp:docPr to "Group 1" / "Группа 1": match via child aw-nid:* markers.
+          const drawingNids = new Set<string>();
+          for (const el of Array.from(d.getElementsByTagNameNS("*", "cNvPr"))) {
+            const descr = el.getAttribute("descr") || "";
+            const nm = /^aw-nid:(.+)$/.exec(descr)?.[1];
+            if (nm) drawingNids.add(nm);
+          }
+          mIdx = pickBestByNids(drawingNids);
+        }
+        const customB64 = mIdx && !usedCustomIndices.has(mIdx) ? saCustomModels.get(mIdx) : undefined;
+        if (mIdx && customB64) {
+          usedCustomIndices.add(mIdx);
           const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
           if (html) saHtml.set(d, html);
+        } else if (d.getElementsByTagNameNS("*", "wgp").length > 0) {
+          unmatchedWpg.push(d);
         }
+      }
+    }
+    // Last-resort recovery when a suite both renames wp:docPr and strips all descr attributes on a single SmartArt diagram.
+    const unusedIndices = Array.from(saCustomModels.keys()).filter((k) => !usedCustomIndices.has(k));
+    if (unusedIndices.length === 1 && unmatchedTables.length === 1 && unmatchedWpg.length === 0) {
+      const idx = unusedIndices[0];
+      const { tbl, drawings } = unmatchedTables[0];
+      const customB64 = saCustomModels.get(idx);
+      if (customB64) {
+        const html = await hooks.smartArt(serializeTableAsGroupFrag(tbl, drawings, idx), readRel, readPartRel, customB64);
+        if (html) saTableHtml.set(tbl, html);
+      }
+    } else if (unusedIndices.length === 1 && unmatchedWpg.length === 1 && unmatchedTables.length === 0) {
+      const idx = unusedIndices[0];
+      const d = unmatchedWpg[0];
+      const customB64 = saCustomModels.get(idx);
+      if (customB64) {
+        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64);
+        if (html) saHtml.set(d, html);
       }
     }
   }
@@ -671,14 +831,14 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     for (const c of Array.from(parent.children)) {
       switch (c.localName) {
         case "p": {
-          if (shapeOnly(c)) { closeAll(); for (const r of Array.from(c.children).filter((k) => k.localName === "r")) for (const d of drawingsOf(r)) { const shp = shapeFromDrawing(d, txbxHtml, place, ++zc); if (shp) { stats.shapes++; out.push(shp); } } break; }
+          if (shapeOnly(c)) { closeAll(); for (const r of Array.from(c.children).filter((k) => k.localName === "r")) for (const d of drawingsOf(r)) { const sa = saHtml.get(d); if (sa) { stats.smartart++; out.push(sa); continue; } const shp = shapeFromDrawing(d, txbxHtml, place, ++zc); if (shp) { stats.shapes++; out.push(shp); } } break; }
           const r = paragraph(c, inCell);
           if ("raw" in r) { closeAll(); out.push(r.raw); break; }
           if (r.list) { const li = r.css; emitListItem(r.list.numId, r.list.lvl, r.inner, li); }
           else { closeAll(); out.push(r.html); }
           break;
         }
-        case "tbl": table(c); break;
+        case "tbl": { const sa = saTableHtml.get(c); if (sa) { closeAll(); stats.smartart++; out.push(sa); break; } table(c); break; }
         case "sdt": { const sc = kid(c, "sdtContent"); if (sc) body(sc, inCell); break; }
         case "customXml": case "ins": body(c, inCell); break;
         default: break;

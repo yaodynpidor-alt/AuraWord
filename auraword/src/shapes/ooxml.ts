@@ -172,7 +172,10 @@ export function shapeDrawing(el: HTMLElement, textOf: (st: HTMLElement) => strin
   const docPr = `<wp:docPr id="${docId}" name="${esc(p.name || "Фигура")}" descr="${esc(p.alt)}"/>`;
   const tail = `${docPr}<wp:cNvGraphicFramePr/><a:graphic>${graphic}</a:graphic>`;
   const wrapHost = (innerExt: string, innerEff: string, innerTail: string) => {
-    if (p.wrap === "inline") return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${innerExt}${innerEff}${innerTail}</wp:inline></w:drawing>`;
+    if (p.wrap === "inline" && !p.group) return `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${innerExt}${innerEff}${innerTail}</wp:inline></w:drawing>`;
+    if (p.wrap === "inline" && p.group) {
+      return `<w:drawing><wp:anchor distT="57150" distB="57150" distL="0" distR="0" simplePos="0" relativeHeight="${251658240 + Math.max(0, p.z) * 1024}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>${innerExt}${innerEff}<wp:wrapTopAndBottom/>${innerTail}</wp:anchor></w:drawing>`;
+    }
     const floatSide = p.wrap === "left" || p.wrap === "right";
     const posH = floatSide ? `<wp:positionH relativeFrom="column"><wp:align>${p.wrap}</wp:align></wp:positionH>` : `<wp:positionH relativeFrom="margin"><wp:posOffset>${emu(p.x)}</wp:posOffset></wp:positionH>`;
     const posV = floatSide ? `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>` : `<wp:positionV relativeFrom="margin"><wp:posOffset>${emu(p.y)}</wp:posOffset></wp:positionV>`;
@@ -203,11 +206,15 @@ const px = (v: string | null) => (v ? Math.round(+v / PX_EMU) : 0);
 const colorOf = (fillParent: Element | undefined): { color: string; alpha: number } | "none" | null => {
   if (!fillParent) return null;
   if (ch(fillParent, "noFill")) return "none";
-  const sf = ch(fillParent, "solidFill"); if (!sf) return null;
-  const c = ch(sf, "srgbClr"); const v = att(c, "val");
+  const sf = ch(fillParent, "solidFill");
+  const gf = !sf ? ch(fillParent, "gradFill") : undefined;
+  const gs = gf ? ch(ch(gf, "gsLst"), "gs") : undefined;
+  const holder = sf ?? gs;
+  if (!holder) return null;
+  const c = ch(holder, "srgbClr"); const v = att(c, "val");
   const al = c ? att(ch(c, "alpha"), "val") : null;
   if (v) return { color: "#" + v.toLowerCase(), alpha: al ? +al / 1000 : 100 };
-  const sc = ch(sf, "schemeClr"); const sv = att(sc, "val");
+  const sc = ch(holder, "schemeClr"); const sv = att(sc, "val");
   const SCHEME: Record<string, string> = { accent1: "#4472c4", accent2: "#ed7d31", accent3: "#a5a5a5", accent4: "#ffc000", accent5: "#5b9bd5", accent6: "#70ad47", tx1: "#000000", bg1: "#ffffff", dk1: "#000000", lt1: "#ffffff", tx2: "#44546a", bg2: "#e7e6e6" };
   return sv ? { color: SCHEME[sv] ?? "#4472c4", alpha: 100 } : null;
 };
@@ -282,17 +289,21 @@ export function shapeFromDrawing(drawing: Element, textHtml: (txbxContent: Eleme
   const ext = ch(host, "extent");
   let wrap: Wrap = "inline", x = 0, y = 0;
   if (host.localName === "anchor") {
-    wrap = att(host, "behindDoc") === "1" ? "behind" : "front";
-    if (ch(host, "wrapSquare") || ch(host, "wrapTight") || ch(host, "wrapThrough")) wrap = "front";
-    const W = px(att(ext, "cx")), H = px(att(ext, "cy"));
-    const pos = (n: "positionH" | "positionV", size: number, content: number) => {
-      const e = ch(host, n); const rf = att(e, "relativeFrom") ?? "margin"; const al = ch(e, "align")?.textContent; const off = ch(e, "posOffset")?.textContent;
-      let v = off ? Math.round(+off / PX_EMU) : 0;
-      if (al) v = al === "center" ? (content - size) / 2 : al === "right" || al === "bottom" || al === "outside" ? content - size : 0;
-      if (rf === "page" && !al) v -= n === "positionH" ? place.margins.l : place.margins.t;
-      return v;
-    };
-    x = pos("positionH", W, place.contentW); y = pos("positionV", H, place.contentH);
+    if (ch(host, "wrapTopAndBottom")) {
+      wrap = "inline";
+    } else {
+      wrap = att(host, "behindDoc") === "1" ? "behind" : "front";
+      if (ch(host, "wrapSquare") || ch(host, "wrapTight") || ch(host, "wrapThrough")) wrap = "front";
+      const W = px(att(ext, "cx")), H = px(att(ext, "cy"));
+      const pos = (n: "positionH" | "positionV", size: number, content: number) => {
+        const e = ch(host, n); const rf = att(e, "relativeFrom") ?? "margin"; const al = ch(e, "align")?.textContent; const off = ch(e, "posOffset")?.textContent;
+        let v = off ? Math.round(+off / PX_EMU) : 0;
+        if (al) v = al === "center" ? (content - size) / 2 : al === "right" || al === "bottom" || al === "outside" ? content - size : 0;
+        if (rf === "page" && !al) v -= n === "positionH" ? place.margins.l : place.margins.t;
+        return v;
+      };
+      x = pos("positionH", W, place.contentW); y = pos("positionV", H, place.contentH);
+    }
   }
   const holder = attrs({});
   if (wgp) {

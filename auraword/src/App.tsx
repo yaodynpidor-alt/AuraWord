@@ -271,7 +271,7 @@ export default function App() {
   const [leftPane, setLeftPane] = useState<null | "nav" | "find">(null);
   const [replaceMode, setReplaceMode] = useState(false);
   const [formatPane, setFormatPane] = useState(false);
-  const [docxMode, setDocxMode] = useState<DocxSmartArtMode>("visual");
+  const [docxMode, setDocxMode] = useState<DocxSmartArtMode>("compat");
   const [saveState, setSaveState] = useState<"saved" | "dirty">("saved");
   const [fileDirty, setFileDirty] = useState(false);
   /* ---- document session: the file the user is working on ---- */
@@ -973,7 +973,8 @@ export default function App() {
       if (mode !== "copy") markSaved(savedOv);
       const { stats, smartarts } = built;
       const loss = [stats?.unsupported ? `элементов без точного аналога в Word (упрощены): ${stats.unsupported}` : "", built.imagesFailed.length ? `не удалось встроить изображений: ${built.imagesFailed.length} (${built.imagesFailed[0]})` : "", built.ledger?.some((e) => e.status === "LOST" && e.note !== USER_DELETED) ? `не записаны части исходного пакета: ${describeLost(built.ledger.filter((e) => e.status === "LOST" && e.note !== USER_DELETED).map((e) => e.path))}` : ""].filter(Boolean).join("; ");
-      const extra = [stats?.shapes ? `фигур: ${stats.shapes}` : "", stats?.equations ? `формул OMML: ${stats.equations}` : "", smartarts ? `SmartArt: ${smartarts}` : "", stats?.fields ? `полей: ${stats.fields}` : ""].filter(Boolean).join(", ");
+      const saModeLabel = docxMode === "compat" ? "векторные фигуры" : docxMode === "office" ? "dgm:*" : "PNG";
+      const extra = [stats?.shapes ? `фигур: ${stats.shapes}` : "", stats?.equations ? `формул OMML: ${stats.equations}` : "", smartarts ? `SmartArt: ${smartarts}, режим: ${saModeLabel}` : "", stats?.fields ? `полей: ${stats.fields}` : ""].filter(Boolean).join(", ");
       toast(loss ? `Сохранено ${where} С ПОТЕРЯМИ: ${loss}` : `${mode === "copy" ? "Копия сохранена" : "Документ сохранён"}: ${where}${extra ? " (" + extra + ")" : ""}`);
       return true;
     } catch (e) {

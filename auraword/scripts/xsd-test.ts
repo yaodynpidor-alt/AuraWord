@@ -56,6 +56,19 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
   const seed = await buildDocx(body);
   const g = await reopenSave(seed);
   add("rev.xml", g.docXml);
+  // ---- portableGroupRun & portableShapesTable validation against wml.xsd ----
+  const { defaultModel: saDef, mkNode: saMk } = await import("../src/smartart/model");
+  const { portableGroupRun, portableShapesTable } = await import("../src/smartart/ooxml");
+  const pgModel = saDef("process1", [
+    { ...saMk("Шаг 1"), tx: { font: "Georgia", color: "#FFFFFF", bold: true, italic: true, underline: true, indent: 8 } },
+    saMk("Шаг 2"),
+  ]);
+  const pgRun = portableGroupRun(pgModel, 100);
+  const txbxParas = [...pgRun.matchAll(/<w:txbxContent>([\s\S]*?)<\/w:txbxContent>/g)].map((m) => m[1]).join("");
+  add("pg-txbx.xml", `<w:document ${W}><w:body>${txbxParas}</w:body></w:document>`);
+  const ptTbl = portableShapesTable(saDef("cycleSeg", [saMk("Шаг 1"), saMk("Шаг 2"), saMk("Шаг 3")]), 200);
+  const tblNoDrawing = ptTbl.replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, "");
+  add("pt-tbl.xml", `<w:document ${W}><w:body>${tblNoDrawing}<w:sectPr/></w:body></w:document>`);
   void PNG_BYTES;
   results = await validateAll(docs);
   await check("NEGATIVE: unknown element inside a run is rejected", () => expectInvalid("bad1.xml", /bogus/));
@@ -65,6 +78,13 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
   await check("POSITIVE control: minimal valid document passes", () => expectValid("ok.xml"));
   for (const p of parts) await check(`AuraWord output ${p} is valid WordprocessingML (ECMA-376 transitional)`, () => expectValid(p));
   await check("round-trip with tracked changes + rPrChange stays schema-valid", () => expectValid("rev.xml"));
+  await check("portableGroupRun w:txbxContent passes wml.xsd (strict CT_PPr/CT_RPr order)", () => {
+    assert.ok(txbxParas.length > 0, "expected portableGroupRun to emit w:txbxContent");
+    expectValid("pg-txbx.xml");
+  });
+  await check("portableShapesTable 1x1 table shell passes wml.xsd (strict CT_Tbl/CT_Tr/CT_Tc order)", () => {
+    expectValid("pt-tbl.xml");
+  });
 
   // ---- SmartArt DrawingML Diagram XSD validation (ECMA-376 dml-diagram.xsd, all 78 layouts) ----
   const { LAYOUTS } = await import("../src/smartart/layouts");

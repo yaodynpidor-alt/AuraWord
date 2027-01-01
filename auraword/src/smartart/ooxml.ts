@@ -613,26 +613,67 @@ function saEffectExtent(m: SAModel): string {
   return `<wp:effectExtent l="${e}" t="${e}" r="${e}" b="${e}"/>`;
 }
 
-/** Portable editable grouped DrawingML shapes (<wpg:wgp> / <wps:wsp>) preserving rich run formatting, real text insets, 3D/effects, and valid <wps:bodyPr>. */
-export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, docLang = "ru-RU", nextId?: () => number): string {
+type BuiltSAItem = {
+  wspXml: (offX: number, offY: number) => string;
+  oxE: number;
+  oyE: number;
+  wSp: number;
+  hSp: number;
+  isTextLayer: boolean;
+  shapeName: string;
+  nidDescrVal: string;
+  shapeId: number;
+};
+
+function buildSmartArtShapes(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, nextId?: () => number): { items: BuiltSAItem[]; wE: number; hE: number; allocId: () => number } {
   const r = resolve(m, { exportMode: true });
   const e = (v: number) => Math.round(Number.isFinite(v) ? v * EMU : 0);
   const wE = Math.max(EMU, e(m.w || 320)), hE = Math.max(EMU, e(m.h || 200));
-  const wsps = r.items.map((it, i) => {
-    if (it.s.noText && !it.fill && !it.line) return "";
+  const normTx = (v: string) => v.replace(/\s+/g, " ").trim();
+  const byNid = new Map(flatNodes(m.nodes).map((n) => [n.id, n]));
+  const hasTxItem = (it: (typeof r.items)[number]) => {
+    const isLine = it.s.kind === "line" || it.s.role === "line";
+    return !isLine && !!(it.text && !it.text.placeholder && it.text.lines.some((lnText) => lnText.length > 0));
+  };
+  // Layouts like cycleSeg/pie emit both a numbered slice (role="node") and a label box (role="child") for the same nid.
+  // Only tag the real node text shape with aw-nid; tag decorative numbers/headers with aw-deco.
+  const childTxNids = new Set<string>();
+  for (const it of r.items) {
+    if (hasTxItem(it) && it.s.nid && it.s.role === "child") childTxNids.add(it.s.nid);
+  }
+  const isRealNodeText = (it: (typeof r.items)[number]): boolean => {
+    if (!hasTxItem(it) || !it.s.nid) return false;
+    const nd = byNid.get(it.s.nid);
+    if (!nd || it.s.role === "accent") return false;
+    if (childTxNids.has(it.s.nid) && it.s.role !== "child") return false;
+    const hasOwnText = normTx(nd.text || "").length > 0;
+    const hasBulletText = (nd.children || []).some((c) => normTx(c.text || "").length > 0);
+    return hasOwnText || hasBulletText;
+  };
+  let localShapeId = docPrId + 1;
+  const allocId = () => (nextId ? nextId() : localShapeId++);
+  const styleBlock = '<wps:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></wps:style>';
+  const bgItems: BuiltSAItem[] = [];
+  const txItems: BuiltSAItem[] = [];
+  const WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+
+  for (const it of r.items) {
+    if (it.s.noText && !it.fill && !it.line) continue;
     const g = spGeometryAndFill(it, m, imgRel);
-    if (!g) return "";
+    if (!g) continue;
     const s = it.s;
     const { geom, fill, ln, ox, oy, w, h, rot } = g;
-    const shapeId = nextId ? nextId() : docPrId + i + 1;
+    const shapeId = allocId();
     const shapeName = `${s.role === "line" ? "Connector" : s.role === "accent" ? "Accent" : s.role === "conn" ? "Arrow" : "Shape"} ${shapeId}`;
     const oxE = e(ox), oyE = e(oy), wSp = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(w)), hSp = Math.max(s.kind === "line" || s.role === "line" ? 0 : EMU, e(h));
+    const isLine = s.kind === "line" || s.role === "line";
     const t = it.text;
-    const hasTx = !!(t && !t.placeholder && t.lines.some((lnText) => lnText.length > 0));
+    const hasTx = hasTxItem(it);
     let txbx = "";
     let lIns = 45720, tIns = 45720, rIns = 45720, bIns = 45720;
+    let tbX = 0;
     if (hasTx && t) {
-      const tbX = m.rtl ? m.w - (t.box[0] + t.box[2]) : t.box[0];
+      tbX = m.rtl ? m.w - (t.box[0] + t.box[2]) : t.box[0];
       lIns = Math.max(0, Math.min(Math.round(wSp * 0.45), e(tbX - ox)));
       tIns = Math.max(0, Math.min(Math.round(hSp * 0.45), e(t.box[1] - oy)));
       rIns = Math.max(0, Math.min(Math.round(wSp * 0.45), e(ox + w - (tbX + t.box[2]))));
@@ -641,7 +682,8 @@ export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: str
       const ind = t.indent ? `<w:ind w:left="${Math.round(t.indent * 15)}"/>` : "";
       const linePct = Math.round(Math.max(0.9, Math.min(2.0, t.lh && t.size ? t.lh / t.size : 1.15)) * 240);
       const afterTw = Math.round((t.spaceAfter ?? 0) * 15);
-      const pPr = `<w:pPr><w:jc w:val="${jc}"/>${ind}<w:spacing w:before="0" w:after="${afterTw}" w:line="${linePct}" w:lineRule="auto"/></w:pPr>`;
+      // Strict ECMA-376 CT_PPr order: spacing -> ind -> jc
+      const pPr = `<w:pPr><w:spacing w:before="0" w:after="${afterTw}" w:line="${linePct}" w:lineRule="auto"/>${ind}<w:jc w:val="${jc}"/></w:pPr>`;
       const rPrParts: string[] = [];
       if (t.font) rPrParts.push(`<w:rFonts w:ascii="${X(t.font)}" w:hAnsi="${X(t.font)}" w:cs="${X(t.font)}"/>`);
       if (t.bold) rPrParts.push("<w:b/><w:bCs/>");
@@ -659,15 +701,73 @@ export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: str
     const rotAttr = rot ? ` rot="${norm360(rot)}"` : "";
     const fx3d = spEffectsAnd3d(it, m);
     const isTextOnly = hasTx && it.fill === null && !it.line;
-    const isLine = s.kind === "line" || s.role === "line";
     const cNvPrKind = isLine ? "<wps:cNvCnPr/>" : `<wps:cNvSpPr${isTextOnly ? ' txBox="1"' : ""}/>`;
+    const nidDescrVal = hasTx ? (isRealNodeText(it) && s.nid ? `aw-nid:${s.nid}` : "aw-deco") : "";
+    const nidDescr = nidDescrVal ? ` descr="${X(nidDescrVal)}"` : "";
+    // Avoid crushed text boxes inside non-rectangular/wedge/gear/arrow shapes by emitting a transparent overlay textbox at t.box.
+    const needsOverlay = hasTx && !!t && (lIns + rIns > wSp * 0.5 || tIns + bIns > hSp * 0.5);
+    if (needsOverlay && t) {
+      const baseBodyPr = `<wps:bodyPr rot="0" spcFirstLastPara="0" vertOverflow="overflow" horzOverflow="overflow" vert="${vert}" wrap="square" lIns="45720" tIns="45720" rIns="45720" bIns="45720" numCol="1" spcCol="0" rtlCol="0" fromWordArt="0" anchor="${anchor}" anchorCtr="0" forceAA="0" compatLnSpc="1"><a:noAutofit/></wps:bodyPr>`;
+      const baseCNv = isLine ? "<wps:cNvCnPr/>" : "<wps:cNvSpPr/>";
+      bgItems.push({
+        wspXml: (x, y) => `<wps:wsp xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wps:cNvPr id="${shapeId}" name="${X(shapeName)}"/>${baseCNv}<wps:spPr><a:xfrm${rotAttr}><a:off x="${x}" y="${y}"/><a:ext cx="${wSp}" cy="${hSp}"/></a:xfrm>${geom}${fill}${ln}${fx3d}</wps:spPr>${styleBlock}${baseBodyPr}</wps:wsp>`,
+        oxE, oyE, wSp, hSp, isTextLayer: false, shapeName, nidDescrVal: "", shapeId,
+      });
+      const ovId = allocId();
+      const ovX = e(tbX), ovY = e(t.box[1]);
+      const ovW = Math.max(EMU, e(t.box[2])), ovH = Math.max(EMU, e(t.box[3]));
+      const ovPadX = Math.min(28575, Math.round(ovW * 0.08));
+      const ovPadY = Math.min(19050, Math.round(ovH * 0.08));
+      const ovName = `TextBox ${ovId}`;
+      const ovBodyPr = `<wps:bodyPr rot="0" spcFirstLastPara="0" vertOverflow="overflow" horzOverflow="overflow" vert="${vert}" wrap="square" lIns="${ovPadX}" tIns="${ovPadY}" rIns="${ovPadX}" bIns="${ovPadY}" numCol="1" spcCol="0" rtlCol="0" fromWordArt="0" anchor="${anchor}" anchorCtr="0" forceAA="0" compatLnSpc="1"><a:noAutofit/></wps:bodyPr>`;
+      txItems.push({
+        wspXml: (x, y) => `<wps:wsp xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wps:cNvPr id="${ovId}" name="${X(ovName)}"${nidDescr}/><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${ovW}" cy="${ovH}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr>${styleBlock}${txbx}${ovBodyPr}</wps:wsp>`,
+        oxE: ovX, oyE: ovY, wSp: ovW, hSp: ovH, isTextLayer: true, shapeName: ovName, nidDescrVal, shapeId: ovId,
+      });
+      continue;
+    }
     const bodyPr = `<wps:bodyPr rot="0" spcFirstLastPara="0" vertOverflow="overflow" horzOverflow="overflow" vert="${vert}" wrap="square" lIns="${lIns}" tIns="${tIns}" rIns="${rIns}" bIns="${bIns}" numCol="1" spcCol="0" rtlCol="0" fromWordArt="0" anchor="${anchor}" anchorCtr="0" forceAA="0" compatLnSpc="1"><a:noAutofit/></wps:bodyPr>`;
-    const styleBlock = '<wps:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></wps:style>';
-    return `<wps:wsp><wps:cNvPr id="${shapeId}" name="${X(shapeName)}"/>${cNvPrKind}<wps:spPr><a:xfrm${rotAttr}><a:off x="${oxE}" y="${oyE}"/><a:ext cx="${wSp}" cy="${hSp}"/></a:xfrm>${geom}${fill}${ln}${fx3d}</wps:spPr>${styleBlock}${txbx}${bodyPr}</wps:wsp>`;
+    const entry: BuiltSAItem = {
+      wspXml: (x, y) => `<wps:wsp xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wps:cNvPr id="${shapeId}" name="${X(shapeName)}"${nidDescr}/>${cNvPrKind}<wps:spPr><a:xfrm${rotAttr}><a:off x="${x}" y="${y}"/><a:ext cx="${wSp}" cy="${hSp}"/></a:xfrm>${geom}${fill}${ln}${fx3d}</wps:spPr>${styleBlock}${txbx}${bodyPr}</wps:wsp>`,
+      oxE, oyE, wSp, hSp, isTextLayer: hasTx, shapeName, nidDescrVal, shapeId,
+    };
+    // Keep ALL background shapes and connectors strictly behind ALL text-bearing shapes so connectors never steal mouse clicks.
+    if (hasTx) txItems.push(entry); else bgItems.push(entry);
+  }
+  return { items: [...bgItems, ...txItems], wE, hE, allocId };
+}
+
+/** Ungrouped, directly clickable DrawingML shapes inside a fixed borderless 1x1 table (<w:tbl>).
+ *  Avoids WPS Writer's <wpg:wgp> group editing lockup AND lets MS Word/WPS/LibreOffice/ONLYOFFICE edit every block on the first click without Ungroup. */
+export function portableShapesTable(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, docLang = "ru-RU", nextId?: () => number, name?: string): string {
+  const { items, wE, hE, allocId } = buildSmartArtShapes(m, docPrId, imgRel, nextId);
+  const WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+  const prefix = name || diagramName(docPrId, docLang);
+  const wTw = Math.max(240, Math.round(wE / 635));
+  const hTw = Math.max(240, Math.round(hE / 635));
+  const jcTbl = m.wrap === "left" ? "left" : m.wrap === "right" ? "right" : "center";
+  const baseRelH = 251658240 + (docPrId % 100000) * 1024;
+  const anchorRuns = items.map((it, idx) => {
+    const dpId = allocId();
+    const relH = baseRelH + idx * 1024;
+    const descrAttr = it.nidDescrVal ? ` descr="${X(it.nidDescrVal)}"` : "";
+    const dpName = `${prefix}_s${idx + 1}`;
+    const wsp = it.wspXml(0, 0);
+    return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${relH}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${it.oxE}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${it.oyE}</wp:posOffset></wp:positionV><wp:extent cx="${it.wSp}" cy="${it.hSp}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${dpId}" name="${X(dpName)}"${descrAttr}/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPS}">${wsp}</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
   }).join("");
+  return `<w:tbl><w:tblPr><w:tblW w:w="${wTw}" w:type="dxa"/><w:jc w:val="${jcTbl}"/><w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${wTw}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${hTw}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${wTw}" w:type="dxa"/><w:vAlign w:val="top"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${anchorRuns}</w:p></w:tc></w:tr></w:tbl>`;
+}
+
+/** Portable editable grouped DrawingML shapes (<wpg:wgp> / <wps:wsp>) preserving rich run formatting, real text insets, 3D/effects, and valid <wps:bodyPr>. */
+export function portableGroupRun(m: SAModel, docPrId: number, imgRel?: (src: string) => string | null, docLang = "ru-RU", nextId?: () => number, name?: string): string {
+  const { items, wE, hE, allocId } = buildSmartArtShapes(m, docPrId, imgRel, nextId);
+  const wsps = items.map((it) => it.wspXml(it.oxE, it.oyE)).join("");
   const WPG = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
   const WPS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
-  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${wE}" cy="${hE}"/>${saEffectExtent(m)}<wp:docPr id="${docPrId}" name="${X(diagramName(docPrId, docLang))}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPG}"><wpg:wgp xmlns:wpg="${WPG}" xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="0" y="0"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></wpg:grpSpPr>${wsps}</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  const grpName = name || diagramName(docPrId, docLang);
+  const grpNvId = allocId();
+  const relH = 251658240 + (docPrId % 100000) * 1024;
+  return `<w:r><w:drawing><wp:anchor distT="57150" distB="57150" distL="0" distR="0" simplePos="0" relativeHeight="${relH}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${wE}" cy="${hE}"/>${saEffectExtent(m)}<wp:wrapTopAndBottom/><wp:docPr id="${docPrId}" name="${X(grpName)}" descr="${X(m.alt ?? "")}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${WPG}"><wpg:wgp xmlns:wpg="${WPG}" xmlns:wps="${WPS}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><wpg:cNvPr id="${grpNvId}" name="${X(grpName)}"/><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${wE}" cy="${hE}"/><a:chOff x="0" y="0"/><a:chExt cx="${wE}" cy="${hE}"/></a:xfrm></wpg:grpSpPr>${wsps}</wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
 }
 /** Valid DrawingML picture run using PNG raster primary blip (optionally with asvg:svgBlip extension) for universal Word/WPS/LibreOffice/Google Docs/Pages parity. */
 export function svgFallbackDrawingRun(m: SAModel, pngRelId: string, docPrId: number, svgRelId?: string, docLang = "ru-RU", picId?: number, opts?: { name?: string; cxPx?: number; cyPx?: number }): string {
@@ -739,6 +839,217 @@ function clrOf(el: Element | null): string | undefined {
   if (v === "tx1") return THEME.dk1; if (v === "bg1") return THEME.lt1;
   if (v && /^accent\d$/.test(v)) return ACCENTS[+v.slice(6) - 1];
 }
+function flatNodes(list: SANode[]): SANode[] {
+  const out: SANode[] = [];
+  const walk = (arr: SANode[]) => arr.forEach((n) => { out.push(n); if (n.children.length) walk(n.children); });
+  walk(list);
+  return out;
+}
+function wmlTextOfTxbx(txbx: Element): string {
+  const ps = Array.from(txbx.getElementsByTagNameNS("*", "p"));
+  return ps
+    .map((p) =>
+      Array.from(p.getElementsByTagNameNS("*", "t"))
+        .map((t) => t.textContent ?? "")
+        .join(""),
+    )
+    .join("\n")
+    .replace(/\n+$/, "");
+}
+function hexNorm(c: string | undefined): string {
+  return (c || "").trim().replace(/^#/, "").toUpperCase();
+}
+function dmlFillColor(parent: Element | null | undefined): string | null | undefined {
+  if (!parent) return undefined;
+  if (kids(parent, "noFill")[0]) return null;
+  const sf = kids(parent, "solidFill")[0];
+  if (sf) return clrOf(sf);
+  const gf = kids(parent, "gradFill")[0];
+  if (gf) {
+    const gs = all(gf, "gs")[0];
+    if (gs) return clrOf(gs);
+  }
+  return undefined;
+}
+function expectedNodeNids(m: SAModel): Set<string> {
+  const r = resolve(m, { exportMode: true });
+  const normTx = (v: string) => v.replace(/\s+/g, " ").trim();
+  const byNid = new Map(flatNodes(m.nodes).map((n) => [n.id, n]));
+  const hasTxItem = (it: (typeof r.items)[number]) => {
+    const isLine = it.s.kind === "line" || it.s.role === "line";
+    return !isLine && !!(it.text && !it.text.placeholder && it.text.lines.some((lnText) => lnText.length > 0));
+  };
+  const childTxNids = new Set<string>();
+  for (const it of r.items) {
+    if (hasTxItem(it) && it.s.nid && it.s.role === "child") childTxNids.add(it.s.nid);
+  }
+  const out = new Set<string>();
+  for (const it of r.items) {
+    if (!hasTxItem(it) || !it.s.nid) continue;
+    const nd = byNid.get(it.s.nid);
+    if (!nd || it.s.role === "accent") continue;
+    if (childTxNids.has(it.s.nid) && it.s.role !== "child") continue;
+    const hasOwnText = normTx(nd.text || "").length > 0;
+    const hasBulletText = (nd.children || []).some((c) => normTx(c.text || "").length > 0);
+    if (hasOwnText || hasBulletText) out.add(it.s.nid);
+  }
+  return out;
+}
+/** Merge edits made inside WPS/Word (<wpg:wgp>/<wps:wsp>) back into the lossless customXml SAModel.
+ *  Returns "changed-structure" when the user added/removed/ungrouped shapes so the caller imports the live group shapes instead of stale customXml. */
+export function syncSmartArtFromGroupXml(m: SAModel, drawingFrag: string): SAModel | "changed-structure" {
+  if (!/<(?:\w+:)?wgp\b|<(?:\w+:)?wsp\b/.test(drawingFrag)) return m;
+  let doc = parse(drawingFrag);
+  if (doc.getElementsByTagName("parsererror").length) {
+    doc = parse(
+      `<root xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">${drawingFrag}</root>`,
+    );
+  }
+  const wsps = all(doc.documentElement, "wsp");
+  if (!wsps.length) return m;
+  // Extract only non-decorative shapes carrying actual text boxes (ignore empty txbx that WPS adds to arrows/connectors).
+  const live = wsps
+    .map((wsp) => {
+      const txbx = all(wsp, "txbxContent")[0];
+      if (!txbx) return null;
+      const cNvPr = kids(wsp, "cNvPr")[0];
+      const descr = cNvPr?.getAttribute("descr") ?? "";
+      if (descr === "aw-deco") return null;
+      const text = wmlTextOfTxbx(txbx);
+      const nidMatch = /^aw-nid:(.+)$/.exec(descr)?.[1];
+      if (!nidMatch && text.trim().length === 0) return null;
+      const spPr = kids(wsp, "spPr")[0];
+      const fill = dmlFillColor(spPr);
+      const ln = spPr ? kids(spPr, "ln")[0] : undefined;
+      const line = ln ? dmlFillColor(ln) : undefined;
+      const lwAttr = ln?.getAttribute("w");
+      const lineW = lwAttr ? Math.round((+lwAttr / EMU) * 100) / 100 : undefined;
+      const rPr = all(txbx, "rPr")[0];
+      let txColor: string | undefined, txBold: boolean | undefined, txItalic: boolean | undefined, txSize: number | undefined, txFont: string | undefined;
+      if (rPr) {
+        const cEl = kids(rPr, "color")[0];
+        const cv = cEl?.getAttribute("val");
+        if (cv && /^[0-9a-f]{6}$/i.test(cv)) txColor = "#" + cv.toUpperCase();
+        if (kids(rPr, "b")[0]) txBold = kids(rPr, "b")[0].getAttribute("val") !== "0";
+        if (kids(rPr, "i")[0]) txItalic = kids(rPr, "i")[0].getAttribute("val") !== "0";
+        const szEl = kids(rPr, "sz")[0];
+        const sv = szEl?.getAttribute("val");
+        if (sv && +sv > 0) txSize = Math.round((+sv / 1.5) * 10) / 10;
+        const fnt = kids(rPr, "rFonts")[0];
+        const ft = fnt?.getAttribute("w:ascii") ?? fnt?.getAttribute("ascii") ?? fnt?.getAttribute("w:hAnsi") ?? fnt?.getAttribute("hAnsi");
+        if (ft) txFont = ft;
+      }
+      return { text, nid: nidMatch, fill, line, lineW, txColor, txBold, txItalic, txSize, txFont };
+    })
+    .filter((x): x is NonNullable<typeof x> => !!x);
+
+  const nodes = flatNodes(m.nodes);
+  const byNid = new Map(nodes.map((n) => [n.id, n]));
+  const hasAnyNid = live.some((x) => !!x.nid && byNid.has(x.nid));
+
+  // If the user only had nodes with text and the shape count changed in WPS/Word, fall back to live shape import so no added/deleted shapes are lost.
+  const nonEmptyNodes = nodes.filter((n) => (n.text || "").trim().length > 0);
+  if (!hasAnyNid) {
+    const targetNodes = live.length === nodes.length ? nodes : live.length === nonEmptyNodes.length ? nonEmptyNodes : null;
+    if (!targetNodes) return "changed-structure";
+    let changed = false;
+    targetNodes.forEach((n, idx) => {
+      const sh = live[idx];
+      if ((n.text || "").replace(/\s+/g, " ").trim() !== sh.text.replace(/\s+/g, " ").trim()) {
+        n.text = sh.text;
+        changed = true;
+      }
+      if (sh.fill && sh.fill !== null && hexNorm(n.fill ?? undefined) !== hexNorm(sh.fill) && !n.grad && !n.img) {
+        n.fill = sh.fill;
+        changed = true;
+      }
+      if (sh.txColor && hexNorm(n.tx?.color) !== hexNorm(sh.txColor)) {
+        n.tx = { ...(n.tx ?? {}), color: sh.txColor };
+        changed = true;
+      }
+      if (sh.txFont && (n.tx?.font || "") !== sh.txFont) {
+        n.tx = { ...(n.tx ?? {}), font: sh.txFont };
+        changed = true;
+      }
+      if (sh.txBold !== undefined && !!n.tx?.bold !== sh.txBold) {
+        n.tx = { ...(n.tx ?? {}), bold: sh.txBold };
+        changed = true;
+      }
+      if (sh.txItalic !== undefined && !!n.tx?.italic !== sh.txItalic) {
+        n.tx = { ...(n.tx ?? {}), italic: sh.txItalic };
+        changed = true;
+      }
+    });
+    if (changed) m.imp = undefined;
+    return m;
+  }
+
+  // Matched by stable aw-nid markers written by AuraWord.
+  // Compute expected exported nids before mutating m.nodes so layouts that display only a subset of nodes (balance1/arrOpp/arrCounter) remain SmartArt.
+  const expectedNids = expectedNodeNids(m);
+  if (live.some((sh) => !sh.nid && sh.text.trim().length > 0)) return "changed-structure";
+  const seenNids = new Set<string>();
+  let changed = false;
+  for (const sh of live) {
+    if (!sh.nid) continue;
+    const n = byNid.get(sh.nid);
+    if (!n || seenNids.has(sh.nid)) continue;
+    seenNids.add(sh.nid);
+    if ((n.text || "").replace(/\s+/g, " ").trim() !== sh.text.replace(/\s+/g, " ").trim()) {
+      n.text = sh.text;
+      changed = true;
+    }
+    if (sh.fill && sh.fill !== null && !n.grad && !n.img && n.fill && hexNorm(n.fill) !== hexNorm(sh.fill)) {
+      n.fill = sh.fill;
+      changed = true;
+    }
+    if (sh.txColor && hexNorm(n.tx?.color) !== hexNorm(sh.txColor)) {
+      n.tx = { ...(n.tx ?? {}), color: sh.txColor };
+      changed = true;
+    }
+    if (sh.txFont && (n.tx?.font || "") !== sh.txFont) {
+      n.tx = { ...(n.tx ?? {}), font: sh.txFont };
+      changed = true;
+    }
+    if (sh.txBold !== undefined && !!n.tx?.bold !== sh.txBold) {
+      n.tx = { ...(n.tx ?? {}), bold: sh.txBold };
+      changed = true;
+    }
+    if (sh.txItalic !== undefined && !!n.tx?.italic !== sh.txItalic) {
+      n.tx = { ...(n.tx ?? {}), italic: sh.txItalic };
+      changed = true;
+    }
+  }
+  // If an expected node shape was deleted in WPS/Word, fall back to live shape import.
+  if (expectedNids.size > 0) {
+    for (const eid of expectedNids) {
+      if (!seenNids.has(eid)) return "changed-structure";
+    }
+  }
+  if (changed) m.imp = undefined;
+  return m;
+}
+function liveDataTexts(dd: Document): string[] | null {
+  const ptEls = all(dd, "pt");
+  if (!ptEls.length) return null;
+  const byId = new Map<string, Element>();
+  let docId = "";
+  ptEls.forEach((pt) => { byId.set(pt.getAttribute("modelId")!, pt); if (pt.getAttribute("type") === "doc") docId = pt.getAttribute("modelId")!; });
+  if (!docId) return null;
+  const cxns = all(dd, "cxn").filter((c) => !c.getAttribute("type") || c.getAttribute("type") === "parOf");
+  const childrenOf = (id: string) => cxns.filter((c) => c.getAttribute("srcId") === id).sort((a, b) => +(a.getAttribute("srcOrd") ?? 0) - +(b.getAttribute("srcOrd") ?? 0)).map((c) => c.getAttribute("destId")!);
+  const out: string[] = [];
+  const walk = (id: string) => {
+    const pt = byId.get(id);
+    const ptType = pt?.getAttribute("type");
+    if (!pt || (ptType && ptType !== "node" && ptType !== "asst")) return;
+    const t = kids(pt, "t")[0];
+    out.push(t ? all(t, "p").map((q) => all(q, "t").map((x) => x.textContent ?? "").join("")).join("\n").replace(/\n+$/, "") : "");
+    childrenOf(id).forEach(walk);
+  };
+  childrenOf(docId).forEach(walk);
+  return out;
+}
 export function parseDiagram(p: { data: string; layout?: string; colors?: string; style?: string; drawing?: string }, size: { w: number; h: number }, alt = "", customModelB64?: string): SAModel {
   const dd = parse(p.data);
   // AuraWord's own lossless model (preferred: linked customXml/item{n}.xml; legacy fallback: embedded <aw:model> in old files)
@@ -749,7 +1060,27 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const m = JSON.parse(new TextDecoder().decode(bytes)) as SAModel;
-      if (m && m.v === 1 && layoutById(m.layout)) { m.imp = undefined; m.w = size.w || m.w; m.h = size.h || m.h; if (alt) m.alt = alt; return m; }
+      if (m && m.v === 1 && layoutById(m.layout)) {
+        // Check if Word/WPS modified the live dgm:dataModel relative to our customXml snapshot.
+        const liveTexts = liveDataTexts(dd);
+        const snapNodes = flatNodes(m.nodes);
+        if (liveTexts && liveTexts.length > 0) {
+          if (liveTexts.length !== snapNodes.length) {
+            throw new Error("structure-changed"); // fall through to full dgm:dataModel parse
+          }
+          let modified = false;
+          for (let i = 0; i < liveTexts.length; i++) {
+            if ((snapNodes[i].text || "").replace(/\s+/g, " ").trim() !== liveTexts[i].replace(/\s+/g, " ").trim()) {
+              snapNodes[i].text = liveTexts[i];
+              modified = true;
+            }
+          }
+          m.imp = modified ? undefined : m.imp;
+        } else {
+          m.imp = undefined;
+        }
+        m.w = size.w || m.w; m.h = size.h || m.h; if (alt) m.alt = alt; return m;
+      }
     } catch { /* fall through to standard import */ }
   }
   const ptEls = all(dd, "pt"), byId = new Map<string, Element>();

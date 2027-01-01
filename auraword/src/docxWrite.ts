@@ -469,12 +469,14 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const vb = (clone.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
     const w = parseFloat(el.style?.width || "") || parseFloat(clone.getAttribute("width") || "") || (vb.length === 4 ? vb[2] : 480);
     const h = parseFloat(el.style?.height || "") || parseFloat(clone.getAttribute("height") || "") || (vb.length === 4 ? vb[3] : 280);
+    if (!clone.getAttribute("viewBox")) clone.setAttribute("viewBox", `0 0 ${Math.round(w)} ${Math.round(h)}`);
     clone.setAttribute("width", String(Math.round(w)));
     clone.setAttribute("height", String(Math.round(h)));
-    const xml = clone.outerHTML || "";
+    const xml = (clone.outerHTML || "").replace(/\bcurrentColor\b/gi, "#1F2937");
     const svgBytes = new TextEncoder().encode(xml);
+    const rKey = el.getAttribute("data-aw-raster-key") || "";
     const key = el.getAttribute("data-chart") || xml.slice(0, 120);
-    const pngBytes = o.svgPngMap?.get(key) ?? o.svgPngMap?.get(el.getAttribute("data-aw-raster-key") || "");
+    const pngBytes = (rKey ? o.svgPngMap?.get(rKey) : undefined) ?? o.svgPngMap?.get(key);
     stats.charts = (stats.charts ?? 0) + 1;
     return emitSvgWithFallback(svgBytes, pngBytes, w, h, el.getAttribute("aria-label") || "Chart", isRu ? "Диаграмма" : "Chart");
   };
@@ -692,7 +694,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       return `<w:p><w:pPr>${buildSectPrXml(sp, secHfXml, "", bk)}</w:pPr></w:p>`;
     }
     if (cl.contains("colbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="column"/></w:r></w:p>`; }
-    if (cl.contains("smartart")) { const x = hooks.smartArt?.(el, pkg); if (x) { stats.smartart++; const wr = el.getAttribute("data-wrap"); return `<w:p>${pXml({ rpr: {}, jc: wr === "center" ? "center" : wr === "right" ? "right" : undefined })}${x}</w:p>`; } stats.unsupported++; return ""; }
+    if (cl.contains("smartart")) { const x = hooks.smartArt?.(el, pkg); if (x) { stats.smartart++; if (/^<w:tbl\b/.test(x)) return x; const wr = el.getAttribute("data-wrap"); return `<w:p>${pXml({ rpr: {}, jc: wr === "center" ? "center" : wr === "right" ? "right" : undefined })}${x}</w:p>`; } stats.unsupported++; return ""; }
     if (cl.contains("aw-chart")) { const x = chartRun(el); if (x) { stats.paragraphs++; return `<w:p>${pXml({ rpr: {}, jc: "center" })}${x}</w:p>`; } return ""; }
     if (cl.contains("aw-shape")) { stats.paragraphs++; const wr = readShape(el).wrap; return wr === "inline" ? `<w:p>${shapeRun(el)}</w:p>` : `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${shapeRun(el)}</w:p>`; }
     if (cl.contains("textbox")) { stats.paragraphs++; return `<w:p>${legacyTextbox(el)}</w:p>`; }
