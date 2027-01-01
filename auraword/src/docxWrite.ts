@@ -12,6 +12,7 @@ import { hfHtmlToOoxml, defaultFieldSwitch, type FieldValues } from "./fields";
 import { coreXml, appXml, customXml, emptyProps, type DocProps, type AppStats } from "./docProps";
 import { toOMML, parseMath, guessFormat, NS_M, type MathFormat } from "./math/math";
 import { MINIMAL_PNG_BYTES, collectDocumentFonts, buildFontTableXml, buildWatermarkParagraph, validateDocxPackage } from "./docxCompat";
+import { buildChartXml, normalizeChartData, CT_CHART, REL_CHART, NS_C } from "./chartOoxml";
 
 export interface PkgApi {
   addFile(path: string, data: string | Uint8Array): void;
@@ -298,20 +299,54 @@ class Numbering {
 
 /* ---------------- image header sniffing ---------------- */
 function imgSize(b: Uint8Array): [number, number] | null {
-  if (b[0] === 0x89 && b[1] === 0x50) return [((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0];
-  if (b[0] === 0x47 && b[1] === 0x49) return [b[6] | (b[7] << 8), b[8] | (b[9] << 8)];
+  if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50) {
+    return [((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0];
+  }
+  if (b.length >= 10 && b[0] === 0x47 && b[1] === 0x49) {
+    return [b[6] | (b[7] << 8), b[8] | (b[9] << 8)];
+  }
+  // BMP (BM header, LE int32 width at 18, signed height at 22)
+  if (b.length >= 26 && b[0] === 0x42 && b[1] === 0x4d) {
+    const w = (b[18] | (b[19] << 8) | (b[20] << 16) | (b[21] << 24)) >>> 0;
+    const hRaw = b[22] | (b[23] << 8) | (b[24] << 16) | (b[25] << 24);
+    const h = Math.abs(hRaw);
+    if (w > 0 && h > 0) return [w, h];
+  }
+  // WebP (RIFF....WEBP with VP8X / VP8L / VP8 )
+  if (b.length >= 30 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) {
+    const c0 = b[12], c1 = b[13], c2 = b[14], c3 = b[15];
+    if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x58) { // VP8X
+      const w = 1 + (b[24] | (b[25] << 8) | (b[26] << 16));
+      const h = 1 + (b[27] | (b[28] << 8) | (b[29] << 16));
+      if (w > 0 && h > 0) return [w, h];
+    } else if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x4c) { // VP8L
+      const bits = (b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24)) >>> 0;
+      const w = 1 + (bits & 0x3fff);
+      const h = 1 + ((bits >>> 14) & 0x3fff);
+      if (w > 0 && h > 0) return [w, h];
+    } else if (c0 === 0x56 && c1 === 0x50 && c2 === 0x38 && c3 === 0x20) { // VP8 lossy
+      if (b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) {
+        const w = (b[26] | (b[27] << 8)) & 0x3fff;
+        const h = (b[28] | (b[29] << 8)) & 0x3fff;
+        if (w > 0 && h > 0) return [w, h];
+      }
+    }
+  }
   if (b[0] === 0xff && b[1] === 0xd8) { let i = 2; while (i < b.length - 9) { if (b[i] !== 0xff) { i++; continue; } const m = b[i + 1]; if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [(b[i + 7] << 8) | b[i + 8], (b[i + 5] << 8) | b[i + 6]]; i += 2 + ((b[i + 2] << 8) | b[i + 3]); } }
   return null;
 }
 export function dataUrl(src: string): { bytes: Uint8Array; ext: string; ct: string } | null {
   const s = src.trim();
-  const m64 = /^data:image\/(png|jpe?g|gif|bmp|webp|svg\+xml);base64,(.*)$/i.exec(s);
+  const m64 = /^data:image\/(png|jpe?g|gif|bmp|webp|svg\+xml);base64,(.*)$/is.exec(s);
   if (m64) {
-    const bin = typeof atob === "function" ? atob(m64[2]) : Buffer.from(m64[2], "base64").toString("binary");
-    const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const raw = m64[1].toLowerCase();
-    const ext = raw === "jpeg" ? "jpg" : raw === "svg+xml" ? "svg" : raw;
-    return { bytes, ext, ct: ext === "jpg" ? "image/jpeg" : ext === "svg" ? "image/svg+xml" : "image/" + ext };
+    try {
+      const cleanB64 = m64[2].replace(/\s+/g, "");
+      const bin = typeof atob === "function" ? atob(cleanB64) : Buffer.from(cleanB64, "base64").toString("binary");
+      const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const raw = m64[1].toLowerCase();
+      const ext = raw === "jpeg" ? "jpg" : raw === "svg+xml" ? "svg" : raw;
+      return { bytes, ext, ct: ext === "jpg" ? "image/jpeg" : ext === "svg" ? "image/svg+xml" : "image/" + ext };
+    } catch { return null; }
   }
   const mSvg = /^data:image\/svg\+xml(?:;charset=[^;,]+)?,(.*)$/i.exec(s);
   if (mSvg) {
@@ -403,7 +438,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const noteSeen: Record<NoteKind, number> = { fn: 0, en: 0 };
   for (const k of ["fn", "en"] as NoteKind[]) noteItems[k] = Array.from(root.querySelectorAll<HTMLElement>(`.${k}-area p.note-item`));
   const stats: Record<string, number> = { paragraphs: 0, tables: 0, images: 0, lists: 0, hyperlinks: 0, smartart: 0, shapes: 0, textboxes: 0, equations: 0, unsupported: 0 };
-  let media = 0;
+  let media = 0, chartN = 0;
   /* REV-01: ids already used by imported revisions are never reused for new ones */
   const usedRev = new Set<number>();
   root.querySelectorAll("[data-rev-id]").forEach((e) => { const n = parseInt(e.getAttribute("data-rev-id") || "", 10); if (!Number.isNaN(n)) usedRev.add(n); });
@@ -471,6 +506,9 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
         if ((!tg.style.color || tg.style.color === "transparent") && waFill) tg.style.color = waFill;
         if (!tg.style.fontWeight && el.style?.fontWeight) tg.style.fontWeight = el.style.fontWeight;
         if (!tg.style.fontStyle && el.style?.fontStyle) tg.style.fontStyle = el.style.fontStyle;
+        if (!tg.style.fontSize) tg.style.fontSize = el.style?.fontSize || "32pt";
+        if (!tg.style.fontFamily && el.style?.fontFamily) tg.style.fontFamily = el.style.fontFamily;
+        if (!tg.style.textAlign && el.style?.textAlign) tg.style.textAlign = el.style.textAlign;
         if (!tg.getAttribute("data-fx") && (el.style?.textShadow || el.getAttribute("data-wa-stroke"))) {
           const fxs: string[] = [];
           if (el.style?.textShadow) fxs.push("shadow");
@@ -491,7 +529,57 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     return parts.map((seg, i) => (i ? `<w:r>${rprXml(r, c.fmt)}<w:tab/></w:r>` : "") + (seg ? `<w:r>${rprXml(r, c.fmt)}<w:${c.track === "del" ? "delText" : "t"} xml:space="preserve">${esc(seg)}</w:${c.track === "del" ? "delText" : "t"}></w:r>` : "")).join("");
   };
   const ASVG_NS = "http://schemas.microsoft.com/office/drawing/2016/svg/main";
-  const emitSvgWithFallback = (svgBytes: Uint8Array, pngBytes: Uint8Array | undefined, wPx: number, hPx: number, alt: string, nameBase: string): string => {
+  const wrapDrawingHtml = (img: HTMLImageElement | null, cx: number, cy: number, id: number, bodyPic: string): string => {
+    const graphic = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
+    if (!img) return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${graphic}${bodyPic}</wp:inline></w:drawing></w:r>`;
+    const rawWrapAttr = (img.getAttribute("data-wrap") || "").toLowerCase();
+    const wrapAttr = rawWrapAttr === "front" ? "infront" : rawWrapAttr === "topbottom" ? "topBottom" : rawWrapAttr === "inline" ? "" : rawWrapAttr;
+    const cssFloat = (img.style?.cssFloat || img.style?.float || "").toLowerCase();
+    const isFloat = wrapAttr === "square" || wrapAttr === "tight" || wrapAttr === "through" || wrapAttr === "topBottom" || wrapAttr === "behind" || wrapAttr === "infront" || wrapAttr === "left" || wrapAttr === "right" || cssFloat === "left" || cssFloat === "right";
+    if (!isFloat) return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${graphic}${bodyPic}</wp:inline></w:drawing></w:r>`;
+    const behind = wrapAttr === "behind" ? "1" : "0";
+    const poly = `<wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon>`;
+    const wrapXml = wrapAttr === "tight" ? `<wp:wrapTight wrapText="bothSides">${poly}</wp:wrapTight>`
+      : wrapAttr === "through" ? `<wp:wrapThrough wrapText="bothSides">${poly}</wp:wrapThrough>`
+      : wrapAttr === "topBottom" ? `<wp:wrapTopAndBottom/>`
+      : (wrapAttr === "behind" || wrapAttr === "infront") ? `<wp:wrapNone/>`
+      : `<wp:wrapSquare wrapText="bothSides"/>`;
+    const alignH = (img.getAttribute("data-align-h") || (wrapAttr === "right" || cssFloat === "right" ? "right" : wrapAttr === "left" || cssFloat === "left" ? "left" : wrapAttr === "topBottom" ? "center" : "")).toLowerCase();
+    const posH = (alignH === "left" || alignH === "right" || alignH === "center")
+      ? `<wp:positionH relativeFrom="margin"><wp:align>${alignH}</wp:align></wp:positionH>`
+      : `<wp:positionH relativeFrom="margin"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-x") || "0") || 0) * 9525)}</wp:posOffset></wp:positionH>`;
+    const posV = `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-y") || "0") || 0) * 9525)}</wp:posOffset></wp:positionV>`;
+    return `<w:r><w:drawing><wp:anchor distT="57150" distB="57150" distL="114300" distR="114300" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${posH}${posV}${graphic}${wrapXml}${bodyPic}</wp:anchor></w:drawing></w:r>`;
+  };
+  const blipEffectsXml = (img: HTMLImageElement | null): string => {
+    if (!img) return "";
+    const parts: string[] = [];
+    const op = parseFloat(img.style?.opacity || "");
+    if (Number.isFinite(op) && op >= 0 && op < 0.995) {
+      parts.push(`<a:alphaModFix amt="${Math.max(0, Math.min(100000, Math.round(op * 100000)))}"/>`);
+    }
+    const flt = img.style?.filter || "";
+    const gr = /grayscale\(\s*([\d.]+)%\s*\)/i.exec(flt);
+    if (gr && +gr[1] >= 50) parts.push("<a:grayscl/>");
+    const br = /brightness\(\s*([\d.]+)%\s*\)/i.exec(flt);
+    const ct = /contrast\(\s*([\d.]+)%\s*\)/i.exec(flt);
+    if (br || ct) {
+      const clamp = (v: number) => Math.max(-100000, Math.min(100000, Math.round(v)));
+      const bVal = br ? clamp((+br[1] - 100) * 1000) : 0;
+      const cVal = ct ? clamp((+ct[1] - 100) * 1000) : 0;
+      if (bVal !== 0 || cVal !== 0) parts.push(`<a:lum bright="${bVal}" contrast="${cVal}"/>`);
+    }
+    return parts.join("");
+  };
+  const srcRectXml = (img: HTMLImageElement | null): string => {
+    if (!img) return "";
+    const cp = /inset\(\s*([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%\s+([\d.]+)%\s*\)/i.exec(img.style?.clipPath || "");
+    if (!cp) return "";
+    const clamp = (v: number) => Math.max(0, Math.min(99000, Math.round(v * 1000)));
+    const t = clamp(+cp[1]), r = clamp(+cp[2]), b = clamp(+cp[3]), l = clamp(+cp[4]);
+    return t || r || b || l ? `<a:srcRect l="${l}" t="${t}" r="${r}" b="${b}"/>` : "";
+  };
+  const emitSvgWithFallback = (svgBytes: Uint8Array, pngBytes: Uint8Array | undefined, wPx: number, hPx: number, alt: string, nameBase: string, imgEl: HTMLImageElement | null = null): string => {
     const maxW = Math.max(40, textW / 15);
     let w = Math.max(16, Number.isFinite(wPx) ? wPx : 120), h = Math.max(16, Number.isFinite(hPx) ? hPx : 80);
     if (w > maxW) { h = Math.max(16, (h * maxW) / w); w = maxW; }
@@ -500,41 +588,62 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const nPng = ++media, pngPath = `media/image${nPng}.png`;
     pkg.addFile("word/" + pngPath, safePng); defaults.add("png");
     const pngRid = pkg.addRel("image", pngPath);
+    const fx = blipEffectsXml(imgEl);
     // Use pure raster PNG when successfully rasterized (eliminates LibreOffice/WPS/Docs asvg:svgBlip bugs)
-    let blip = `<a:blip r:embed="${pngRid}"/>`;
+    let blip = fx ? `<a:blip r:embed="${pngRid}">${fx}</a:blip>` : `<a:blip r:embed="${pngRid}"/>`;
     if (!hasRealPng) {
       const nSvg = ++media, svgPath = `media/image${nSvg}.svg`;
       pkg.addFile("word/" + svgPath, svgBytes); defaults.add("svg");
       const svgRid = pkg.addRel("image", svgPath);
-      blip = `<a:blip r:embed="${pngRid}"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG_NS}" r:embed="${svgRid}"/></a:ext></a:extLst></a:blip>`;
+      blip = `<a:blip r:embed="${pngRid}">${fx}<a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="${ASVG_NS}" r:embed="${svgRid}"/></a:ext></a:extLst></a:blip>`;
     }
     const extName = `image${nPng}.png`;
     const cx = Math.max(9525, Math.round(w * 9525)), cy = Math.max(9525, Math.round(h * 9525));
     const docId = pkg.nextDocPrId(), picId = pkg.nextDocPrId();
     stats.images++;
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docId}" name="${esc(nameBase)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="${extName}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    const bodyPic = `<wp:docPr id="${docId}" name="${esc(nameBase)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="${extName}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blip}${srcRectXml(imgEl)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    return wrapDrawingHtml(imgEl, cx, cy, docId, bodyPic);
   };
   const chartRun = (el: HTMLElement): string => {
     const svg = el.querySelector("svg");
+    const vb = ((svg?.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number));
+    const wRaw = parseFloat(el.style?.width || "") || parseFloat(svg?.getAttribute("width") || "") || (vb.length === 4 ? vb[2] : 540);
+    const hRaw = parseFloat(el.style?.height || "") || parseFloat(svg?.getAttribute("height") || "") || (vb.length === 4 ? vb[3] : 300);
+    const maxW = Math.max(40, textW / 15);
+    let w = Math.max(80, Number.isFinite(wRaw) ? wRaw : 540), h = Math.max(60, Number.isFinite(hRaw) ? hRaw : 300);
+    if (w > maxW) { h = Math.max(60, (h * maxW) / w); w = maxW; }
+    // Prefer native ECMA-376 DrawingML chart (<c:chart>) using inline strLit/numLit
+    const rawJson = el.getAttribute("data-chart");
+    if (rawJson) {
+      try {
+        const parsed = normalizeChartData(JSON.parse(rawJson));
+        if (parsed) {
+          const chartXml = buildChartXml(parsed, o.docLang || "ru-RU");
+          const cPath = `charts/chart${++chartN}.xml`;
+          pkg.addFile("word/" + cPath, chartXml);
+          pkg.addContentType("/word/" + cPath, CT_CHART);
+          const cRid = pkg.addRel(REL_CHART, cPath);
+          const cx = Math.max(9525, Math.round(w * 9525)), cy = Math.max(9525, Math.round(h * 9525));
+          const docId = pkg.nextDocPrId();
+          const alt = el.getAttribute("aria-label") || (parsed.title ? `${isRu ? "Диаграмма" : "Chart"}: ${parsed.title}` : (isRu ? "Диаграмма" : "Chart"));
+          stats.charts = (stats.charts ?? 0) + 1;
+          return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docId}" name="${esc(isRu ? "Диаграмма" : "Chart")} ${chartN}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NS_C}"><c:chart xmlns:c="${NS_C}" xmlns:r="${NSW.r}" r:id="${cRid}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+        }
+      } catch { /* fall through to raster fallback */ }
+    }
     if (!svg) return "";
     const clone = svg.cloneNode(true) as SVGElement;
     if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    const vb = (clone.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
-    const w = parseFloat(el.style?.width || "") || parseFloat(clone.getAttribute("width") || "") || (vb.length === 4 ? vb[2] : 480);
-    const h = parseFloat(el.style?.height || "") || parseFloat(clone.getAttribute("height") || "") || (vb.length === 4 ? vb[3] : 280);
     if (!clone.getAttribute("viewBox")) clone.setAttribute("viewBox", `0 0 ${Math.round(w)} ${Math.round(h)}`);
     clone.setAttribute("width", String(Math.round(w)));
     clone.setAttribute("height", String(Math.round(h)));
     const xml = (clone.outerHTML || "").replace(/\bcurrentColor\b/gi, "#1F2937");
     const svgBytes = new TextEncoder().encode(xml);
     const rKey = el.getAttribute("data-aw-raster-key") || "";
-    const key = el.getAttribute("data-chart") || xml.slice(0, 120);
+    const key = rawJson || xml.slice(0, 120);
     const pngBytes = (rKey ? o.svgPngMap?.get(rKey) : undefined) ?? o.svgPngMap?.get(key);
     stats.charts = (stats.charts ?? 0) + 1;
-    const chartTitle = (() => {
-      try { const raw = el.getAttribute("data-chart"); return raw ? (JSON.parse(raw).title || "") : ""; } catch { return ""; }
-    })();
-    const alt = el.getAttribute("aria-label") || (chartTitle ? `${isRu ? "Диаграмма" : "Chart"}: ${chartTitle}` : (isRu ? "Диаграмма" : "Chart"));
+    const alt = el.getAttribute("aria-label") || (isRu ? "Диаграмма" : "Chart");
     return emitSvgWithFallback(svgBytes, pngBytes, w, h, alt, isRu ? "Диаграмма" : "Chart");
   };
   const imageRun = (img: HTMLImageElement): string => {
@@ -546,7 +655,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       const w = cssPx(img.style?.width) ?? (parseFloat(img.getAttribute("width") || "") || 48);
       const h = cssPx(img.style?.height) ?? (parseFloat(img.getAttribute("height") || "") || w);
       const pngBytes = o.svgPngMap?.get(src) ?? o.svgPngMap?.get(img.getAttribute("data-aw-raster-key") || "");
-      return emitSvgWithFallback(d.bytes, pngBytes, w, h, alt, picLabel(media + 1));
+      return emitSvgWithFallback(d.bytes, pngBytes, w, h, alt, picLabel(media + 1), img);
     }
     const nat = imgSize(d.bytes) ?? [200, 150];
     let w = cssPx(img.style?.width) ?? (parseFloat(img.getAttribute("width") || "") || null), h = cssPx(img.style?.height) ?? (parseFloat(img.getAttribute("height") || "") || null);
@@ -557,8 +666,9 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const rid = pkg.addRel("image", path);
     const cx = Math.max(9525, Math.round(w! * 9525)), cy = Math.max(9525, Math.round(h! * 9525)), id = pkg.nextDocPrId(), picId = pkg.nextDocPrId();
     stats.images++;
-    const graphic = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`;
-    const bodyPic = `<wp:docPr id="${id}" name="${picLabel(n)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    const fx = blipEffectsXml(img);
+    const blipTag = fx ? `<a:blip r:embed="${rid}">${fx}</a:blip>` : `<a:blip r:embed="${rid}"/>`;
+    const bodyPic = `<wp:docPr id="${id}" name="${picLabel(n)}" descr="${esc(alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NSW.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${NSW.a}"><a:graphicData uri="${NSW.pic}"><pic:pic xmlns:pic="${NSW.pic}"><pic:nvPicPr><pic:cNvPr id="${picId}" name="image${n}.${d.ext}" descr="${esc(alt)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>${blipTag}${srcRectXml(img)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
     const rawWrapAttr = (img.getAttribute("data-wrap") || "").toLowerCase();
     const wrapAttr = rawWrapAttr === "front" ? "infront" : rawWrapAttr === "topbottom" ? "topBottom" : rawWrapAttr === "inline" ? "" : rawWrapAttr;
     const cssFloat = (img.style?.cssFloat || img.style?.float || "").toLowerCase();
@@ -569,23 +679,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       if (kept) { stats.drawingsPreserved = (stats.drawingsPreserved ?? 0) + 1; return `<w:r><w:drawing>${kept.xml}</w:drawing></w:r>`; }
       stats.drawingsSimplified = (stats.drawingsSimplified ?? 0) + 1;
     }
-    const isFloat = wrapAttr === "square" || wrapAttr === "tight" || wrapAttr === "through" || wrapAttr === "topBottom" || wrapAttr === "behind" || wrapAttr === "infront" || wrapAttr === "left" || wrapAttr === "right" || cssFloat === "left" || cssFloat === "right";
-    if (isFloat) {
-      const behind = wrapAttr === "behind" ? "1" : "0";
-      const poly = `<wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon>`;
-      const wrapXml = wrapAttr === "tight" ? `<wp:wrapTight wrapText="bothSides">${poly}</wp:wrapTight>`
-        : wrapAttr === "through" ? `<wp:wrapThrough wrapText="bothSides">${poly}</wp:wrapThrough>`
-        : wrapAttr === "topBottom" ? `<wp:wrapTopAndBottom/>`
-        : (wrapAttr === "behind" || wrapAttr === "infront") ? `<wp:wrapNone/>`
-        : `<wp:wrapSquare wrapText="bothSides"/>`;
-      const alignH = (img.getAttribute("data-align-h") || (wrapAttr === "right" || cssFloat === "right" ? "right" : wrapAttr === "left" || cssFloat === "left" ? "left" : wrapAttr === "topBottom" ? "center" : "")).toLowerCase();
-      const posH = (alignH === "left" || alignH === "right" || alignH === "center")
-        ? `<wp:positionH relativeFrom="margin"><wp:align>${alignH}</wp:align></wp:positionH>`
-        : `<wp:positionH relativeFrom="margin"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-x") || "0") || 0) * 9525)}</wp:posOffset></wp:positionH>`;
-      const posV = `<wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round((parseFloat(img.getAttribute("data-pos-y") || "0") || 0) * 9525)}</wp:posOffset></wp:positionV>`;
-      return `<w:r><w:drawing><wp:anchor distT="57150" distB="57150" distL="114300" distR="114300" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${posH}${posV}${graphic}${wrapXml}${bodyPic}</wp:anchor></w:drawing></w:r>`;
-    }
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">${graphic}${bodyPic}</wp:inline></w:drawing></w:r>`;
+    return wrapDrawingHtml(img, cx, cy, id, bodyPic);
   };
   /* OPC-01: re-emit an opaque body object (chart / OLE / VML pict) from its original XML with fresh relationship ids */
   const opaqueDirect: string[] = [];
@@ -657,7 +751,8 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       return `<w:sdt><w:sdtPr>${pr}</w:sdtPr>${content}</w:sdt>`;
     }
     if (tag === "span" && el.hasAttribute("data-field")) {
-      const fKind = (el.getAttribute("data-field") || "").toUpperCase();
+      const rawKind = (el.getAttribute("data-field") || "").toUpperCase();
+      const fKind = rawKind === "FORMULA" ? "=" : rawKind;
       const rawSwitch = (el.getAttribute("data-fswitch") || "").trim();
       const fSwitch = rawSwitch || defaultFieldSwitch(fKind);
       const instr = fKind === "=" ? ` =${fSwitch} ` : ` ${fKind}${fSwitch ? " " + fSwitch : ""} `;
@@ -718,26 +813,27 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       const mFirst = /^\s*(\S)/u.exec(fullTxt);
       if (mFirst) {
         const firstChar = mFirst[1];
-        // Strip the first non-whitespace character from the cloned body nodes
+        let dcRpr: RPr = { ...p.rpr, ...(p.frameDrop.font ? { font: p.frameDrop.font.split(",")[0].replace(/['"]/g, "").trim() } : {}) };
         let removed = false;
-        const stripFirst = (nd: Node) => {
+        const stripFirst = (nd: Node, acc: RPr) => {
           if (removed) return;
           if (nd.nodeType === 3) {
             const t = nd.textContent ?? "";
             const idx = t.search(/\S/u);
             if (idx >= 0) {
+              dcRpr = { ...acc, ...(p.frameDrop?.font ? { font: p.frameDrop.font.split(",")[0].replace(/['"]/g, "").trim() } : {}) };
               const ch = Array.from(t.slice(idx))[0];
               nd.textContent = t.slice(idx + ch.length);
               removed = true;
             }
             return;
           }
-          for (const ch of Array.from(nd.childNodes)) stripFirst(ch);
+          const nextAcc = nd.nodeType === 1 ? rprFromEl(nd as HTMLElement, acc) : acc;
+          for (const ch of Array.from(nd.childNodes)) stripFirst(ch, nextAcc);
         };
-        stripFirst(holder);
-        const dcRpr: RPr = { ...p.rpr, ...(p.frameDrop.font ? { font: p.frameDrop.font.split(",")[0].replace(/['"]/g, "").trim() } : {}) };
+        stripFirst(holder, p.rpr);
         const dcMode = p.frameDrop.mode === "margin" ? "margin" : "drop";
-        const dcPpr = `<w:pPr><w:framePr w:dropCap="${dcMode}" w:lines="${p.frameDrop.lines}" w:hSpace="${p.frameDrop.hSpace}" w:wrap="around"/></w:pPr>`;
+        const dcPpr = `<w:pPr><w:framePr w:dropCap="${dcMode}" w:lines="${p.frameDrop.lines}" w:hSpace="${p.frameDrop.hSpace}" w:wrap="around" w:hAnchor="text" w:vAnchor="text"/></w:pPr>`;
         stats.paragraphs += 2;
         const restInner = Array.from(holder.childNodes).map((n) => inline(n, p.rpr, c)).join("");
         const anchorOpen = p.anchorId && neededAnchorIds.has(p.anchorId) ? (() => { const bid = ++bmId; const nm = uniqueBm(p.anchorId!); stats.bookmarks = (stats.bookmarks ?? 0) + 1; return [`<w:bookmarkStart w:id="${bid}" w:name="${esc(nm)}"/>`, `<w:bookmarkEnd w:id="${bid}"/>`] as const; })() : null;
@@ -752,19 +848,22 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const blocks = (parent: Node, p: PInfo): string => {
     let out = "", run: Node[] = [];
     const flush = () => { if (run.some((n) => n.nodeType === 1 || (n.textContent ?? "").trim())) out += para(run, p); run = []; };
-    parent.childNodes.forEach((n) => {
+    const kids = Array.from(parent.childNodes);
+    kids.forEach((n, idx) => {
       if (n.nodeType === 3) { run.push(n); return; }
       if (n.nodeType !== 1) return;
       const el = n as HTMLElement, tag = el.tagName.toLowerCase();
       const special = el.classList.contains("pgbrk") || el.classList.contains("secbrk") || el.classList.contains("colbrk") || el.classList.contains("smartart") || el.classList.contains("aw-chart") || el.classList.contains("aw-video") || el.classList.contains("aw-audio") || el.classList.contains("textbox") || el.classList.contains("aw-shape") || el.classList.contains("toc");
       if (!isBlock(tag) && !special) { run.push(n); return; }
       flush();
-      out += block(el, p);
+      const nextEl = kids.slice(idx + 1).find((k) => k.nodeType === 1 || (k.nodeType === 3 && (k.textContent ?? "").trim())) as HTMLElement | undefined;
+      const needsTrailingP = !nextEl || (nextEl.nodeType === 1 && nextEl.tagName.toLowerCase() === "table");
+      out += block(el, p, needsTrailingP);
     });
     flush();
     return out;
   };
-  const block = (el: HTMLElement, parent: PInfo): string => {
+  const block = (el: HTMLElement, parent: PInfo, needsTrailingP = false): string => {
     const tag = el.tagName.toLowerCase(), cl = el.classList;
     if ((cl.contains("fn-area") && noteItems.fn.length) || (cl.contains("en-area") && noteItems.en.length)) return ""; // exported as real footnotes.xml / endnotes.xml parts
     if (cl.contains("pgbrk")) { stats.paragraphs++; return `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`; }
@@ -812,7 +911,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     if (cl.contains("aw-shape")) { stats.paragraphs++; const wr = readShape(el).wrap; return wr === "inline" ? `<w:p>${shapeRun(el)}</w:p>` : `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${shapeRun(el)}</w:p>`; }
     if (cl.contains("textbox")) { stats.paragraphs++; return `<w:p>${legacyTextbox(el)}</w:p>`; }
     if (tag === "hr") { stats.paragraphs++; return `<w:p>${pXml({ rpr: {}, bottom: "808080" })}</w:p>`; }
-    if (tag === "table") return table(el, parent);
+    if (tag === "table") return table(el, parent, needsTrailingP);
     if (tag === "ul" || tag === "ol") return list(el, parent, null);
     if (tag === "li") return list(el, parent, null, true);
     if (tag === "tbody" || tag === "thead" || tag === "tfoot" || tag === "tr") return blocks(el, parent);
@@ -907,7 +1006,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     }
     return out;
   };
-  const table = (t: HTMLElement, _parent: PInfo): string => {
+  const table = (t: HTMLElement, _parent: PInfo, needsTrailingP = false): string => {
     stats.tables++;
     const rows = Array.from(t.querySelectorAll(":scope > tr, :scope > tbody > tr, :scope > thead > tr, :scope > tfoot > tr")) as HTMLTableRowElement[];
     const cls = t.classList;
@@ -1103,11 +1202,11 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       }
       x += "</w:tr>";
     });
-    return x + "</w:tbl><w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr></w:p>";
+    return x + "</w:tbl>" + (needsTrailingP ? "<w:p><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr></w:p>" : "");
   };
 
   /* ---- assemble ---- */
-  const hasHF = (s?: string) => !!(s && (s.replace(/<[^>]*>|&nbsp;|\s/g, "") || /data-field/.test(s)));
+  const hasHF = (s?: string) => !!(s && (s.replace(/<[^>]*>|&nbsp;|\s/g, "") || /data-field|<img\b|<table\b/i.test(s)));
   const fv: FieldValues = o.fieldValues ?? { page: 1, numpages: 1, section: 1, sectionpages: 1, filename: o.title ?? "", title: o.title ?? "", author: o.props?.author ?? "", subject: o.props?.subject ?? "", keywords: o.props?.keywords ?? "", comments: o.props?.comments ?? "" };
   let hdrSeq = 1;
   let ftrSeq = 1;
@@ -1226,7 +1325,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const enPr = noteOut.en.length ? '<w:endnotePr><w:numFmt w:val="lowerRoman"/></w:endnotePr>' : "";
   const bg = /^#?[0-9a-f]{6}$/i.test(o.bgColor ?? "") && !/^#?ffffff$/i.test(o.bgColor!) ? o.bgColor!.replace("#", "").toUpperCase() : "";
   const sect = buildSectPrXml({}, hf, enPr);
-  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:m="${NS_M}" xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">${bg ? `<w:background w:color="${bg}"/>` : ""}<w:body>${body}${sect}</w:body></w:document>`;
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${NSW.w}" xmlns:r="${NSW.r}" xmlns:wp="${NSW.wp}" xmlns:a="${NSW.a}" xmlns:pic="${NSW.pic}" xmlns:c="${NS_C}" xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" xmlns:wps="${NSX.wps}" xmlns:wpg="${NSX.wpg}" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:m="${NS_M}" xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">${bg ? `<w:background w:color="${bg}"/>` : ""}<w:body>${body}${sect}</w:body></w:document>`;
 
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const props: DocProps = { ...emptyProps(), ...(o.props ?? {}), title: o.props?.title || o.title || "" };

@@ -390,6 +390,7 @@ export function shapeFromDrawing(drawing: Element, textHtml: (txbxContent: Eleme
       }
     };
     collect(wgp, 0, 0, sx, sy, px(att(coff, "x")), px(att(coff, "y")));
+    if (n === 0) return null;
   } else {
     const r = parseWsp(wsp!, textHtml); if (!r) return null;
     Object.assign(r.props, { x, y, wrap, z, w: r.props.w || px(att(ext, "cx")), h: r.props.h || px(att(ext, "cy")), alt: att(ch(host, "docPr"), "descr") ?? "" });

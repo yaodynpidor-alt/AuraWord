@@ -101,6 +101,10 @@ export function collectDocumentFonts(root: HTMLElement, extra: string[] = []): s
       if (c) set.add(c);
     }
   });
+  root.querySelectorAll<HTMLElement>("[data-dropcap-font]").forEach((el) => {
+    const c = cleanFontName(el.getAttribute("data-dropcap-font") || "");
+    if (c) set.add(c);
+  });
   return Array.from(set).filter(Boolean);
 }
 

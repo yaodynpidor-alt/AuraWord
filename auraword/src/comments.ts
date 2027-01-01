@@ -45,7 +45,10 @@ export function commentsExtendedXml(list: OutComment[]): string {
 
 /* ---------------- import ---------------- */
 export interface ReadComments { list: Comment[]; /** Word comment id → editor id (top-level only; replies have no range of their own in the editor) */ anchors: Map<string, string>; replyIds: Set<string> }
-const attr = (e: Element, n: string, ns = W_NS) => e.getAttributeNS(ns, n) ?? e.getAttribute("w:" + n) ?? undefined;
+const attr = (e: Element, n: string, ns = W_NS) => {
+  const pref = ns === W15 ? "w15:" : ns === W14 ? "w14:" : "w:";
+  return e.getAttributeNS(ns, n) ?? e.getAttribute(pref + n) ?? undefined;
+};
 export const fmtTime = (iso: string, locale?: string): string => { const d = new Date(iso); const loc = locale || (typeof document !== "undefined" ? document.documentElement.lang : "") || undefined; return isNaN(+d) ? "" : d.toLocaleString(loc, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }); };
 
 export function readComments(commentsXmlText: string | undefined, extXmlText: string | undefined, parse: (x: string) => Document): ReadComments {
@@ -59,7 +62,15 @@ export function readComments(commentsXmlText: string | undefined, extXmlText: st
   const raws: Raw[] = [];
   for (const c of Array.from(doc.getElementsByTagNameNS(W_NS, "comment"))) {
     const paras = Array.from(c.getElementsByTagNameNS(W_NS, "p"));
-    const text = paras.map((p) => Array.from(p.getElementsByTagNameNS(W_NS, "t")).map((t) => t.textContent ?? "").join("")).join("\n").trim();
+    const text = paras.map((p) => {
+      let s = "";
+      for (const el of Array.from(p.getElementsByTagName("*"))) {
+        if (el.localName === "t") s += el.textContent ?? "";
+        else if (el.localName === "tab") s += "\t";
+        else if (el.localName === "br" || el.localName === "cr") s += "\n";
+      }
+      return s;
+    }).join("\n").trim();
     const last = paras[paras.length - 1];
     raws.push({ id: attr(c, "id") ?? "", text, author: attr(c, "author") ?? "", iso: attr(c, "date") ?? "", paraId: last ? attr(last, "paraId", W14) : undefined });
   }

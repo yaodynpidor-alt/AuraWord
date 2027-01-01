@@ -391,7 +391,7 @@ function ommlBody(n: MNode): string {
       return `<m:nary><m:naryPr>${mv("chr", n.chr)}${mv("limLoc", n.lim ? "undOvr" : "subSup")}${hs ? mv("subHide", "1") : ""}${hp ? mv("supHide", "1") : ""}</m:naryPr>${arg("sub", n.sub)}${arg("sup", n.sup)}${arg("e", n.e)}</m:nary>`;
     }
     case "d": return `<m:d><m:dPr>${mv("begChr", n.beg)}${n.c.length > 1 ? mv("sepChr", n.sep ?? ",") : ""}${mv("endChr", n.end)}</m:dPr>${n.c.map((c) => arg("e", c)).join("")}</m:d>`;
-    case "m": return `<m:m><m:mPr>${mv("mcs", "")}</m:mPr>${n.rows.map((r) => `<m:mr>${r.map((c) => arg("e", c)).join("")}</m:mr>`).join("")}</m:m>`.replace(`<m:mPr>${mv("mcs", "")}</m:mPr>`, "");
+    case "m": return `<m:m>${n.rows.map((r) => `<m:mr>${r.map((c) => arg("e", c)).join("")}</m:mr>`).join("")}</m:m>`;
     case "fn": { const pl = (x: MNode): MNode => (x.t === "r" ? { ...x, nor: undefined, plain: true } : x.t === "lim" ? { ...x, e: pl(x.e) } : x); return `<m:func><m:fName>${ommlBody(pl(n.name))}</m:fName>${arg("e", n.e)}</m:func>`; }
     case "lim": return n.up ? `<m:limUpp>${arg("e", n.e)}${arg("lim", n.a)}</m:limUpp>` : `<m:limLow>${arg("e", n.e)}${arg("lim", n.a)}</m:limLow>`;
     case "acc": return `<m:acc><m:accPr>${mv("chr", n.chr)}</m:accPr>${arg("e", n.e)}</m:acc>`;
@@ -414,7 +414,21 @@ function ommlNode(e: Element): MNode | null {
     case "sSub": return { t: "sub", e: ommlSeq(kids(e, "e")), a: ommlSeq(kids(e, "sub")) };
     case "sSubSup": return { t: "subsup", e: ommlSeq(kids(e, "e")), b: ommlSeq(kids(e, "sub")), a: ommlSeq(kids(e, "sup")) };
     case "rad": { const hide = valOf(kids(e, "radPr"), "degHide"); return { t: "rad", e: ommlSeq(kids(e, "e")), deg: hide === "1" || hide === "true" ? undefined : ommlSeq(kids(e, "deg")) }; }
-    case "nary": { const pr = kids(e, "naryPr"); const chr = valOf(pr, "chr") ?? "∫"; const loc2 = valOf(pr, "limLoc") ?? (INTEGRALS.has(chr) ? "subSup" : "undOvr"); return { t: "nary", chr, sub: ommlSeq(kids(e, "sub")), sup: ommlSeq(kids(e, "sup")), e: ommlSeq(kids(e, "e")), lim: loc2 === "undOvr" }; }
+    case "nary": {
+      const pr = kids(e, "naryPr");
+      const chr = valOf(pr, "chr") ?? "∫";
+      const loc2 = valOf(pr, "limLoc") ?? (INTEGRALS.has(chr) ? "subSup" : "undOvr");
+      const subH = valOf(pr, "subHide");
+      const supH = valOf(pr, "supHide");
+      return {
+        t: "nary",
+        chr,
+        sub: subH === "1" || subH === "true" ? EMPTY : ommlSeq(kids(e, "sub")),
+        sup: supH === "1" || supH === "true" ? EMPTY : ommlSeq(kids(e, "sup")),
+        e: ommlSeq(kids(e, "e")),
+        lim: loc2 === "undOvr",
+      };
+    }
     case "d": { const pr = kids(e, "dPr"); const beg = pr && kids(pr, "begChr") ? valOf(pr, "begChr") ?? "" : "("; const end = pr && kids(pr, "endChr") ? valOf(pr, "endChr") ?? "" : ")"; return { t: "d", beg, end, sep: valOf(pr, "sepChr"), c: Array.from(e.children).filter((c) => loc(c) === "e").map(ommlSeq) }; }
     case "m": return { t: "m", rows: Array.from(e.children).filter((c) => loc(c) === "mr").map((r) => Array.from(r.children).filter((c) => loc(c) === "e").map(ommlSeq)) };
     case "func": return { t: "fn", name: ommlSeq(kids(e, "fName")), e: ommlSeq(kids(e, "e")) };
@@ -431,7 +445,14 @@ export function fromOMML(el: Element): MNode { return ommlSeq(el); }
 /** true when every element of an OMML tree maps onto the AST without loss */
 export function ommlLossless(el: Element): boolean {
   const known = new Set(["oMath", "oMathPara", "r", "t", "rPr", "rFonts", "f", "num", "den", "fPr", "sSup", "sSub", "sSubSup", "e", "sup", "sub", "rad", "radPr", "deg", "degHide", "nary", "naryPr", "chr", "limLoc", "subHide", "supHide", "d", "dPr", "begChr", "endChr", "sepChr", "m", "mr", "mPr", "func", "fName", "limLow", "limUpp", "lim", "acc", "accPr", "eqArr", "nor", "sty", "type", "ctrlPr", "lit", "scr", "mcs", "mc", "mcPr", "count", "mcJc", "grow", "shp", "eqArrPr", "maxDist", "objDist", "baseJc", "rSp", "rSpRule", "ins", "del", "rPrChange"]);
-  const w = (e: Element): boolean => { if (e.namespaceURI === NS_M || e.prefix === "m") { if (!known.has(loc(e))) return false; } else if (loc(e) !== "rPr" && e.prefix !== "w") return false; return Array.from(e.children).every((c) => (c.prefix === "w" ? true : w(c))); };
+  const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const isW = (e: Element) => e.namespaceURI === W_NS || e.prefix === "w";
+  const w = (e: Element): boolean => {
+    if (e.namespaceURI === NS_M || e.prefix === "m") {
+      if (!known.has(loc(e))) return false;
+    } else if (loc(e) !== "rPr" && !isW(e)) return false;
+    return Array.from(e.children).every((c) => (isW(c) ? true : w(c)));
+  };
   return w(el);
 }
 

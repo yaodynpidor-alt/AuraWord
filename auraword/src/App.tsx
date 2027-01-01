@@ -47,7 +47,7 @@ import { mailStore, renderMergeHtml, type MailDataset } from "./mailings";
 import { buildControlHtml, syncXmlToEditor, xmlStore, type ControlKind } from "./developer";
 import { applyFullTheme, designStore, injectDocStyleSet } from "./designThemes";
 import { normalStore, optionsStore, encryptDocumentJson, decryptDocumentJson, type DocTemplate, type ProtectionState, type WordOptions } from "./docStore";
-import { exportHtmlBlob, exportTxtBlob, htmlToRtf, rtfToHtml, htmlToOdtBlob, odtToHtml, docBufferToHtml, pdfBufferToHtml, exportVisualPdf, type TextEncoding } from "./converters";
+import { exportHtmlBlob, exportTxtBlob, htmlToRtf, rtfToHtmlWithMeta, htmlToOdtBlob, odtToHtml, docBufferToHtmlWithMeta, detectBinaryDocFormat, pdfBufferToHtml, exportVisualPdf, type TextEncoding } from "./converters";
 import { DEFAULT_NOTE_OPTS, updateAllDocumentFields, type CiteStyle, type NoteOptions } from "./references";
 import { AutoCorrectModal } from "./autocorrect";
 import { applyDocTheme, applyThemeFontsCss, loadDocThemeId } from "./fonts";
@@ -1056,14 +1056,17 @@ export default function App() {
       let html = "";
       let kept: KeptPackage | null = null, cms: Comment[] | undefined;
       let pg: Partial<PageSettings> | undefined, hfo: HFState | undefined, pr: Partial<DocProps> | undefined;
-      const isDocx = /\.(docx|dotx|dotm)$/i.test(f.name);
+      const isDocxExt = /\.(docx|docm|dotx|dotm)$/i.test(f.name);
       const isEnc = /\.awenc$/i.test(f.name);
       const isRtf = /\.rtf$/i.test(f.name);
-      const isOdt = /\.odt$/i.test(f.name);
-      const isDocBin = /\.doc$/i.test(f.name);
+      const isOdt = /\.(odt|ott)$/i.test(f.name);
+      const isDocBin = /\.(doc|wps|wpt)$/i.test(f.name);
       const isPdf = /\.pdf$/i.test(f.name);
+      let isDocx = isDocxExt;
       let isFallback = false;
       let fallbackReason = "";
+      let importWarnings: string[] = [];
+      let detFormat: string | null = null;
       if (isEnc) {
         const pwRes = await ask("Расшифровка документа", [{ key: "pw", label: "Пароль на открытие", type: "text" }], "Открыть");
         if (!pwRes?.pw) return;
@@ -1072,7 +1075,59 @@ export default function App() {
         resetTo({ html: snap.html, title: snap.title, page: snap.page as Partial<PageSettings>, hf: snap.hf, props: snap.props, comments: snap.comments as Comment[], path: null });
         toast("Зашифрованный документ успешно открыт");
         return;
-      } else if (isDocx) {
+      } else if (isDocBin) {
+        const ab = await f.arrayBuffer();
+        const kind = detectBinaryDocFormat(ab);
+        detFormat = kind;
+        if (kind === "ooxml") {
+          isDocx = true;
+          const r = await readDocx(ab);
+          html = r.html;
+          isFallback = r.fallback === "mammoth";
+          fallbackReason = r.fallbackReason ?? "";
+          if (r.page) {
+            const matched = r.page.w && r.page.h ? matchPageSize(r.page.w, r.page.h, r.page.landscape) : { size: "A4" as const, landscape: r.page.landscape };
+            pg = {
+              size: matched.size,
+              landscape: matched.landscape,
+              ...(matched.customCm ? { customCm: matched.customCm } : {}),
+              ...(r.page.columns ? { columns: r.page.columns } : {}),
+              ...(r.page.colWidthsCm ? { colWidthsCm: r.page.colWidthsCm } : {}),
+              ...(r.page.colSpacingCm ? { colSpacingCm: r.page.colSpacingCm } : {}),
+              ...(r.page.colSep ? { colSep: true } : {}),
+              ...(r.page.color ? { color: r.page.color } : {}),
+              ...(r.page.borders ? { borders: true } : {}),
+              ...(r.page.pageBorderCfg ? { pageBorderCfg: r.page.pageBorderCfg } : {}),
+              ...(r.page.lineNumbers ? { lineNumbers: true } : {}),
+              ...(r.page.lineNumRestart ? { lineNumRestart: r.page.lineNumRestart } : {}),
+              ...(r.page.lineNumCountBy ? { lineNumCountBy: r.page.lineNumCountBy } : {}),
+              ...(r.page.lineNumDistCm ? { lineNumDistCm: r.page.lineNumDistCm } : {}),
+              ...(r.page.pageNumStart !== undefined ? { pageNumStart: r.page.pageNumStart } : {}),
+              ...(r.page.gutter ? { gutter: r.page.gutter } : {}),
+              ...(r.page.mirrorMargins ? { mirrorMargins: true } : {}),
+              ...(r.page.titlePg ? { titlePg: true } : {}),
+              ...(r.page.evenOddHeaders ? { evenOddHeaders: true } : {}),
+              ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}),
+            };
+          }
+          hfo = {
+            header: r.header ?? "",
+            footer: r.footer ?? "",
+            ...(r.headerFirst ? { firstHeader: r.headerFirst } : {}),
+            ...(r.footerFirst ? { firstFooter: r.footerFirst } : {}),
+            ...(r.headerEven ? { evenHeader: r.headerEven } : {}),
+            ...(r.footerEven ? { evenFooter: r.footerEven } : {}),
+          };
+          pr = r.props;
+          kept = r.kept ?? null;
+          cms = r.comments;
+          importWarnings.push(`Файл ${f.name} содержит OOXML-пакет; сохранение запишет копию в формате .docx.`);
+        } else {
+          const conv = docBufferToHtmlWithMeta(ab);
+          html = conv.kind === "html" ? sanitizeExternal(conv.html) : sanitizeInternal(conv.html);
+          importWarnings.push(...conv.warnings);
+        }
+      } else if (isDocxExt) {
         const r = await readDocx(await f.arrayBuffer());
         html = r.html;
         isFallback = r.fallback === "mammoth";
@@ -1113,25 +1168,28 @@ export default function App() {
         pr = r.props;
         kept = r.kept ?? null;
         cms = r.comments;
+        if (/\.docm$/i.test(f.name)) importWarnings.push("Файл .docm содержит макросы: AuraWord сохраняет документ без макросов в .docx (привязка к исходному файлу снята).");
         if (r.native && r.unsupported) toast(`Открыто; объектов без поддержки (формулы, надписи, сноски и т. п.): ${r.unsupported}`);
         else if (r.warnings && !isFallback) toast(`Открыто с предупреждениями: ${r.warnings} (часть форматирования может быть утрачена)`);
         else if (r.smartarts) toast(`Открыт файл; SmartArt импортирован как редактируемые объекты: ${r.smartarts}`);
       } else if (isRtf) {
-        html = sanitizeExternal(rtfToHtml(await f.text()));
+        const rr = rtfToHtmlWithMeta(await f.text());
+        html = sanitizeInternal(rr.html);
+        importWarnings.push(...rr.warnings);
       } else if (isOdt) {
         const odt = await odtToHtml(await f.arrayBuffer());
-        html = sanitizeExternal(odt.html);
+        html = sanitizeInternal(odt.html);
         if (odt.title) pr = { title: odt.title };
-      } else if (isDocBin) {
-        html = sanitizeExternal(docBufferToHtml(await f.arrayBuffer()));
+        if (odt.warnings?.length) importWarnings.push(...odt.warnings);
       } else if (isPdf) {
         html = sanitizeExternal(pdfBufferToHtml(await f.arrayBuffer()));
+        importWarnings.push("Импорт PDF выполняет упрощённое извлечение текста из открытых потоков. Вёрстка, таблицы и изображения не восстанавливаются.");
       } else if (/\.html?$/i.test(f.name)) {
         html = sanitizeExternal(await f.text()); // allowlist sanitizer: scripts, handlers, javascript: URLs, SVG, forms, embeds never reach the editor
       } else html = (await f.text()).split(/\r?\n/).map((l) => `<p>${l ? esc(l) : "<br>"}</p>`).join("");
       const name = f.name.replace(/\.[^.]+$/, "");
-      // When falling back to lossy Mammoth import, detach path/handle so Save forces Save As and cannot overwrite the original .docx.
-      const saveTarget = isDocx && !isFallback && !/\.(dotx|dotm)$/i.test(f.name);
+      // Detach path/handle for templates, macro-enabled .docm, non-DOCX formats, and lossy fallback imports so Save cannot overwrite the original file.
+      const saveTarget = isDocxExt && !isFallback && !/\.(docm|dotx|dotm)$/i.test(f.name) && detFormat !== "ooxml";
       resetTo({ html, title: name, page: pg, hf: hfo, props: { ...(pr ?? {}), title: pr?.title ?? "" }, path: saveTarget ? path : null, handle: saveTarget ? handle : null, kept: isFallback ? null : kept, comments: cms });
       if (!isDocx && wordOptions.trust.protectedViewExternal) {
         setProtection({ readOnly: true, finalized: false, protectedView: true, protectedReason: `Файл ${f.name} открыт из внешнего формата в защищённом просмотре.` });
@@ -1141,15 +1199,19 @@ export default function App() {
       if (isFallback) {
         info("Импорт выполнен в упрощённом режиме", <div><p>Нативный парсер DOCX не смог прочитать этот файл ({fallbackReason || "неподдерживаемая структура"}).</p><p className="mt-2 text-[#616161]">Документ открыт через резервный импорт (часть разметки, полей или колонтитулов могла быть утрачена). Привязка к исходному файлу снята, чтобы вы случайно не перезаписали оригинал: используйте «Сохранить как».</p></div>);
       } else if (kept?.lost.length) info("Часть содержимого файла не поддерживается", <div><p>AuraWord не может сохранить: {describeLost(kept.lost)}.</p><p className="mt-2 text-[#616161]">При сохранении этот файл будет записан без перечисленных частей. Сохраните документ под новым именем (Файл ▸ Сохранить как), чтобы не потерять оригинал.</p></div>);
+      else if (importWarnings.length) {
+        info("Предупреждения при импорте " + f.name, <ul className="list-disc pl-5 space-y-1">{importWarnings.map((w, idx) => <li key={idx}>{w}</li>)}</ul>);
+      }
       if (!isDocx) {
         const extImgs = ed.ref.current?.querySelectorAll("img[src^='http'], img[src^='https']")?.length ?? 0;
         if (extImgs > 0) {
           toast(`В импортированном файле найдены внешние изображения (${extImgs}). Автозагрузка отключена для приватности.`);
         }
       }
-      if (path && isDocx && !isFallback) { recents.add(path, f.size); setRecentTick((x) => x + 1); }
+      if (path && saveTarget) { recents.add(path, f.size); setRecentTick((x) => x + 1); }
       if (!isDocx) toast(`Импортировано из ${f.name}. «Сохранить» запишет документ в новый .docx.`);
       else if (isFallback) toast("Открыто в упрощённом режиме: " + f.name);
+      else if (detFormat === "ooxml") toast(`Открыт ${f.name} (OOXML-пакет). «Сохранить» запишет новый .docx.`);
       else toast("Открыт файл " + f.name);
     } catch (e) {
       info("Не удалось открыть файл", <p>{String(e instanceof Error ? e.message : e)}</p>);
@@ -1264,7 +1326,30 @@ export default function App() {
           if (sh.sel.length && !inField) { e.preventDefault(); sh.duplicate(); }
           else if (inEdFocus) { e.preventDefault(); fontDialog(ctx); }
         }
-        else if (k === "k" || e.code === "KeyK") { e.preventDefault(); inEdFocus && ask("Гиперссылка", [{ key: "t", label: "Текст", value: window.getSelection()?.toString() }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); }); }
+        else if (k === "k" || e.code === "KeyK") {
+          e.preventDefault();
+          if (!inEdFocus) return;
+          const sel = window.getSelection();
+          const anchorNode = sel?.anchorNode ?? null;
+          const existingA = (anchorNode?.nodeType === 1 ? anchorNode as Element : anchorNode?.parentElement)?.closest("a[href]") as HTMLAnchorElement | null;
+          const inA = existingA && ed.ref.current?.contains(existingA) ? existingA : null;
+          ask(inA ? "Изменить гиперссылку" : "Гиперссылка", [
+            { key: "t", label: "Текст", value: inA ? (inA.textContent || "") : (sel?.toString() || "") },
+            { key: "u", label: "Адрес", value: inA ? (inA.getAttribute("href") || "https://") : "https://" },
+          ]).then((r) => {
+            if (!r?.u) return;
+            const h = linkHref(r.u);
+            if (!h) { toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; }
+            if (inA) {
+              inA.setAttribute("href", h);
+              inA.setAttribute("rel", "noopener noreferrer");
+              if (r.t) inA.textContent = r.t;
+              ed.bump();
+            } else {
+              ed.insertHTML(`<a href="${esc(h)}" rel="noopener noreferrer">${esc(r.t || r.u)}</a>`);
+            }
+          });
+        }
         else if (e.code === "Equal" && inEdFocus) { e.preventDefault(); ed.exec("subscript"); }
         else if (e.code === "KeyL" && inEdFocus) { e.preventDefault(); ed.exec("justifyLeft"); }
         else if (e.code === "KeyE" && inEdFocus) { e.preventDefault(); ed.exec("justifyCenter"); }
@@ -1428,23 +1513,38 @@ export default function App() {
     insertTextFromFile: () => {
       const inp = document.createElement("input");
       inp.type = "file";
-      inp.accept = ".txt,.md,.html,.htm,.rtf,.odt,.docx";
+      inp.accept = ".txt,.md,.html,.htm,.rtf,.odt,.ott,.docx,.docm,.doc,.wps,.wpt";
       inp.onchange = async () => {
         const f = inp.files?.[0];
         if (!f) return;
         try {
-          if (/\.docx$/i.test(f.name)) {
+          if (/\.(docx|docm)$/i.test(f.name)) {
             const res = await readDocx(await f.arrayBuffer());
             ed.insertHTML(sanitizeInternal(res.html));
-            if (res.comments?.length) toast(`Вставлено из ${f.name} (примечания документа пропущены: ${res.comments.length})`);
-            else toast(`Вставлен текст из ${f.name}`);
-          } else if (/\.odt$/i.test(f.name)) {
+            const notes: string[] = [];
+            if (res.comments?.length) notes.push(`примечания пропущены: ${res.comments.length}`);
+            if (res.unsupported) notes.push(`неподдерживаемых объектов: ${res.unsupported}`);
+            if (res.kept?.lost.length) notes.push(`не сохраняемые части: ${describeLost(res.kept.lost)}`);
+            toast(notes.length ? `Вставлено из ${f.name} (${notes.join("; ")})` : `Вставлен текст из ${f.name}`);
+          } else if (/\.(doc|wps|wpt)$/i.test(f.name)) {
+            const ab = await f.arrayBuffer();
+            if (detectBinaryDocFormat(ab) === "ooxml") {
+              const res = await readDocx(ab);
+              ed.insertHTML(sanitizeInternal(res.html));
+              toast(`Вставлен текст из ${f.name} (OOXML-пакет)`);
+            } else {
+              const conv = docBufferToHtmlWithMeta(ab);
+              ed.insertHTML(conv.kind === "html" ? sanitizeExternal(conv.html) : sanitizeInternal(conv.html));
+              toast(conv.warnings.length ? `Вставлено из ${f.name}: ${conv.warnings[0]}` : `Вставлен текст из ${f.name}`);
+            }
+          } else if (/\.(odt|ott)$/i.test(f.name)) {
             const res = await odtToHtml(await f.arrayBuffer());
             ed.insertHTML(sanitizeInternal(res.html));
-            toast(`Вставлен текст из ${f.name}`);
+            toast(res.warnings?.length ? `Вставлено из ${f.name} (${res.warnings[0]})` : `Вставлен текст из ${f.name}`);
           } else if (/\.rtf$/i.test(f.name)) {
-            ed.insertHTML(sanitizeExternal(rtfToHtml(await f.text())));
-            toast(`Вставлен текст из ${f.name}`);
+            const rr = rtfToHtmlWithMeta(await f.text());
+            ed.insertHTML(sanitizeInternal(rr.html));
+            toast(rr.warnings.length ? `Вставлено из ${f.name} (${rr.warnings[0]})` : `Вставлен текст из ${f.name}`);
           } else if (/\.html?$/i.test(f.name)) {
             ed.insertHTML(sanitizeExternal(await f.text()));
             toast(`Вставлен текст из ${f.name}`);
@@ -1657,7 +1757,7 @@ export default function App() {
       let blob: Blob;
       let ext = fmt === "html-filtered" ? "html" : fmt;
       if (fmt === "rtf") blob = new Blob([htmlToRtf(body)], { type: "application/rtf" });
-      else if (fmt === "odt") blob = await htmlToOdtBlob(body, title, props);
+      else if (fmt === "odt") blob = await htmlToOdtBlob(body, title, props, { page, header: hf.header, footer: hf.footer });
       else if (fmt === "doc") blob = exportHtmlBlob(body, title, { encoding: "utf-8" });
       else if (fmt === "html") blob = exportHtmlBlob(body, title, { encoding: o.encoding });
       else if (fmt === "html-filtered") blob = exportHtmlBlob(body, title, { filtered: true, encoding: o.encoding });

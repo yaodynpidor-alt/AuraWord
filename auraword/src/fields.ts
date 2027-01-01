@@ -67,10 +67,10 @@ export function fieldValue(kind: FieldKind, v: FieldValues, sw?: string | null):
     case "numpages": return formatNumber(v.numpages, sw);
     case "section": return formatNumber(v.section, sw);
     case "sectionpages": return formatNumber(v.sectionpages, sw);
-    case "date": return fmtDate(now);
-    case "time": return fmtTime(now);
-    case "savedate": { const d = v.modified ?? now; return `${fmtDate(d)} ${fmtTime(d)}`; }
-    case "createdate": { const d = v.created ?? now; return `${fmtDate(d)} ${fmtTime(d)}`; }
+    case "date": return sw && /\\@/.test(sw) ? formatCustomDate(now, sw) : fmtDate(now);
+    case "time": return sw && /\\@/.test(sw) ? formatCustomDate(now, sw) : fmtTime(now);
+    case "savedate": { const d = v.modified ?? now; return sw && /\\@/.test(sw) ? formatCustomDate(d, sw) : `${fmtDate(d)} ${fmtTime(d)}`; }
+    case "createdate": { const d = v.created ?? now; return sw && /\\@/.test(sw) ? formatCustomDate(d, sw) : `${fmtDate(d)} ${fmtTime(d)}`; }
     case "filename": return v.filename;
     case "title": return v.title;
     case "author": return v.author;
@@ -150,13 +150,24 @@ export function hfHtmlToOoxml(html: string, v: FieldValues): { xml: string; fiel
     if (n.nodeType !== 1) return "";
     const e = n as HTMLElement, tag = e.localName;
     if (tag === "br") return run("<w:br/>", f);
-    const kind = e.getAttribute("data-field");
-    if (tag === "span" && kind && KINDS.has(kind)) {
-      fields++;
-      const def = BY_KIND.get(kind as FieldKind)!;
-      const sw = e.getAttribute("data-fswitch") ?? "";
-      const base = def.instr + (sw ? " " + sw : "");
-      return fieldRuns(base, fieldValue(kind as FieldKind, v, sw), f);
+    const kind = (e.getAttribute("data-field") || "").trim();
+    if (tag === "span" && kind) {
+      const kl = kind.toLowerCase();
+      const sw = (e.getAttribute("data-fswitch") ?? "").trim();
+      if (KINDS.has(kl)) {
+        fields++;
+        const def = BY_KIND.get(kl as FieldKind)!;
+        const word = def.instr.split(/\s+/)[0];
+        const effSw = sw || defaultFieldSwitch(kl);
+        const base = effSw ? `${word} ${effSw}` : word;
+        return fieldRuns(base, fieldValue(kl as FieldKind, v, effSw), f);
+      }
+      if (kl === "=" || kl === "formula" || EXTENDED_BODY_FIELDS.has(kl)) {
+        fields++;
+        const word = kl === "formula" ? "=" : kind.toUpperCase();
+        const instr = sw ? `${word} ${sw}` : word;
+        return fieldRuns(instr, e.textContent ?? "", f);
+      }
     }
     const g: RunFmt = { ...f };
     if (tag === "b" || tag === "strong") g.b = true;
@@ -204,6 +215,7 @@ const EXTENDED_BODY_FIELDS = new Set([
   "filename", "filesize", "title", "author", "lastsavedby", "subject", "keywords", "comments",
   "numwords", "numchars", "docproperty", "template",
   "ref", "noteref", "styleref", "username", "userinitials", "symbol", "mergefield", "if", "quote", "fillin", "info", "revnum",
+  "hyperlink", "toc", "index", "xe", "toa", "ta", "citation", "bibliography", "advance", "gotobutton", "formula",
 ]);
 export function parseBodyFieldInstr(instr: string): { kind: string; sw: string } | null {
   const t = instr.trim();
@@ -217,12 +229,22 @@ export function parseBodyFieldInstr(instr: string): { kind: string; sw: string }
 }
 const kindOfInstr = (instr: string): { kind: FieldKind; sw: string } | null => {
   const t = instr.trim();
-  for (const [re, k] of FIELD_BY_INSTR) if (re.test(t)) { const m = /\\\*\s*(roman|ROMAN|alphabetic|ALPHABETIC|arabic)/.exec(t); return { kind: k, sw: m && m[1] !== "arabic" ? `\\* ${m[1]}` : "" }; }
+  for (const [re, k] of FIELD_BY_INSTR) {
+    if (re.test(t)) {
+      const rest = t.replace(re, "").trim();
+      const parts: string[] = [];
+      const dt = /\\@\s*"[^"]*"/.exec(rest);
+      if (dt) parts.push(dt[0]);
+      const fmt = /\\\*\s*(roman|ROMAN|alphabetic|ALPHABETIC|arabic|Upper|Lower|FirstCap|Caps)/i.exec(rest);
+      if (fmt && fmt[1].toLowerCase() !== "arabic") parts.push(`\\* ${fmt[1]}`);
+      return { kind: k, sw: parts.join(" ") };
+    }
+  }
   return null;
 };
 const JC_CSS: Record<string, string> = { center: "center", right: "right", end: "right", both: "justify", left: "left", start: "left" };
 
-/** header/footer XML → editor HTML. Complex fields and fldSimple become data-field spans; unknown fields keep their cached text. */
+/** header/footer XML → editor HTML. Complex fields (including nested fields) and fldSimple become data-field spans; unknown fields keep their cached text. */
 export function hfOoxmlToHtml(xml: string): { html: string; fields: number } {
   const d = new DOMParser().parseFromString(xml, "application/xml");
   let fields = 0;
@@ -230,12 +252,17 @@ export function hfOoxmlToHtml(xml: string): { html: string; fields: number } {
   const out: string[] = [];
   for (const p of paras) {
     let html = "";
-    // state machine for complex fields
-    let depth = 0, instr = "", phase: "none" | "instr" | "result" = "none", cached = "";
+    const fstack: Array<{ instr: string; phase: "instr" | "result"; cached: string }> = [];
+    const curField = () => (fstack.length ? fstack[fstack.length - 1] : null);
     const flushField = () => {
-      const k = kindOfInstr(instr);
-      if (k) { fields++; html += fieldSpan(k.kind, cached, k.sw); } else html += esc(cached);
-      instr = ""; cached = ""; phase = "none";
+      const top = fstack.pop();
+      if (!top) return;
+      const k = kindOfInstr(top.instr);
+      const rendered = k ? (fields++, fieldSpan(k.kind, top.cached, k.sw)) : esc(top.cached);
+      const parent = curField();
+      if (!parent) html += rendered;
+      else if (parent.phase === "result") parent.cached += top.cached;
+      else parent.instr += top.cached;
     };
     const emitRun = (r: Element) => {
       const rp = Array.from(r.children).find((c) => c.localName === "rPr");
@@ -244,17 +271,29 @@ export function hfOoxmlToHtml(xml: string): { html: string; fields: number } {
       const szE = rp && Array.from(rp.children).find((c) => c.localName === "sz");
       let txt = "";
       for (const c of Array.from(r.children)) {
+        const active = curField();
         if (c.localName === "fldChar") {
           const t = wattr(c, "fldCharType");
-          if (t === "begin") { depth++; instr = ""; cached = ""; phase = "instr"; }
-          else if (t === "separate") phase = "result";
-          else if (t === "end") { if (depth > 0) { depth--; flushField(); } }
-        } else if (c.localName === "instrText") { if (phase === "instr") instr += c.textContent ?? ""; }
-        else if (c.localName === "t") { if (phase === "instr") continue; txt += esc(c.textContent ?? ""); if (phase === "result") cached += c.textContent ?? ""; }
-        else if (c.localName === "tab") txt += "\t";
-        else if (c.localName === "br") txt += "<br>";
+          if (t === "begin") fstack.push({ instr: "", phase: "instr", cached: "" });
+          else if (t === "separate") { if (active) active.phase = "result"; }
+          else if (t === "end") flushField();
+        } else if (c.localName === "instrText") {
+          if (active && active.phase === "instr") active.instr += c.textContent ?? "";
+        } else if (c.localName === "t") {
+          const raw = c.textContent ?? "";
+          if (active) {
+            if (active.phase === "result") active.cached += raw;
+          } else {
+            txt += esc(raw);
+          }
+        } else if (c.localName === "tab") {
+          if (active && active.phase === "result") active.cached += "\t";
+          else if (!active) txt += "\t";
+        } else if (c.localName === "br") {
+          if (!active) txt += "<br>";
+        }
       }
-      if (phase === "result" || !txt) return;
+      if (!txt) return;
       let s = txt;
       if (on("u") || (rp && Array.from(rp.children).some((c) => c.localName === "u" && wattr(c, "val") !== "none"))) s = `<u>${s}</u>`;
       if (on("i")) s = `<i>${s}</i>`;
@@ -275,6 +314,7 @@ export function hfOoxmlToHtml(xml: string): { html: string; fields: number } {
       }
     };
     walk(p);
+    while (fstack.length) flushField();
     const ppr = Array.from(p.children).find((c) => c.localName === "pPr");
     const jc = ppr && Array.from(ppr.children).find((c) => c.localName === "jc");
     const al = JC_CSS[wattr(jc, "val") ?? ""];

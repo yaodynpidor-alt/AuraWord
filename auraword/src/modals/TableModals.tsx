@@ -54,8 +54,8 @@ export function InsertTableModal({ c, onClose }: { c: AppCtx; onClose: () => voi
     const cg = `<colgroup>${Array.from({ length: cN }, () => `<col style="width:${wPct}%">`).join("")}</colgroup>`;
     const tblStyle = fit === "content" ? "width:auto;table-layout:auto" : fit === "fixed" ? "width:100%;table-layout:fixed" : "width:100%";
     const thead = hdr ? `<thead><tr>${Array.from({ length: cN }, (_, i) => `<th>Заголовок ${i + 1}</th>`).join("")}</tr></thead>` : "";
-    const bodyRows = Math.max(1, hdr ? rN - 1 : rN);
-    const tbody = `<tbody>${Array.from({ length: bodyRows }, () => `<tr>${Array.from({ length: cN }, () => `<td><br></td>`).join("")}</tr>`).join("")}</tbody>`;
+    const bodyRows = hdr ? Math.max(0, rN - 1) : rN;
+    const tbody = bodyRows > 0 ? `<tbody>${Array.from({ length: bodyRows }, () => `<tr>${Array.from({ length: cN }, () => `<td><br></td>`).join("")}</tr>`).join("")}</tbody>` : "";
     const cls = ["wt", preset, hdr ? "opt-hdr" : ""].filter(Boolean).join(" ");
     c.ed.insertHTML(`<table class="${cls}" style="${tblStyle}">${cg}${thead}${tbody}</table><p><br></p>`);
     onClose();
@@ -217,7 +217,10 @@ export function TablePropsModal({ c, onClose }: { c: AppCtx; onClose: () => void
         const tb = table.tBodies[0] ?? table.appendChild(document.createElement("tbody"));
         Array.from(row.cells).forEach((el) => { const n = document.createElement("td"); Array.from(el.attributes).forEach((a) => n.setAttribute(a.name, a.value)); n.innerHTML = el.innerHTML; el.replaceWith(n); });
         tb.insertBefore(row, tb.firstChild);
-        if (!table.tHead?.rows.length) table.tHead?.remove();
+        if (!table.tHead?.rows.length) {
+          table.tHead?.remove();
+          table.classList.remove("opt-hdr");
+        }
       }
 
       if (colW.trim()) {
@@ -233,7 +236,11 @@ export function TablePropsModal({ c, onClose }: { c: AppCtx; onClose: () => void
 
       cell.style.backgroundColor = cellBg.trim() ? cellBg : "";
       cell.style.verticalAlign = cellVa;
-      cell.style.padding = Math.max(0, cellPad) + "px";
+      const curPad = (cell.style.padding || "").trim();
+      const nextPad = Math.max(0, cellPad) + "px";
+      if (!curPad || !/\s/.test(curPad) || parseFloat(curPad) !== cellPad) {
+        cell.style.padding = nextPad;
+      }
     });
     c.toast("Свойства таблицы применены");
     onClose();

@@ -96,37 +96,60 @@ export function tableOp(c: AppCtx, op: string) {
       break;
     case "merge": {
       const sel = cellsOfSelection();
+      const grid = buildCellGrid(table);
       if (sel.length > 1) {
-        const rows = new Set(sel.map((x) => (x.parentElement as HTMLTableRowElement).rowIndex));
-        const first = sel[0];
-        const extras = sel.slice(1);
-        const contents = extras.map((x) => x.innerHTML.trim()).filter((h) => h && h !== "<br>");
-        if (rows.size === 1) {
-          first.colSpan = sel.reduce((s, x) => s + (x.colSpan || 1), 0);
-        } else {
-          const perRow = new Map<number, number>();
-          sel.forEach((x) => {
-            const ri = (x.parentElement as HTMLTableRowElement).rowIndex;
-            perRow.set(ri, (perRow.get(ri) || 0) + (x.colSpan || 1));
-          });
-          first.colSpan = Math.max(...perRow.values());
-          first.rowSpan = rows.size;
+        const coords = sel.map((x) => grid.byCell.get(x)).filter((p): p is NonNullable<typeof p> => !!p);
+        if (!coords.length) break;
+        let minR = Math.min(...coords.map((p) => p.r0));
+        let maxR = Math.max(...coords.map((p) => p.r1));
+        let minC = Math.min(...coords.map((p) => p.c0));
+        let maxC = Math.max(...coords.map((p) => p.c1));
+        // Expand bounding box until all overlapping merged cells are cleanly contained
+        let expanded = true;
+        const included = new Set<HTMLTableCellElement>();
+        while (expanded) {
+          expanded = false;
+          for (const [el, p] of grid.byCell.entries()) {
+            const overlaps = p.r0 <= maxR && p.r1 >= minR && p.c0 <= maxC && p.c1 >= minC;
+            if (overlaps && !included.has(el)) {
+              included.add(el);
+              if (p.r0 < minR) { minR = p.r0; expanded = true; }
+              if (p.r1 > maxR) { maxR = p.r1; expanded = true; }
+              if (p.c0 < minC) { minC = p.c0; expanded = true; }
+              if (p.c1 > maxC) { maxC = p.c1; expanded = true; }
+            }
+          }
         }
+        const ordered = Array.from(included).sort((a, b) => {
+          const pa = grid.byCell.get(a)!, pb = grid.byCell.get(b)!;
+          return pa.r0 !== pb.r0 ? pa.r0 - pb.r0 : pa.c0 - pb.c0;
+        });
+        const first = ordered[0];
+        const extras = ordered.slice(1);
+        const contents = extras.map((x) => x.innerHTML.trim()).filter((h) => h && h !== "<br>");
+        first.colSpan = maxC - minC + 1;
+        first.rowSpan = maxR - minR + 1;
         if (contents.length) {
           const base = first.innerHTML.trim();
           first.innerHTML = (base && base !== "<br>" ? base + "<br>" : "") + contents.join("<br>");
         }
         extras.forEach((x) => x.remove());
+        focusCell(first);
         break;
       }
-      const next = cell.nextElementSibling as HTMLTableCellElement | null;
-      if (!next) return c.toast("Выделите несколько ячеек или убедитесь, что справа есть ячейка");
+      const pos = grid.byCell.get(cell);
+      if (!pos) break;
+      const np = grid.list.find((p) => p.r0 <= pos.r0 && p.r1 >= pos.r0 && p.c0 === pos.c1 + 1);
+      const next = np?.cell;
+      if (!next || !np || next === cell) return c.toast("Выделите несколько ячеек или убедитесь, что справа есть ячейка");
+      if (np.r0 !== pos.r0 || np.r1 !== pos.r1) return c.toast("Ячейка справа имеет другую высоту. Выделите прямоугольный диапазон ячеек.");
       cell.colSpan = (cell.colSpan || 1) + (next.colSpan || 1);
       if (next.textContent?.trim()) {
         const base = cell.innerHTML.trim();
         cell.innerHTML = (base && base !== "<br>" ? base + " " : "") + next.innerHTML;
       }
       next.remove();
+      focusCell(cell);
       break;
     }
     case "split": {
@@ -768,8 +791,20 @@ function pickFile(accept: string, cb: (f: File) => void) {
 function Insert({ c }: { c: AppCtx }) {
   const { ed } = c;
   const insertImageFile = (f: File) => {
+    if (!f.type.startsWith("image/") && !/\.(png|jpe?g|gif|bmp|webp|svg)$/i.test(f.name)) {
+      c.toast("Выберите файл изображения (PNG, JPEG, GIF, BMP, WebP или SVG)");
+      return;
+    }
     const r = new FileReader();
-    r.onload = () => ed.insertHTML(`<img src="${r.result}" alt="${esc(f.name)}" style="max-width:100%">`);
+    r.onload = () => {
+      const src = String(r.result || "");
+      if (!safeUrl(src, "img", true)) {
+        c.toast("Недопустимый формат изображения");
+        return;
+      }
+      ed.insertHTML(`<img src="${esc(src)}" alt="${esc(f.name)}" style="max-width:100%">`);
+    };
+    r.onerror = () => c.toast("Не удалось прочитать файл изображения");
     r.readAsDataURL(f);
   };
   const pageBreak = () => ed.insertHTML('<div class="pgbrk" contenteditable="false"><span>Разрыв страницы</span></div><p><br></p>');
@@ -785,7 +820,7 @@ function Insert({ c }: { c: AppCtx }) {
           {(close) => (
             <div style={{ width: 238 }}>
               <MenuItem icon="picture" label="Это устройство…" onClick={() => { close(); pickFile("image/*", insertImageFile); }} />
-              <MenuItem icon="link" label="По URL-адресу…" onClick={() => { close(); c.ask("Рисунок по URL", [{ key: "u", label: "Адрес изображения" }, { key: "a", label: "Описание (alt)", value: "" }]).then((r) => { if (!r?.u) return; const u = r.u.trim(); if (!safeUrl(u, "img", false)) { c.toast("Недопустимый URL изображения: разрешены http(s) и растровые data:image"); return; } ed.insertHTML(`<img src="${esc(u)}" alt="${esc((r.a || "").trim())}" style="max-width:100%">`); }); }} />
+              <MenuItem icon="link" label="По URL-адресу…" onClick={() => { close(); c.ask("Рисунок по URL", [{ key: "u", label: "Адрес изображения" }, { key: "a", label: "Описание (alt)", value: "" }]).then((r) => { if (!r?.u) return; const u = r.u.trim(); if (!safeUrl(u, "img", false)) { c.toast("Недопустимый URL изображения: разрешены http(s) и растровые data:image"); return; } ed.insertHTML(`<img src="${esc(u)}" alt="${esc((r.a || "").trim())}" style="max-width:100%">`); if (/^https?:/i.test(u)) c.toast("Внешний рисунок будет встроен в DOCX при сохранении (если сервер разрешает CORS)"); }); }} />
             </div>
           )}
         </Pop>
@@ -814,7 +849,7 @@ function Insert({ c }: { c: AppCtx }) {
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="link" label="Ссылка" chev onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 238 }}>
-              <MenuItem icon="link" label="Вставить ссылку…" hint="Ctrl+K" onClick={() => { close(); c.ask("Гиперссылка", [{ key: "t", label: "Отображаемый текст", value: window.getSelection()?.toString() || "" }, { key: "u", label: "Адрес", value: "https://" }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { c.toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); }); }} />
+              <MenuItem icon="link" label="Вставить ссылку…" hint="Ctrl+K" onClick={() => { close(); const s = window.getSelection(); const anchorEl = s?.anchorNode ? (s.anchorNode.nodeType === 1 ? (s.anchorNode as Element) : s.anchorNode.parentElement)?.closest("a[href]:not([data-bm])") as HTMLAnchorElement | null : null; const initText = anchorEl ? (anchorEl.textContent || "") : (s?.toString() || ""); const initUrl = anchorEl ? (anchorEl.getAttribute("href") || "https://") : "https://"; c.ask(anchorEl ? "Изменить гиперссылку" : "Гиперссылка", [{ key: "t", label: "Отображаемый текст", value: initText }, { key: "u", label: "Адрес", value: initUrl }]).then((r) => { if (!r?.u) return; const h = linkHref(r.u); if (!h) { c.toast("Недопустимый адрес ссылки: разрешены http(s), mailto, tel и внутренние #ссылки"); return; } if (anchorEl && ed.ref.current?.contains(anchorEl)) { anchorEl.setAttribute("href", h); if (r.t) anchorEl.textContent = r.t; ed.bump(); } else { ed.insertHTML(`<a href="${esc(h)}">${esc(r.t || r.u)}</a>`); } }); }} />
               <MenuItem icon="close" label="Удалить ссылку" onClick={() => { ed.exec("unlink"); close(); }} />
             </div>
           )}
@@ -829,8 +864,8 @@ function Insert({ c }: { c: AppCtx }) {
               <div style={{ width: 238 }}>
                 <MenuItem icon="plus" label="Добавить закладку…" onClick={() => { close(); c.ask("Закладка", [{ key: "n", label: "Имя закладки" }]).then((r) => { if (!r?.n) return; const raw = r.n.trim().replace(/[^\p{L}\p{N}_]/gu, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, ""); if (!raw) { c.toast("Недопустимое имя закладки"); return; } const clean = (/^[\p{L}_]/u.test(raw) ? raw : "_" + raw).slice(0, 40); const exists = Array.from(ed.ref.current?.querySelectorAll<HTMLElement>("a[data-bm]") ?? []).some((el) => (el.dataset.bm || "").toLowerCase() === clean.toLowerCase()); if (exists) { c.toast(`Закладка «${clean}» уже существует`); return; } ed.insertHTML(`<a data-bm="${esc(clean)}" id="bm-${esc(clean)}" class="bm">\u200b</a>`); }); }} />
                 {bms.length > 0 && <MenuSep />}
-                {bms.map((b) => (
-                  <div key={b.id} className="bm-row">
+                {bms.map((b, idx) => (
+                  <div key={b.id || `${b.dataset.bm || "bm"}-${idx}`} className="bm-row">
                     <MenuItem icon="bookmark" label={b.dataset.bm} onClick={() => { b.scrollIntoView({ block: "center" }); close(); }} />
                     <button
                       type="button"

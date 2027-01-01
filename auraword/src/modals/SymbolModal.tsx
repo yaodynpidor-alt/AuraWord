@@ -146,14 +146,20 @@ export function SymbolModal({ ctx, initialTab = "symbols", onClose }: { ctx: App
     } else {
       ed.exec("insertText", ch);
     }
+    ed.bump();
     setRecent(pushRecentSymbol(ch));
   };
 
   const insertFromCode = () => {
     const cleaned = codeInput.trim().replace(/^u\+|^0x/i, "");
     const cp = parseInt(cleaned, codeBase === "hex" ? 16 : 10);
-    if (!Number.isFinite(cp) || cp < 1 || cp > 0x10ffff) {
-      ctx.toast("Некорректный код символа Unicode");
+    const isXmlLegal =
+      cp === 0x9 || cp === 0xa || cp === 0xd ||
+      (cp >= 0x20 && cp <= 0xd7ff) ||
+      (cp >= 0xe000 && cp <= 0xfffd) ||
+      (cp >= 0x10000 && cp <= 0x10ffff);
+    if (!Number.isFinite(cp) || !isXmlLegal) {
+      ctx.toast("Недопустимый код символа (управляющие коды XML 1.0, суррогаты и не-символы запрещены)");
       return;
     }
     const ch = String.fromCodePoint(cp);

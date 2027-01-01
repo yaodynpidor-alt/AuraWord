@@ -9,6 +9,7 @@ import { eqSpanFromAst } from "./math/equation";
 import { hfOoxmlToHtml, parseBodyFieldInstr } from "./fields";
 import { readProps, type DocProps } from "./docProps";
 import { captureDrawing } from "./drawingKeep";
+import { parseChartXml, renderChartSvg, type ChartData } from "./chartOoxml";
 
 export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string, themeXml?: string) => Promise<string | null> }
 export interface ReadResult {
@@ -153,8 +154,13 @@ function parseWmlBorderEl(e: Element | undefined, theme: Record<string, string>)
   return { none: false, css: `${pt}pt ${st} ${col}`, val: v, sz: safeSz, color: col };
 }
 const safeHref = (url: string): string => {
-  const s = url.trim();
-  if (/^(javascript|vbscript|data):/i.test(s)) return "";
+  // eslint-disable-next-line no-control-regex
+  const s = url.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if (!s) return "";
+  if (s.startsWith("#")) return s;
+  if (/^(https?:|mailto:|tel:)/i.test(s)) return s;
+  // Block dangerous or OS-executable schemes; allow only schemeless relative paths
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return "";
   return s;
 };
 
@@ -461,8 +467,20 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const id = b.getAttributeNS(NSW.r, "embed") ?? b.getAttribute("r:embed"); if (!id || imgData.has(id) || !rels[id]) continue;
     const f = zip.file(partPath(rels[id].target)); if (!f) continue;
     const ext = rels[id].target.split(".").pop()!.toLowerCase();
-    const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : ext === "svg" ? "image/svg+xml" : "";
+    const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : ext === "webp" ? "image/webp" : ext === "svg" ? "image/svg+xml" : "";
     if (mime) imgData.set(id, `data:${mime};base64,${await f.async("base64")}`);
+  }
+  const chartDataMap = new Map<string, ChartData>();
+  for (const chRef of Array.from(doc.getElementsByTagName("*"))) {
+    if (chRef.localName !== "chart") continue;
+    const id = chRef.getAttributeNS(NSW.r, "id") ?? chRef.getAttribute("r:id");
+    if (!id || chartDataMap.has(id) || !rels[id]) continue;
+    const f = zip.file(partPath(rels[id].target));
+    if (!f) continue;
+    try {
+      const parsed = parseChartXml(await f.async("string"));
+      if (parsed) chartDataMap.set(id, parsed);
+    } catch { /* unsupported chart stays opaque */ }
   }
   const saHtml = new Map<Element, string>();
   if (hooks.smartArt) {
@@ -599,6 +617,92 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     return has;
   };
 
+  const drawingChartHtml = (d: Element): string | null => {
+    const chRef = Array.from(d.getElementsByTagName("*")).find((e) => e.localName === "chart");
+    if (!chRef) return null;
+    const id = chRef.getAttributeNS(NSW.r, "id") ?? chRef.getAttribute("r:id");
+    const cData = id ? chartDataMap.get(id) : undefined;
+    if (!cData) return null;
+    const ext = d.getElementsByTagNameNS(NSW.wp, "extent")[0];
+    const wpx = ext ? Math.round(+(ext.getAttribute("cx") ?? 0) / 9525) : 540;
+    const hpx = ext ? Math.round(+(ext.getAttribute("cy") ?? 0) / 9525) : 300;
+    const W = Math.max(180, wpx || 540), H = Math.max(120, hpx || 300);
+    const jsonAttr = escA(JSON.stringify(cData));
+    return `<div class="aw-chart" data-chart="${jsonAttr}" contenteditable="false" style="margin:8px 0;text-align:center;width:${W}px">${renderChartSvg(cData, W, H)}</div>`;
+  };
+  const drawingImgHtml = (d: Element): string | null => {
+    const blip = d.getElementsByTagNameNS(NSW.a, "blip")[0];
+    const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
+    const src = id ? imgData.get(id) : undefined;
+    if (!src) return null;
+    const ext = d.getElementsByTagNameNS(NSW.wp, "extent")[0];
+    const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
+    const wpx = ext ? Math.round(+(ext.getAttribute("cx") ?? 0) / 9525) : 0;
+    const hpx = ext ? Math.round(+(ext.getAttribute("cy") ?? 0) / 9525) : 0;
+    stats.images++;
+    const anchorEl = d.getElementsByTagNameNS(NSW.wp, "anchor")[0];
+    const extraAttrs: string[] = [];
+    const imgCss: string[] = [];
+    if (wpx) { imgCss.push(`width:${wpx}px`); imgCss.push(`height:${hpx}px`); }
+    // Import crop (a:srcRect) and basic blip effects (alphaModFix, grayscl, lum)
+    const blipFill = d.getElementsByTagNameNS(NSW.pic, "blipFill")[0] ?? Array.from(d.getElementsByTagName("*")).find((e) => e.localName === "blipFill");
+    const srcRect = blipFill ? Array.from(blipFill.children).find((e) => e.localName === "srcRect") : undefined;
+    if (srcRect) {
+      const pct = (n: string) => Math.max(0, Math.min(99, Math.round((+(srcRect.getAttribute(n) ?? 0) / 1000) * 10) / 10));
+      const t = pct("t"), r = pct("r"), b = pct("b"), l = pct("l");
+      if (t || r || b || l) imgCss.push(`clip-path:inset(${t}% ${r}% ${b}% ${l}%)`);
+    }
+    const fltParts: string[] = [];
+    const alphaFix = Array.from(blip.children).find((e) => e.localName === "alphaModFix");
+    if (alphaFix) {
+      const amt = +(alphaFix.getAttribute("amt") ?? 100000);
+      if (Number.isFinite(amt) && amt >= 0 && amt < 99500) imgCss.push(`opacity:${(amt / 100000).toFixed(2)}`);
+    }
+    if (Array.from(blip.children).some((e) => e.localName === "grayscl")) fltParts.push("grayscale(100%)");
+    const lum = Array.from(blip.children).find((e) => e.localName === "lum");
+    if (lum) {
+      const bv = +(lum.getAttribute("bright") ?? 0);
+      const cv = +(lum.getAttribute("contrast") ?? 0);
+      if (Number.isFinite(bv) && bv !== 0) fltParts.push(`brightness(${Math.max(10, Math.min(300, Math.round(100 + bv / 1000)))}%)`);
+      if (Number.isFinite(cv) && cv !== 0) fltParts.push(`contrast(${Math.max(10, Math.min(300, Math.round(100 + cv / 1000)))}%)`);
+    }
+    if (fltParts.length) imgCss.push(`filter:${fltParts.join(" ")}`);
+    if (anchorEl) {
+      const behindDoc = anchorEl.getAttribute("behindDoc") === "1";
+      const hasSquare = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapSquare").length > 0;
+      const hasTight = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTight").length > 0;
+      const hasThrough = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapThrough").length > 0;
+      const hasTopBottom = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTopAndBottom").length > 0;
+      const hasNone = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapNone").length > 0;
+      const wrapMode = hasThrough ? "through" : hasTopBottom ? "topBottom" : hasTight ? "tight" : hasSquare ? "square" : hasNone ? (behindDoc ? "behind" : "infront") : "square";
+      extraAttrs.push(`data-wrap="${wrapMode}"`);
+      const posH = anchorEl.getElementsByTagNameNS(NSW.wp, "positionH")[0];
+      const alEl = posH?.getElementsByTagNameNS(NSW.wp, "align")[0];
+      const poH = posH?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+      if (alEl?.textContent) {
+        const al = alEl.textContent.trim();
+        if (al === "left" || al === "right" || al === "center") {
+          extraAttrs.push(`data-align-h="${al}"`);
+          if (al === "left" || al === "right") imgCss.push(`float:${al}`);
+        }
+      } else if (poH?.textContent) {
+        extraAttrs.push(`data-pos-x="${Math.round(+poH.textContent / 9525)}"`);
+      }
+      const posV = anchorEl.getElementsByTagNameNS(NSW.wp, "positionV")[0];
+      const poV = posV?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
+      if (poV?.textContent) extraAttrs.push(`data-pos-y="${Math.round(+poV.textContent / 9525)}"`);
+    }
+    const hostEl = anchorEl ?? d.getElementsByTagNameNS(NSW.wp, "inline")[0];
+    if (hostEl) {
+      const attr = (n: string) => new RegExp(`${n}="([^"]*)"`).exec(extraAttrs.join(" "))?.[1] ?? "";
+      const al0 = attr("data-align-h");
+      extraAttrs.push(captureDrawing(hostEl, { kind: anchorEl ? "anchor" : "inline", w: wpx, h: hpx, wrap: attr("data-wrap"), alignH: al0, posX: attr("data-pos-x"), posY: attr("data-pos-y") }).trim());
+    }
+    const attrStr = extraAttrs.filter(Boolean).length ? " " + extraAttrs.filter(Boolean).join(" ") : "";
+    const styleStr = imgCss.length ? ` style="${imgCss.join(";")}"` : "";
+    return `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${attrStr}${styleStr}>`;
+  };
+
   /* ---- conversion ---- */
   const counters = new Map<string, number>();
   let olStack: { numId: string; lvl: number; tag: string }[] = [];
@@ -628,53 +732,11 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           if (sa) { parts.push({ html: "", blocks: [sa] }); stats.smartart++; break; }
           const shp = shapeFromDrawing(c, txbxHtml, place, ++zc);
           if (shp) { parts.push({ html: "", blocks: [shp] }); stats.shapes++; break; }
-          const blip = c.getElementsByTagNameNS(NSW.a, "blip")[0];
-          const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
-          const src = id ? imgData.get(id) : undefined;
-          if (!src) { parts.push({ html: captureOpaque(c, "drawing"), blocks: [] }); break; }
-          const ext = c.getElementsByTagNameNS(NSW.wp, "extent")[0];
-          const dp = c.getElementsByTagNameNS(NSW.wp, "docPr")[0];
-          const wpx = ext ? Math.round(+ext.getAttribute("cx")! / 9525) : 0, hpx = ext ? Math.round(+ext.getAttribute("cy")! / 9525) : 0;
-          stats.images++;
-          const anchorEl = c.getElementsByTagNameNS(NSW.wp, "anchor")[0];
-          const extraAttrs: string[] = [];
-          const imgCss: string[] = [];
-          if (wpx) { imgCss.push(`width:${wpx}px`); imgCss.push(`height:${hpx}px`); }
-          if (anchorEl) {
-            const behindDoc = anchorEl.getAttribute("behindDoc") === "1";
-            const hasSquare = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapSquare").length > 0;
-            const hasTight = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTight").length > 0;
-            const hasThrough = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapThrough").length > 0;
-            const hasTopBottom = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapTopAndBottom").length > 0;
-            const hasNone = anchorEl.getElementsByTagNameNS(NSW.wp, "wrapNone").length > 0;
-            const wrapMode = hasThrough ? "through" : hasTopBottom ? "topBottom" : hasTight ? "tight" : hasSquare ? "square" : hasNone ? (behindDoc ? "behind" : "infront") : "square";
-            extraAttrs.push(`data-wrap="${wrapMode}"`);
-            const posH = anchorEl.getElementsByTagNameNS(NSW.wp, "positionH")[0];
-            const alEl = posH?.getElementsByTagNameNS(NSW.wp, "align")[0];
-            const poH = posH?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
-            if (alEl?.textContent) {
-              const al = alEl.textContent.trim();
-              if (al === "left" || al === "right" || al === "center") {
-                extraAttrs.push(`data-align-h="${al}"`);
-                if (al === "left" || al === "right") imgCss.push(`float:${al}`);
-              }
-            } else if (poH?.textContent) {
-              extraAttrs.push(`data-pos-x="${Math.round(+poH.textContent / 9525)}"`);
-            }
-            const posV = anchorEl.getElementsByTagNameNS(NSW.wp, "positionV")[0];
-            const poV = posV?.getElementsByTagNameNS(NSW.wp, "posOffset")[0];
-            if (poV?.textContent) extraAttrs.push(`data-pos-y="${Math.round(+poV.textContent / 9525)}"`);
-          }
-          // IMG-01: keep the ORIGINAL wp:anchor / wp:inline so a re-save does not rebuild it from the simplified model
-          const hostEl = anchorEl ?? c.getElementsByTagNameNS(NSW.wp, "inline")[0];
-          if (hostEl) {
-            const attr = (n: string) => new RegExp(`${n}="([^"]*)"`).exec(extraAttrs.join(" "))?.[1] ?? "";
-            const al0 = attr("data-align-h");
-            extraAttrs.push(captureDrawing(hostEl, { kind: anchorEl ? "anchor" : "inline", w: wpx, h: hpx, wrap: attr("data-wrap"), alignH: al0, posX: attr("data-pos-x"), posY: attr("data-pos-y") }).trim());
-          }
-          const attrStr = extraAttrs.filter(Boolean).length ? " " + extraAttrs.filter(Boolean).join(" ") : "";
-          const styleStr = imgCss.length ? ` style="${imgCss.join(";")}"` : "";
-          parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${attrStr}${styleStr}>`, blocks: [] });
+          const chHtml = drawingChartHtml(c);
+          if (chHtml) { parts.push({ html: "", blocks: [chHtml] }); break; }
+          const imgHtml = drawingImgHtml(c);
+          if (!imgHtml) { parts.push({ html: captureOpaque(c, "drawing"), blocks: [] }); break; }
+          parts.push({ html: imgHtml, blocks: [] });
           break;
         }
         case "AlternateContent": {
@@ -688,18 +750,10 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
               if (sa) { parts.push({ html: "", blocks: [sa] }); stats.smartart++; handled = true; continue; }
               const sh = shapeFromDrawing(d, txbxHtml, place, ++zc);
               if (sh) { parts.push({ html: "", blocks: [sh] }); stats.shapes++; handled = true; continue; }
-              const blip = d.getElementsByTagNameNS(NSW.a, "blip")[0];
-              const id = blip?.getAttributeNS(NSW.r, "embed") ?? blip?.getAttribute("r:embed");
-              const src = id ? imgData.get(id) : undefined;
-              if (src) {
-                const ext = d.getElementsByTagNameNS(NSW.wp, "extent")[0];
-                const w = ext ? Math.round(+(ext.getAttribute("cx") ?? 0) / 9525) : 0;
-                const h = ext ? Math.round(+(ext.getAttribute("cy") ?? 0) / 9525) : 0;
-                const dp = d.getElementsByTagNameNS(NSW.wp, "docPr")[0];
-                const st = w && h ? ` style="width:${w}px;height:${h}px"` : "";
-                parts.push({ html: `<img src="${src}" alt="${escA(dp?.getAttribute("descr") ?? "")}"${st}>`, blocks: [] });
-                handled = true;
-              }
+              const chHtml = drawingChartHtml(d);
+              if (chHtml) { parts.push({ html: "", blocks: [chHtml] }); handled = true; continue; }
+              const imgHtml = drawingImgHtml(d);
+              if (imgHtml) { parts.push({ html: imgHtml, blocks: [] }); handled = true; }
             }
             if (handled) break;
           }
@@ -887,7 +941,8 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
           case "hyperlink": {
             markComplex();
             const id = c.getAttributeNS(NSW.r, "id") ?? c.getAttribute("r:id"), an = wa(c, "anchor");
-            const rawHref = id && rels[id] ? rels[id].target : an ? (bmNames.has(an) ? "#bm-" : "#") + an : "";
+            const baseTarget = id && rels[id] ? rels[id].target : "";
+            const rawHref = baseTarget ? (an && !baseTarget.includes("#") ? `${baseTarget}#${an}` : baseTarget) : an ? (bmNames.has(an) ? "#bm-" : "#") + an : "";
             const href = safeHref(rawHref);
             const before = seg[seg.length - 1]; seg[seg.length - 1] = "";
             walk(c, ctx);
@@ -1244,8 +1299,9 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
         if (td === "btLr" || td === "tbRl") cellCss.push("writing-mode:vertical-rl");
         const cellTag = wantHead ? "th" : "td";
         const cellInner = cellBlocks(cell.el, Object.keys(condRP).length ? condRP : undefined) || "<br>";
-        const fMatch = /^<p([^>]*)><span data-field="=" data-fswitch="([^"]*)" contenteditable="false">([\s\S]*?)<\/span><\/p>$/.exec(cellInner.trim());
-        const fAttr = fMatch ? ` data-tbl-formula="=${fMatch[2]}"` : "";
+        const fMatch = /^<p([^>]*)>\s*<span data-field="=" data-fswitch="([^"]*)" contenteditable="false">([\s\S]*?)<\/span>\s*<\/p>$/i.exec(cellInner.trim());
+        const unescAttr = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+        const fAttr = fMatch ? ` data-tbl-formula="=${escA(unescAttr(fMatch[2]))}"` : "";
         const finalInner = fMatch ? (fMatch[1].trim() ? `<p${fMatch[1]}>${fMatch[3] || "<br>"}</p>` : (fMatch[3] || "<br>")) : cellInner;
         h += `<${cellTag}${cell.cs > 1 ? ` colspan="${cell.cs}"` : ""}${cell.rs > 1 ? ` rowspan="${cell.rs}"` : ""}${fAttr}${cellCss.length ? ` style="${cellCss.join(";")}"` : ""}>${finalInner}</${cellTag}>`;
       }
@@ -1283,11 +1339,17 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
                 const dcHSpaceTw = +(wa(fp, "hSpace") ?? 0) || 0;
                 const dcDistCm = +(dcHSpaceTw / 567).toFixed(2);
                 const firstR = kid(c, "r");
-                const rFonts = kid(kid(firstR, "rPr"), "rFonts");
-                const dcFont = (wa(rFonts, "ascii") || wa(rFonts, "hAnsi") || wa(rFonts, "cs") || "").trim();
+                const dcRp = rpOf(kid(firstR, "rPr"), themeColors);
+                const dcFont = (dcRp.font || "").trim();
+                const dcFontCss = dcFont ? (/\s/.test(dcFont) ? `'${dcFont.replace(/'/g, "")}'` : dcFont) : "";
+                let dcFormatted = esc(dcText);
+                if (dcRp.u) dcFormatted = `<u>${dcFormatted}</u>`;
+                if (dcRp.i) dcFormatted = `<em>${dcFormatted}</em>`;
+                if (dcRp.b) dcFormatted = `<strong>${dcFormatted}</strong>`;
+                if (dcRp.color) dcFormatted = `<span style="color:${escA(dcRp.color)}">${dcFormatted}</span>`;
                 const dcCls = dcMode === "margin" ? "aw-dropcap aw-dropcap-margin" : "aw-dropcap";
                 const dcData = `data-dropcap="${dcMode}" data-dropcap-lines="${dcLines}"${dcFont ? ` data-dropcap-font="${escA(dcFont)}"` : ""} data-dropcap-dist="${dcDistCm}"`;
-                const dcVars = `--aw-dc-lines:${dcLines};${dcFont ? `--aw-dc-font:${escA(dcFont)};` : ""}--aw-dc-dist:${dcDistCm}cm`;
+                const dcVars = `--aw-dc-lines:${dcLines};${dcFontCss ? `--aw-dc-font:${escA(dcFontCss)};` : ""}--aw-dc-dist:${dcDistCm}cm`;
                 let merged = nextR.html.replace(/^<p([^>]*)>/i, (_m, attrs: string) => {
                   const withCls = /\bclass="([^"]*)"/i.test(attrs)
                     ? attrs.replace(/\bclass="([^"]*)"/i, `class="$1 ${dcCls}"`)
@@ -1295,7 +1357,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
                   const withStyle = /\bstyle="([^"]*)"/i.test(withCls)
                     ? withCls.replace(/\bstyle="([^"]*)"/i, `style="$1;${dcVars}"`)
                     : `${withCls} style="${dcVars}"`;
-                  return `<p${withStyle} ${dcData}>${esc(dcText)}`;
+                  return `<p${withStyle} ${dcData}>${dcFormatted}`;
                 });
                 closeAll();
                 out.push(merged);

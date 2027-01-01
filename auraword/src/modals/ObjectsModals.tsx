@@ -8,6 +8,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AppCtx } from "../types";
 import { Icon } from "../icons";
+import { CHART_PALETTE, normalizeChartData, renderChartSvg, type ChartData, type ChartKind } from "../chartOoxml";
+export { renderChartSvg, type ChartData, type ChartKind };
 
 function ModalFrame({ title, onClose, width = 560, footer, children }: { title: string; onClose: () => void; width?: number; footer: ReactNode; children: ReactNode }) {
   useEffect(() => {
@@ -78,12 +80,18 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
       : rawWrap === "right" ? "right"
       : img.style.float === "left" ? "left" : img.style.float === "right" ? "right" : "inline";
     setWrap(mappedWrap);
+    const mParts = (img.style.margin || "").trim().split(/\s+/).map((v) => parseFloat(v));
+    const parsedDist = mParts.find((v) => Number.isFinite(v) && v > 0);
+    setDist(parsedDist !== undefined ? Math.round(parsedDist) : 10);
     setSizeInfo(img.src.startsWith("data:") ? `Текущий размер: ~${Math.round((img.src.length * 0.75) / 1024)} КБ` : "Внешнее изображение");
   }, [img]);
 
   if (!img) return <ModalFrame title="Формат рисунка" onClose={onClose} footer={<button className="btn" onClick={onClose}>Закрыть</button>}><p>Сначала выберите рисунок в документе.</p></ModalFrame>;
 
   const apply = () => {
+    const prevFilter = img.style.filter || "";
+    const prevOpacity = img.style.opacity || "";
+    const prevClip = img.style.clipPath || "";
     const parts: string[] = [];
     if (brightness !== 100) parts.push(`brightness(${brightness}%)`);
     if (contrast !== 100) parts.push(`contrast(${contrast}%)`);
@@ -94,10 +102,18 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
     if (sepia > 0) parts.push(`sepia(${sepia}%)`);
     if (shadow) parts.push("drop-shadow(3px 4px 6px rgba(0,0,0,0.4))");
     if (glow) parts.push("drop-shadow(0 0 10px rgba(24,90,189,0.7))");
-    img.style.filter = parts.join(" ");
-    img.style.opacity = opacity < 100 ? String(opacity / 100) : "";
-    img.style.clipPath = cropT || cropR || cropB || cropL ? `inset(${cropT}% ${cropR}% ${cropB}% ${cropL}%)` : "";
+    const nextFilter = parts.join(" ");
+    const nextOpacity = opacity < 100 ? String(opacity / 100) : "";
+    const nextClip = cropT || cropR || cropB || cropL ? `inset(${cropT}% ${cropR}% ${cropB}% ${cropL}%)` : "";
+    img.style.filter = nextFilter;
+    img.style.opacity = nextOpacity;
+    img.style.clipPath = nextClip;
     img.style.borderRadius = radius ? `${radius}%` : "";
+    if (prevFilter !== nextFilter || prevOpacity !== nextOpacity || prevClip !== nextClip) {
+      // Clear cached raw DrawingML so exporter emits updated crop/opacity/effects
+      img.removeAttribute("data-drawing-xml");
+      img.removeAttribute("data-drawing-snap");
+    }
     img.setAttribute("data-wrap", wrap);
     if (wrap === "left" || wrap === "tight" || wrap === "through") {
       img.style.float = "left"; img.style.display = ""; img.style.margin = `4px ${dist}px 4px 0`; img.style.position = ""; img.style.zIndex = "";
@@ -106,7 +122,8 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
     } else if (wrap === "topBottom") {
       img.style.float = "none"; img.style.display = "block"; img.style.margin = `${dist}px auto`; img.style.position = ""; img.style.zIndex = "";
     } else if (wrap === "behind") {
-      img.style.position = "relative"; img.style.zIndex = "-1";
+      // Keep visible inside contenteditable page background (real z-order behindDoc="1" is exported to DOCX)
+      img.style.position = "relative"; img.style.zIndex = "0";
       img.style.opacity = opacity < 100 ? String(opacity / 100) : "0.55";
     } else if (wrap === "front") {
       img.style.position = "relative"; img.style.zIndex = "10";
@@ -121,6 +138,8 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
     setBrightness(100); setContrast(100); setSaturate(100); setBlur(0); setHue(0); setGray(0); setSepia(0); setOpacity(100); setGlow(false); setShadow(false);
     setCropT(0); setCropR(0); setCropB(0); setCropL(0); setRadius(0);
     img.style.filter = ""; img.style.opacity = ""; img.style.clipPath = ""; img.style.borderRadius = ""; img.style.border = ""; img.style.transform = "";
+    img.removeAttribute("data-drawing-xml");
+    img.removeAttribute("data-drawing-snap");
     c.ed.bump();
     c.toast("Оформление рисунка сброшено");
   };
@@ -135,14 +154,31 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     try {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const isPngLike = /^data:image\/(png|webp|gif)/i.test(img.src);
+      let hasAlpha = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (isPngLike) {
+        const px = ctx.getImageData(0, 0, Math.min(canvas.width, 512), Math.min(canvas.height, 512)).data;
+        for (let i = 3; i < px.length; i += 4) {
+          if (px[i] < 250) { hasAlpha = true; break; }
+        }
+      }
       const oldKb = img.src.startsWith("data:") ? Math.round((img.src.length * 0.75) / 1024) : 0;
-      const next = canvas.toDataURL("image/jpeg", quality / 100);
+      let next: string;
+      if (hasAlpha) {
+        next = canvas.toDataURL("image/png");
+      } else {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        next = canvas.toDataURL("image/jpeg", quality / 100);
+      }
       const newKb = Math.round((next.length * 0.75) / 1024);
       img.src = next;
-      setSizeInfo(`Сжато: ${oldKb ? `${oldKb} КБ → ` : ""}${newKb} КБ (${canvas.width}×${canvas.height})`);
+      img.removeAttribute("data-drawing-xml");
+      img.removeAttribute("data-drawing-snap");
+      setSizeInfo(`Сжато: ${oldKb ? `${oldKb} КБ → ` : ""}${newKb} КБ (${canvas.width}×${canvas.height}${hasAlpha ? ", PNG с прозрачностью" : ""})`);
       c.ed.bump();
       c.toast(`Рисунок сжат до ${newKb} КБ`);
     } catch {
@@ -158,7 +194,16 @@ export function ImageFormatModal({ c, img, onClose }: { c: AppCtx; img: HTMLImag
       const f = inp.files?.[0];
       if (!f) return;
       const r = new FileReader();
-      r.onload = () => { img.src = String(r.result); img.alt = f.name; c.ed.bump(); setSizeInfo(`Заменено: ${Math.round(f.size / 1024)} КБ`); };
+      r.onload = () => {
+        img.src = String(r.result);
+        img.alt = f.name;
+        // Drop stale OOXML drawing metadata from the previous image
+        img.removeAttribute("data-drawing-xml");
+        img.removeAttribute("data-drawing-snap");
+        c.ed.bump();
+        setSizeInfo(`Заменено: ${Math.round(f.size / 1024)} КБ`);
+      };
+      r.onerror = () => c.toast("Не удалось прочитать файл изображения");
       r.readAsDataURL(f);
     };
     inp.click();
@@ -270,170 +315,18 @@ export function SelectionPane({ c, onClose }: { c: AppCtx; onClose: () => void }
   );
 }
 
-/* ==================== 3. ChartModal + SVG Renderer ==================== */
-export type ChartKind = "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter";
-export interface ChartData {
-  kind: ChartKind;
-  title: string;
-  categories: string[];
-  series: { name: string; values: number[]; color: string }[];
-  showLegend: boolean;
-  showLabels: boolean;
-  showGrid: boolean;
-}
-
-const CHART_PALETTE = ["#1f5fbf", "#e67e22", "#2e9c5a", "#c4314b", "#7c3aed", "#0d9488"];
+/* ==================== 3. ChartModal (uses shared chartOoxml.ts) ==================== */
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-export function renderChartSvg(d: ChartData, W = 540, H = 300): string {
-  const isBar = d.kind === "bar";
-  const maxCatLen = d.categories.reduce((m, c) => Math.max(m, (c || "").length), 0);
-  const padL = isBar ? Math.min(130, Math.max(56, Math.round(maxCatLen * 6.5 + 14))) : 48;
-  const padR = isBar && d.showLabels ? 36 : 20;
-  const padT = d.title ? 36 : 18;
-  const legItems = d.kind === "pie" || d.kind === "doughnut"
-    ? d.categories.map((cat, i) => ({ name: cat, color: CHART_PALETTE[i % CHART_PALETTE.length] }))
-    : d.series.map((s) => ({ name: s.name, color: s.color }));
-  // Pre-compute wrapped legend rows so legends never overflow horizontally past W
-  const legRows: { x: number; row: number; name: string; color: string }[] = [];
-  if (d.showLegend) {
-    let lx = padL, row = 0;
-    legItems.forEach((it) => {
-      const iw = 24 + Math.max(40, (it.name || "").length * 6.2);
-      if (lx > padL && lx + iw > W - 12) { lx = padL; row++; }
-      legRows.push({ x: lx, row, name: it.name, color: it.color });
-      lx += iw;
-    });
-  }
-  const legRowCount = legRows.length ? legRows[legRows.length - 1].row + 1 : 0;
-  const legH = d.showLegend ? legRowCount * 16 + 10 : 0;
-  const padB = (isBar ? 28 : 34) + legH;
-  const plotW = Math.max(80, W - padL - padR);
-  const plotH = Math.max(80, H - padT - padB);
-  const allVals = d.series.flatMap((s) => s.values.filter((v) => Number.isFinite(v)));
-  const rawMax = Math.max(0, ...allVals);
-  const rawMin = Math.min(0, ...allVals);
-  const span = Math.max(1, (rawMax - rawMin) * 1.1 || 1);
-  const maxV = rawMax === 0 && rawMin < 0 ? 0 : rawMin + span;
-  const minV = rawMin < 0 ? rawMin * 1.1 : 0;
-  const vRange = Math.max(1e-6, maxV - minV);
-  const parts: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="background:#fff;border:1px solid #d9dee5;border-radius:4px;max-width:100%">`];
-  if (d.title) parts.push(`<text x="${W / 2}" y="22" text-anchor="middle" font-family="Calibri,Arial,sans-serif" font-size="14" font-weight="700" fill="#222">${esc(d.title)}</text>`);
-
-  if (d.kind === "pie" || d.kind === "doughnut") {
-    const vals = (d.series[0]?.values ?? []).map((v) => (Number.isFinite(v) ? v : 0));
-    const sum = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1;
-    const cx = W / 2, cy = padT + plotH / 2, r = Math.min(plotW, plotH) / 2 - 8;
-    let ang = -Math.PI / 2;
-    vals.forEach((v, i) => {
-      const posV = Math.max(0, v);
-      if (posV <= 0) return;
-      const slice = (posV / sum) * Math.PI * 2;
-      const col = CHART_PALETTE[i % CHART_PALETTE.length];
-      if (slice >= Math.PI * 2 - 1e-4) {
-        parts.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}" stroke="#fff" stroke-width="1.5"/>`);
-        if (d.showLabels) parts.push(`<text x="${cx}" y="${d.kind === "doughnut" ? (cy - r * 0.72).toFixed(1) : (cy + 4).toFixed(1)}" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">100%</text>`);
-      } else {
-        const x1 = cx + r * Math.cos(ang), y1 = cy + r * Math.sin(ang);
-        const x2 = cx + r * Math.cos(ang + slice), y2 = cy + r * Math.sin(ang + slice);
-        const large = slice > Math.PI ? 1 : 0;
-        parts.push(`<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${col}" stroke="#fff" stroke-width="1.5"/>`);
-        if (d.showLabels && slice > 0.25) {
-          const ma = ang + slice / 2;
-          parts.push(`<text x="${(cx + r * 0.62 * Math.cos(ma)).toFixed(1)}" y="${(cy + r * 0.62 * Math.sin(ma)).toFixed(1)}" text-anchor="middle" font-size="10" fill="#fff" font-weight="700">${Math.round((posV / sum) * 100)}%</text>`);
-        }
-      }
-      ang += slice;
-    });
-    if (d.kind === "doughnut") parts.push(`<circle cx="${cx}" cy="${cy}" r="${(r * 0.52).toFixed(1)}" fill="#fff"/>`);
-  } else {
-    const valToY = (v: number) => padT + plotH - ((v - minV) / vRange) * plotH;
-    const valToX = (v: number) => padL + ((v - minV) / vRange) * plotW;
-    const zeroY = valToY(0);
-    const zeroX = valToX(0);
-    // Grid & axes
-    for (let g = 0; g <= 4; g++) {
-      const gvRaw = minV + (vRange * g) / 4;
-      const gv = Math.abs(gvRaw) < 1e-6 ? 0 : Math.round(gvRaw * 10) / 10;
-      if (isBar) {
-        const gx = valToX(gvRaw);
-        if (d.showGrid) parts.push(`<line x1="${gx.toFixed(1)}" y1="${padT}" x2="${gx.toFixed(1)}" y2="${padT + plotH}" stroke="${gv === 0 ? "#94a3b8" : "#e5e8ec"}" stroke-width="1"/>`);
-        parts.push(`<text x="${gx.toFixed(1)}" y="${padT + plotH + 14}" text-anchor="middle" font-size="10" fill="#666">${gv}</text>`);
-      } else {
-        const gy = valToY(gvRaw);
-        if (d.showGrid) parts.push(`<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${padL + plotW}" y2="${gy.toFixed(1)}" stroke="${gv === 0 ? "#94a3b8" : "#e5e8ec"}" stroke-width="1"/>`);
-        parts.push(`<text x="${padL - 6}" y="${(gy + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#666">${gv}</text>`);
-      }
-    }
-    const nCat = Math.max(1, d.categories.length);
-    const nSer = Math.max(1, d.series.length);
-
-    if (d.kind === "column") {
-      const grpW = plotW / nCat;
-      const barW = Math.max(6, (grpW * 0.72) / nSer);
-      d.series.forEach((s, si) => {
-        s.values.forEach((v, ci) => {
-          const x = padL + ci * grpW + grpW * 0.14 + si * barW;
-          const vy = valToY(v);
-          const y = Math.min(vy, zeroY);
-          const h = Math.abs(vy - zeroY);
-          parts.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(barW - 1).toFixed(1)}" height="${h.toFixed(1)}" fill="${s.color}"/>`);
-          if (d.showLabels) parts.push(`<text x="${(x + barW / 2).toFixed(1)}" y="${(v >= 0 ? y - 3 : y + h + 10).toFixed(1)}" text-anchor="middle" font-size="9" fill="#333">${v}</text>`);
-        });
-      });
-    } else if (isBar) {
-      const grpH = plotH / nCat;
-      const barH = Math.max(5, (grpH * 0.72) / nSer);
-      d.series.forEach((s, si) => {
-        s.values.forEach((v, ci) => {
-          const y = padT + ci * grpH + grpH * 0.14 + si * barH;
-          const vx = valToX(v);
-          const x = Math.min(vx, zeroX);
-          const w = Math.abs(vx - zeroX);
-          parts.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${(barH - 1).toFixed(1)}" fill="${s.color}"/>`);
-          if (d.showLabels) parts.push(`<text x="${(v >= 0 ? x + w + 4 : x - 4).toFixed(1)}" y="${(y + barH / 2 + 3).toFixed(1)}" text-anchor="${v >= 0 ? "start" : "end"}" font-size="9" fill="#333">${v}</text>`);
-        });
-      });
-      d.categories.forEach((cat, ci) => {
-        const cy = padT + (ci + 0.5) * grpH;
-        parts.push(`<text x="${padL - 8}" y="${(cy + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#444">${esc(cat)}</text>`);
-      });
-    } else {
-      d.series.forEach((s) => {
-        const pts = s.values.map((v, ci) => [padL + ((ci + 0.5) / nCat) * plotW, valToY(v)]);
-        if (d.kind === "area" && pts.length) {
-          const poly = `${padL + (0.5 / nCat) * plotW},${zeroY.toFixed(1)} ${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} ${pts[pts.length - 1][0].toFixed(1)},${zeroY.toFixed(1)}`;
-          parts.push(`<polygon points="${poly}" fill="${s.color}" fill-opacity="0.22"/>`);
-        }
-        if (d.kind !== "scatter") parts.push(`<polyline points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.2"/>`);
-        pts.forEach(([x, y], ci) => {
-          parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="${s.color}"/>`);
-          if (d.showLabels) parts.push(`<text x="${x.toFixed(1)}" y="${(s.values[ci] >= 0 ? y - 6 : y + 12).toFixed(1)}" text-anchor="middle" font-size="9" fill="#333">${s.values[ci]}</text>`);
-        });
-      });
-    }
-    if (!isBar) {
-      d.categories.forEach((cat, ci) => {
-        const cx = padL + ((ci + 0.5) / nCat) * plotW;
-        parts.push(`<text x="${cx.toFixed(1)}" y="${padT + plotH + 14}" text-anchor="middle" font-size="10" fill="#444">${esc(cat)}</text>`);
-      });
-    }
-  }
-  if (d.showLegend && legRows.length) {
-    const legTop = H - legH + 2;
-    legRows.forEach((it) => {
-      const ly = legTop + it.row * 16;
-      parts.push(`<rect x="${it.x}" y="${ly}" width="10" height="10" fill="${it.color}"/><text x="${it.x + 14}" y="${ly + 9}" font-size="10" fill="#333">${esc(it.name)}</text>`);
-    });
-  }
-  parts.push("</svg>");
-  return parts.join("");
-}
 
 export function ChartModal({ c, editEl, onClose }: { c: AppCtx; editEl?: HTMLElement | null; onClose: () => void }) {
   const [data, setData] = useState<ChartData>(() => {
     const raw = editEl?.getAttribute("data-chart");
-    if (raw) { try { return JSON.parse(raw) as ChartData; } catch { /* fallback */ } }
+    if (raw) {
+      try {
+        const norm = normalizeChartData(JSON.parse(raw));
+        if (norm) return norm;
+      } catch { /* fallback */ }
+    }
     return {
       kind: "column",
       title: "Показатели по кварталам",
@@ -530,7 +423,7 @@ export function InkCanvasModal({ c, onClose }: { c: AppCtx; onClose: () => void 
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const drawingRef = useRef<Stroke | null>(null);
 
-  const redraw = (list: Stroke[]) => {
+  const redraw = (list: Stroke[], showRuler = ruler) => {
     const cv = cvRef.current;
     if (!cv) return;
     const ctx = cv.getContext("2d");
@@ -538,7 +431,7 @@ export function InkCanvasModal({ c, onClose }: { c: AppCtx; onClose: () => void 
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, cv.width, cv.height);
-    if (ruler) {
+    if (showRuler) {
       ctx.strokeStyle = "rgba(24,90,189,0.22)";
       ctx.lineWidth = 1;
       for (let y = 30; y < cv.height; y += 30) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke(); }
@@ -635,7 +528,10 @@ export function InkCanvasModal({ c, onClose }: { c: AppCtx; onClose: () => void 
     const cv = cvRef.current;
     if (!cv) return;
     if (!strokes.length) { c.toast("Сначала нарисуйте хотя бы один штрих"); return; }
+    // Never bake guide ruler lines into the inserted PNG
+    redraw(strokes, false);
     const url = cv.toDataURL("image/png");
+    redraw(strokes, ruler);
     c.ed.insertHTML(`<div class="aw-ink" contenteditable="false" style="margin:6px 0"><img src="${url}" alt="Рукописный фрагмент" style="max-width:100%;border:1px solid #eef0f3"></div><p><br></p>`);
     c.ed.bump();
     onClose();
@@ -651,7 +547,7 @@ export function InkCanvasModal({ c, onClose }: { c: AppCtx; onClose: () => void 
         <label>Толщина: <input type="range" min={1} max={14} value={width} onChange={(e) => setWidth(+e.target.value)} style={{ width: 70 }} /></label>
         <label><input type="checkbox" checked={ruler} onChange={(e) => setRuler(e.target.checked)} /> Линейка</label>
       </div>
-      <canvas ref={cvRef} width={600} height={320} onPointerDown={down} onPointerMove={move} onPointerUp={up} style={{ width: "100%", border: "1px solid #cfd6df", borderRadius: 4, cursor: "crosshair", touchAction: "none" }} />
+      <canvas ref={cvRef} width={600} height={320} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ width: "100%", border: "1px solid #cfd6df", borderRadius: 4, cursor: "crosshair", touchAction: "none" }} />
     </ModalFrame>
   );
 }
