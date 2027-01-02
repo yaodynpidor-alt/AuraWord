@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { FONTS, SIZES, STYLES } from "./useEditor";
 import { PALETTE, Sq, formatGlyphs } from "./ui";
-import { tr, useUiLang } from "./i18n";
+import { isRtlLang, tr, useUiLang } from "./i18n";
 import { CM, type AppCtx, type MenuEntry } from "./types";
 import { cellsOfSelection as ribbonCellsOfSelection, openParagraphDialog, tableOp } from "./Ribbon";
 import { fontDialog } from "./dialogs";
@@ -19,6 +19,7 @@ import { htmlToMarkdown, markdownToHtml } from "./markdown";
 /* =============================== menu component =============================== */
 function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPlace, minTop = 4 }: { items: MenuEntry[]; x: number; y: number; onClose: () => void; closeAll?: () => void; depth?: number; parentRef?: React.RefObject<HTMLDivElement | null>; side?: { left: number; right: number }; onPlace?: (left: number, top: number) => void; minTop?: number }) {
   const uiLang = useUiLang();
+  const rtl = isRtlLang(uiLang);
   const isRef = items.some((it) => !("sep" in it) && it.ref);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: -9999, top: -9999 });
@@ -27,12 +28,14 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPl
   const idxs = items.map((it, i) => (("sep" in it) || it.header || it.disabled ? -1 : i)).filter((i) => i >= 0);
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect();
-    let left = x, top = y;
+    let left = side && rtl ? side.left - r.width + 2 : x;
+    let top = y;
     if (left + r.width > window.innerWidth - 4) left = side ? side.left - r.width + 2 : Math.max(4, window.innerWidth - r.width - 4);
+    if (left < 4) left = side ? Math.min(window.innerWidth - r.width - 4, side.right - 2) : 4;
     if (top + r.height > window.innerHeight - 4) top = Math.max(minTop, window.innerHeight - r.height - 4);
     setPos({ left, top }); onPlace?.(left, top);
     ref.current!.focus({ preventScroll: true });
-  }, [x, y]);
+  }, [x, y, rtl]);
   const act = (i: number) => {
     const it = items[i];
     if (!it || "sep" in it || it.disabled) return;
@@ -43,18 +46,20 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPl
   const key = (e: React.KeyboardEvent) => {
     const k = e.key;
     const move = (d: number) => { const p = idxs.indexOf(active); setActive(idxs[(p + d + idxs.length) % idxs.length]); };
+    const openKey = rtl ? "ArrowLeft" : "ArrowRight";
+    const closeKey = rtl ? "ArrowRight" : "ArrowLeft";
     if (k === "ArrowDown") { e.preventDefault(); e.stopPropagation(); move(1); }
     else if (k === "ArrowUp") { e.preventDefault(); e.stopPropagation(); move(-1); }
     else if (k === "Home") { e.preventDefault(); setActive(idxs[0]); } else if (k === "End") { e.preventDefault(); setActive(idxs[idxs.length - 1]); }
-    else if (k === "ArrowRight") { const it = items[active]; if (it && !("sep" in it) && it.sub) { e.preventDefault(); e.stopPropagation(); setOpen(active); } }
-    else if (k === "ArrowLeft") { if (depth > 0) { e.preventDefault(); e.stopPropagation(); parentRef?.current?.focus(); onClose(); } }
+    else if (k === openKey) { const it = items[active]; if (it && !("sep" in it) && it.sub) { e.preventDefault(); e.stopPropagation(); setOpen(active); } }
+    else if (k === closeKey) { if (depth > 0) { e.preventDefault(); e.stopPropagation(); parentRef?.current?.focus(); onClose(); } }
     else if (k === "Enter" || k === " ") { e.preventDefault(); e.stopPropagation(); act(active); }
     else if (k === "Escape") { e.preventDefault(); e.stopPropagation(); if (open !== null) { setOpen(null); ref.current?.focus(); } else if (depth > 0) { parentRef?.current?.focus(); onClose(); } else onClose(); }
     else if (k === "Tab") e.preventDefault();
   };
   return (
     <>
-      <div ref={ref} className={"ctx-menu" + (isRef ? " ref" : "")} tabIndex={-1} role="menu" style={{ left: pos.left, top: pos.top, maxHeight: `calc(100vh - ${Math.max(minTop, 4) + 4}px)` }} onKeyDown={key} onMouseDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
+      <div ref={ref} className={"ctx-menu" + (isRef ? " ref" : "")} dir={rtl ? "rtl" : "ltr"} tabIndex={-1} role="menu" style={{ left: pos.left, top: pos.top, maxHeight: `calc(100vh - ${Math.max(minTop, 4) + 4}px)` }} onKeyDown={key} onMouseDown={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
         {items.map((it, i) => {
           if ("sep" in it) return <div key={i} className="ctx-sep" role="separator" />;
           if (it.header) return <div key={i} className="ctx-head">{typeof it.label === "string" ? tr(uiLang, it.label) : it.label}</div>;
@@ -66,17 +71,18 @@ function List({ items, x, y, onClose, closeAll, depth = 0, parentRef, side, onPl
               <span className="ci">{it.icon ? <Icon name={it.icon} size={16} color={it.danger ? "#c4314b" : "#424242"} /> : it.checked ? <Icon name="check" size={14} /> : null}</span>
               <span className="cl">{lbl}</span>
               {it.hint && <span className="ch">{tr(uiLang, it.hint)}</span>}
-              {it.sub && isRef && <span className="cdiv" />}{it.sub && <Icon name="chevR" size={isRef ? 13 : 12} color="#616161" className="cc" />}
+              {it.sub && isRef && <span className="cdiv" />}{it.sub && <Icon name="chevR" size={isRef ? 13 : 12} color="#616161" className={"cc" + (rtl ? " rot180" : "")} />}
             </div>
           );
         })}
       </div>
-      {open !== null && (() => { const it = items[open]; if (!it || "sep" in it || !it.sub) return null; const r = ref.current!.getBoundingClientRect(); const row = ref.current!.children[open] as HTMLElement; const rr = row.getBoundingClientRect(); return <List items={it.sub} x={r.right - 2} y={rr.top - 4} depth={depth + 1} closeAll={closeAll ?? onClose} parentRef={ref} side={{ left: r.left, right: r.right }} onClose={() => { setOpen(null); }} />; })()}
+      {open !== null && (() => { const it = items[open]; if (!it || "sep" in it || !it.sub) return null; const r = ref.current!.getBoundingClientRect(); const row = ref.current!.children[open] as HTMLElement; const rr = row.getBoundingClientRect(); return <List items={it.sub} x={rtl ? r.left : r.right - 2} y={rr.top - 4} depth={depth + 1} closeAll={closeAll ?? onClose} parentRef={ref} side={{ left: r.left, right: r.right }} onClose={() => { setOpen(null); }} />; })()}
     </>
   );
 }
 export function CtxMenuHost({ c, menu, close }: { c: AppCtx; menu: { x: number; y: number; items: MenuEntry[]; mini: boolean } | null; close: () => void }) {
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const rtl = isRtlLang(c.uiLang);
   useEffect(() => {
     if (!menu) return;
     const d = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(".ctx-menu,.mini-tb")) close(); };
@@ -85,12 +91,13 @@ export function CtxMenuHost({ c, menu, close }: { c: AppCtx; menu: { x: number; 
     return () => { document.removeEventListener("mousedown", d, true); window.removeEventListener("blur", s); window.removeEventListener("resize", s); };
   }, [menu, close]);
   if (!menu) return null;
-  // Mini Toolbar sits 44px above the menu (Reference 08: toolbar 38px + 6px gap); the menu is pushed down if there is no room above.
-  const my = menu.mini ? Math.max(menu.y, 4 + MINI_H + 6) : menu.y;
+  // Mini Toolbar sits cleanly above the clicked line (MINI_H + 10px gap); the menu starts below the line to avoid overlapping text glyphs.
+  const my = menu.mini ? Math.max(menu.y + 12, 4 + MINI_H + 10) : menu.y;
+  const mx = rtl ? Math.max(4, menu.x - 302) : menu.x;
   return (
     <div className="ctx-layer no-print">
-      {menu.mini && place && <MiniToolbar c={c} x={place.left} y={place.top - MINI_H - 6} />}
-      <List key={menu.x + "," + menu.y} items={menu.items} x={menu.x} y={my} minTop={menu.mini ? 4 + MINI_H + 6 : 4} onClose={close} onPlace={(left, top) => setPlace((p) => (p && p.left === left && p.top === top ? p : { left, top }))} />
+      {menu.mini && place && <MiniToolbar c={c} x={place.left} y={place.top - MINI_H - 10} />}
+      <List key={menu.x + "," + menu.y} items={menu.items} x={mx} y={my} minTop={menu.mini ? 4 + MINI_H + 10 : 4} onClose={close} onPlace={(left, top) => setPlace((p) => (p && p.left === left && p.top === top ? p : { left, top }))} />
     </div>
   );
 }
@@ -396,7 +403,7 @@ function textMenu(c: AppCtx, t: HTMLElement): MenuEntry[] {
   return withRef([
     { label: "Вырезать", icon: "ctxCut", hint: "Ctrl+X", disabled: !sel, onClick: () => c.ed.cut() },
     { label: "Копировать", icon: "ctxCopy", hint: "Ctrl+C", disabled: !sel, onClick: () => c.ed.copy() },
-    { label: "Copy as Markdown", icon: "ctxCopyMd", disabled: !sel, onClick: () => copyMarkdown(c) },
+    { label: "Копировать как Markdown", icon: "ctxCopyMd", disabled: !sel, onClick: () => copyMarkdown(c) },
     { label: "Вставить", icon: "ctxPaste", hint: "Ctrl+V", onClick: () => pasteFormatted(c, false) },
     { label: "Вставить только текст", icon: "ctxPasteText", onClick: () => c.ed.paste(true) },
     { label: "Вставить с объединением форматирования…", icon: "ctxPasteMerge", onClick: () => pasteFormatted(c, true) },

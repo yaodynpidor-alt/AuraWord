@@ -251,16 +251,16 @@ export function SymbolModal({ ctx, initialTab = "symbols", onClose }: { ctx: App
                 </div>
               </div>
 
-              <div className="aw-fieldset grid grid-cols-12 gap-2 items-center">
-                <div className="col-span-2 flex flex-col items-center">
+              <div className="aw-fieldset grid gap-2 items-center" style={{ gridTemplateColumns: "64px minmax(0, 1fr) minmax(0, 1.25fr)" }}>
+                <div className="flex flex-col items-center min-w-0">
                   <div className="text-[28px] leading-none py-1" style={{ fontFamily: selectedFontStack }}>{selected}</div>
                   <div className="text-[10px] text-[#616161]">U+{cpSelected.toString(16).toUpperCase().padStart(4, "0")}</div>
                 </div>
-                <div className="col-span-5 flex flex-col gap-1">
+                <div className="flex flex-col gap-1 min-w-0">
                   <span className="aw-lbl">Код знака:</span>
-                  <div className="flex gap-1">
-                    <input className="aw-inp flex-1" value={codeInput} onChange={(e) => setCodeInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") insertFromCode(); }} />
-                    <select className="aw-inp w-16" value={codeBase} onChange={(e) => {
+                  <div className="flex gap-1 min-w-0">
+                    <input className="aw-inp flex-1 min-w-0" value={codeInput} onChange={(e) => setCodeInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") insertFromCode(); }} />
+                    <select className="aw-inp w-16 flex-none" value={codeBase} onChange={(e) => {
                       const b = e.target.value as "hex" | "dec";
                       setCodeBase(b);
                       setCodeInput(b === "hex" ? cpSelected.toString(16).toUpperCase().padStart(4, "0") : String(cpSelected));
@@ -270,11 +270,11 @@ export function SymbolModal({ ctx, initialTab = "symbols", onClose }: { ctx: App
                     </select>
                   </div>
                 </div>
-                <div className="col-span-5 flex flex-col gap-1">
+                <div className="flex flex-col gap-1 min-w-0">
                   <span className="aw-lbl">Сочетание клавиш:</span>
-                  <div className="flex gap-1">
+                  <div className="flex gap-1 min-w-0">
                     <input
-                      className="aw-inp flex-1"
+                      className="aw-inp flex-1 min-w-0"
                       placeholder="Нажмите клавиши..."
                       value={comboDraft}
                       onChange={(e) => setComboDraft(e.target.value)}
@@ -289,7 +289,7 @@ export function SymbolModal({ ctx, initialTab = "symbols", onClose }: { ctx: App
                         setComboDraft(p.join("+"));
                       }}
                     />
-                    <button className="btn" onClick={assignShortcut}>Назн.</button>
+                    <button className="btn flex-none px-2.5" onClick={assignShortcut}>Назн.</button>
                   </div>
                 </div>
               </div>

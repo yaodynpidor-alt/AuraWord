@@ -318,7 +318,7 @@ export function ParagraphModal({ ctx, onClose, onOpenBorders }: { ctx: AppCtx; o
                 </select>
                 <label className="col-span-3 aw-lbl">После (пт):</label>
                 <input type="number" step={1} className="col-span-3 aw-inp" value={numVal(st.after)} placeholder={st.after === MIX ? "разные" : ""} onChange={(e) => up("after", e.target.value)} />
-                <label className="col-span-3 aw-lbl">Значение {st.lmode === "atLeast" || st.lmode === "exact" ? "(пт)" : ""}:</label>
+                <label className="col-span-3 aw-lbl">Значение{st.lmode === "atLeast" || st.lmode === "exact" ? " (пт)" : ""}:</label>
                 <input type="number" step={0.05} className="col-span-3 aw-inp" disabled={["single", "1.5", "double"].includes(st.lmode)} value={numVal(st.lval)} onChange={(e) => up("lval", e.target.value)} />
                 <label className="col-span-12 flex items-center gap-2 pt-1">
                   <input type="checkbox" checked={st.ctxSpace} onChange={(e) => up("ctxSpace", e.target.checked)} />

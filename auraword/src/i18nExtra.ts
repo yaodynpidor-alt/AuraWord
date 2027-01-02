@@ -132,7 +132,7 @@ export const EXTRA_PHRASES: Record<string, P13> = {
   "Параметры нумерации…": ["Line Numbering Options…", "Zeilennummerierungsoptionen…", "Options de numérotation…", "Opciones de numeración…", "Opzioni numerazione…", "Opções de numeração…", "Параметри нумерації…", "Opcje numerowania…", "Numaralandırma Seçenekleri…", "行号选项…", "行番号オプション…", "줄 번호 옵션…", "خيارات الترقيم…"],
   "Отступ": ["Indent", "Einzug", "Retrait", "Sangría", "Rientro", "Recuo", "Відступ", "Wcięcie", "Girinti", "缩进", "インデント", "들여쓰기", "مسافة بادئة"],
   "Интервал": ["Spacing", "Abstand", "Espacement", "Espaciado", "Spaziatura", "Espaçamento", "Інтервал", "Odstępy", "Aralık", "间距", "間隔", "간격", "تباعد"],
-  "Слева:": ["Left:", "Links:", "Gauche :", "Izquierda:", "Sinistra:", "Esquerda:", "Зліва:", "Lewe:", "Sol:", "左:", "左:", "왼쪽:", "يمين/يسار:"],
+  "Слева:": ["Left:", "Links:", "Gauche :", "Izquierda:", "Sinistra:", "Esquerda:", "Зліва:", "Lewe:", "Sol:", "左:", "左:", "왼쪽:", "يسار:"],
   "Справа:": ["Right:", "Rechts:", "Droite :", "Derecha:", "Destra:", "Direita:", "Справа:", "Prawe:", "Sağ:", "右:", "右:", "오른쪽:", "يمين:"],
   "Перед:": ["Before:", "Vor:", "Avant :", "Antes:", "Prima:", "Antes:", "Перед:", "Przed:", "Önce:", "段前:", "段落前:", "앞:", "قبل:"],
   "После:": ["After:", "Nach:", "Après :", "Después:", "Dopo:", "Depois:", "Після:", "Po:", "Sonra:", "段后:", "段落後:", "뒤:", "بعد:"],

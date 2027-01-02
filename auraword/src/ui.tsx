@@ -396,7 +396,7 @@ export const PALETTE = [
 export function ColorGrid({ onPick, noneLabel, close }: { onPick: (c: string | null) => void; noneLabel?: string; close: () => void }) {
   const lang = useUiLang();
   return (
-    <div className="p-2" style={{ width: 188 }}>
+    <div className="p-2" style={{ width: 205 }}>
       <div className="grid grid-cols-12 gap-[3px]">
         {PALETTE.flat().map((c) => (
           <button
@@ -459,10 +459,10 @@ export function Spin({ label, icon, value, unit, onChange, step, min = 0, max = 
         />
         <span className="rb-spin-btns">
           <button tabIndex={-1} aria-label={tr(lang, "Больше")} onClick={() => bump(step)}>
-            <Icon name="spinUp" size={14} sw={1} />
+            <Icon name="spinUp" size={10} sw={1} />
           </button>
           <button tabIndex={-1} aria-label={tr(lang, "Меньше")} onClick={() => bump(-step)}>
-            <Icon name="spinDown" size={14} sw={1} />
+            <Icon name="spinDown" size={10} sw={1} />
           </button>
         </span>
       </span>

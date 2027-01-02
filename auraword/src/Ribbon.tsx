@@ -399,7 +399,7 @@ function FontCombo({ c }: { c: AppCtx }) {
   return (
     <Pop menuClass="menu-scroll" trigger={({ toggle, open }) => (
       <button className="rb-combo" style={{ width: 125 }} onClick={toggle} title="Шрифт" aria-expanded={open} aria-haspopup="listbox">
-        <span className="rb-combo-txt">{ed.fmt.font.replace("основной текст", "основно...")}</span>
+        <span className="rb-combo-txt">{tr(c.uiLang, ed.fmt.font)}</span>
         <span className="rb-combo-chev"><ChevIcon /></span>
       </button>
     )}>
@@ -408,7 +408,7 @@ function FontCombo({ c }: { c: AppCtx }) {
           {FONTS.map((f) => (
             <button key={f.label} className="menu-item" onClick={() => { ed.setFont(f.stack); close(); }}>
               <span className="mi-ic">{ed.fmt.font === f.label && <Icon name="check" size={14} />}</span>
-              <span className="mi-label" style={{ fontFamily: f.stack, fontSize: 14 }}>{f.label}</span>
+              <span className="mi-label" style={{ fontFamily: f.stack, fontSize: 14 }}>{tr(c.uiLang, f.label)}</span>
             </button>
           ))}
         </div>
@@ -837,10 +837,10 @@ function Insert({ c }: { c: AppCtx }) {
           )}
         </Pop>
         <Big icon="textbox" label={"Текстовое\nполе"} onClick={() => c.sh.startDraw("rect", { tx: true })} />
-        <Big icon="stats" label="Диаграмма" onClick={() => c.openChartModal(null)} />
-        <Big icon="shapes" label="Значки" onClick={c.openIconsModal} />
-        <Big icon="highlight" label="Рисовать" onClick={c.openInkModal} />
-        <Big icon="picture" label={"Снимок\nэкрана"} onClick={c.captureScreenClip} />
+        <Big icon="chart" label="Диаграмма" onClick={() => c.openChartModal(null)} />
+        <Big icon="iconsLib" label="Значки" onClick={c.openIconsModal} />
+        <Big icon="inkDraw" label="Рисовать" onClick={c.openInkModal} />
+        <Big icon="screenshot" label={"Снимок\nэкрана"} onClick={c.captureScreenClip} />
       </Group>
       <Group label="Текст">
         <Big icon="open" label={"Текст из\nфайла"} onClick={c.insertTextFromFile} />
@@ -921,7 +921,7 @@ function Insert({ c }: { c: AppCtx }) {
             ed.insertHTML(`<p><a href="${esc(lh)}">${esc(r.u.trim())}</a></p>`);
           }
         })} />
-        <Big icon="video" label={"Аудио /\nВидео файл"} onClick={c.insertMediaFile} />
+        <Big icon="mediaFile" label={"Аудио /\nВидео файл"} onClick={c.insertMediaFile} />
       </Group>
       <Group label="Примечания"><Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} /></Group>
       <Group label="Колонтитулы">
@@ -1093,7 +1093,7 @@ function Layout({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label="Фон страницы">
-        <Big icon="textEffects" label="Подложка" onClick={c.openWatermarkModal} />
+        <Big icon="watermark" label="Подложка" onClick={c.openWatermarkModal} />
         <Big icon="pageBorders" label={"Границы\nстраницы"} onClick={() => c.openPageBgBorderModal("border")} />
         <Big icon="pageColor" label={"Цвет\nстраницы"} onClick={() => c.openPageBgBorderModal("bg")} />
       </Group>
@@ -1135,7 +1135,7 @@ function References({ c }: { c: AppCtx }) {
         </div>
       </Group>
       <Group label={t(L, "rbCaptions")}>
-        <Big icon="info" label={"Вставить\nподпись"} onClick={c.openCaptionModal} />
+        <Big icon="caption" label={"Вставить\nподпись"} onClick={c.openCaptionModal} />
         <Big icon="link" label={"Перекрёстная\nссылка"} onClick={c.openCrossRefModal} />
         <div className="rb-col">
           <SmallRow icon="list" label="Указатель (XE / INDEX)…" onClick={c.openIndexEntryModal} />
@@ -1234,8 +1234,8 @@ function Review({ c }: { c: AppCtx }) {
       </Group>
       <Group label="Примечания">
         <Big icon="commentPlus" label={"Создать\nпримечание"} onClick={c.addComment} />
-        <Big icon="comment" label="Предыдущее" disabled={!hasCm} onClick={() => c.stepComment(-1)} />
-        <Big icon="comment" label="Следующее" disabled={!hasCm} onClick={() => c.stepComment(1)} />
+        <Big icon="commentPrev" label="Предыдущее" disabled={!hasCm} onClick={() => c.stepComment(-1)} />
+        <Big icon="commentNext" label="Следующее" disabled={!hasCm} onClick={() => c.stepComment(1)} />
         <Pop trigger={({ toggle, open }) => <Big open={open} icon="commentDel" label="Удалить" chev disabled={!hasCm} onClick={toggle} />}>
           {(close) => (
             <div style={{ width: 238 }}>
@@ -1259,7 +1259,7 @@ function Review({ c }: { c: AppCtx }) {
         </div>
         <div className="rb-fields">
           <div className="rb-selrow"><Icon name="filter" size={16} /><span>{tr(L, "Разметка:")}</span></div>
-          <select className="rb-select" value={c.markup} onChange={(e) => c.setMarkup(e.target.value)} style={{ width: 120 }}>
+          <select className="rb-select" value={c.markup} onChange={(e) => c.setMarkup(e.target.value)} style={{ minWidth: 184, maxWidth: 230, width: "auto" }}>
             <option value="all">{tr(L, "Все исправления")}</option>
             <option value="simple">{tr(L, "Простая разметка")}</option>
             <option value="none">{tr(L, "Без исправлений")}</option>
@@ -1553,7 +1553,7 @@ function View({ c }: { c: AppCtx }) {
       <Group label={t(L, "rbShow")}>
         <div className="rb-col">
           <SmallRow icon="ruler" label={t(L, "rbShowRuler")} open={c.view.ruler} onClick={() => c.toggleView("ruler")} />
-          <SmallRow icon="ruler" label={t(L, "rbShowVRuler")} open={!!c.view.vRuler} onClick={() => c.toggleView("vRuler")} />
+          <SmallRow icon="rulerV" label={t(L, "rbShowVRuler")} open={!!c.view.vRuler} onClick={() => c.toggleView("vRuler")} />
           <SmallRow icon="gridlines" label={t(L, "rbGridlines")} open={!!c.view.gridlines} onClick={() => c.toggleView("gridlines")} />
         </div>
         <Big icon="navigation" label={t(L, "navigation")} active={c.view.nav} onClick={() => c.toggleView("nav")} />
@@ -1566,10 +1566,10 @@ function View({ c }: { c: AppCtx }) {
         <Big icon="newDoc" label={"Новое\nокно"} onClick={c.newWindowTab} />
         <div className="rb-col">
           <SmallRow icon="breaks" label="Разделить окно" open={c.splitView} onClick={() => c.setSplitView(!c.splitView)} />
-          <SmallRow icon="singlePage" label="Рядом (сравнение)" open={c.compareView} disabled={c.openDocsCount < 2} onClick={() => c.setCompareView(!c.compareView)} />
-          <SmallRow icon="refresh" label="Синхр. прокрутка" open={c.syncScroll} disabled={!c.compareView} onClick={() => c.setSyncScroll(!c.syncScroll)} />
+          <SmallRow icon="sideToSide" label="Рядом (сравнение)" open={c.compareView} disabled={c.openDocsCount < 2} onClick={() => c.setCompareView(!c.compareView)} />
+          <SmallRow icon="refresh" label="Синхр. прокрутка" open={c.syncScroll && c.compareView} disabled={!c.compareView} onClick={() => c.setSyncScroll(!c.syncScroll)} />
         </div>
-        <Big icon="info" label={"Только\nчтение"} active={c.readOnly} onClick={() => c.setReadOnly(!c.readOnly)} />
+        <Big icon="lock" label={"Только\nчтение"} active={c.readOnly} onClick={() => c.setReadOnly(!c.readOnly)} />
       </Group>
     </>
   );
@@ -1785,7 +1785,7 @@ function ImageTab({ c }: { c: AppCtx }) {
       <Group label="Формат">
         <Big icon="settings" label={"Формат\nрисунка…"} onClick={c.openImageFormatModal} />
         <Big icon="layers" label={"Область\nвыделения"} active={c.selectionPane} onClick={() => c.setSelectionPane(!c.selectionPane)} />
-        <Big icon="info" label="Подпись" onClick={c.openCaptionModal} />
+        <Big icon="caption" label="Подпись" onClick={c.openCaptionModal} />
         <Big icon="borders" label="Граница" onClick={() => set((i) => { i.style.border = i.style.border ? "" : "2px solid #1f5fbf"; })} />
         <Big icon="orientation" label="Повернуть" onClick={() => set((i) => { const m = /rotate\((-?\d+)deg\)/.exec(i.style.transform); i.style.transform = `rotate(${((m ? +m[1] : 0) + 90) % 360}deg)`; })} />
         <Big icon="info" label={"Замещающий\nтекст"} onClick={() => c.ask("Замещающий текст", [{ key: "a", label: "Описание", value: img?.alt }]).then((r) => r && set((i) => { i.alt = r.a; }))} />

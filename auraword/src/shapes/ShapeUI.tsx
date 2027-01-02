@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Big, ColorGrid, Group, MenuItem, MenuSep, Pop } from "../ui";
+import { Icon } from "../icons";
 import { CM, type AppCtx } from "../types";
 import { SHAPE_CATS, shapeSVG, isLinePrst, shapeName } from "./geometry";
 import { readShape, D3_PRESETS, LIGHTS, MATERIALS, DEFAULT_D3, TX_WARP_OPTIONS, TX_WARP_RENDER_MODE, type Wrap } from "./model";
@@ -287,9 +288,9 @@ export function EquationDialog({ init, onCancel, onOk }: { init: { src: string; 
     setTimeout(() => { t?.focus(); t?.setSelectionRange(a + tex.length, a + tex.length); }, 0);
   };
   return (
-    <div className="modal-back" onMouseDown={(e) => e.stopPropagation()}>
-      <form className="modal eq-dlg" role="dialog" aria-modal="true" aria-label="Уравнение" onSubmit={(e) => { e.preventDefault(); if (src.trim()) onOk(src, fmt, display); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
-        <div className="modal-h">{init.editing ? "Изменить уравнение" : "Вставить уравнение"}</div>
+    <div className="modal-bg" onMouseDown={onCancel}>
+      <form className="modal eq-dlg" role="dialog" aria-modal="true" aria-label="Уравнение" onMouseDown={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (src.trim()) onOk(src, fmt, display); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+        <div className="modal-h"><span>{init.editing ? "Изменить уравнение" : "Вставить уравнение"}</span><button type="button" className="x" onClick={onCancel} aria-label="Закрыть"><Icon name="close" size={16} /></button></div>
         <div className="modal-b">
           <div className="eq-tpl">
             {TEMPLATES.map((t) => <button type="button" key={t.name} className="eq-btn" title={t.name} onClick={() => insert(t.tex)}>{t.show}</button>)}

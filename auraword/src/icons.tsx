@@ -139,10 +139,10 @@ export const ICON_PATHS: Record<string, string> = {
   ungroup: "M2.5 2.5h6.5v6.5H2.5z M11 11h6.5v6.5H11z",
   flip: "M10 2.5v15 M7 5.5L2.5 14.5H7z M13 5.5l4.5 9H13z",
   rotate90: "M16.5 10a6.5 6.5 0 1 1-2.2-4.9 M16.5 3v4.2h-4.2",
-  shadow: "M3.5 3.5h9v9h-9z M14.5 6.5v8h-8",
+  shadow: "M3 3h11v11H3z M16.5 6.5V16.5H6.5",
   cube3d: "M10 2.5l6.5 3.5v8L10 17.5 3.5 14V6z M3.5 6L10 9.5 16.5 6 M10 9.5v8",
   wrap: "M2.5 3.5h5 M2.5 7h5 M2.5 10.5h5 M2.5 16h15 M12.5 3.5h5 M12.5 7h5 M12.5 10.5h5 M8.5 4.5h3v7h-3z",
-  alignObjs: "M3 2.5v15 M6 5h10v4H6z M6 11.5h6v4H6z",
+  alignObjs: "M3.5 2.5v15 M6.5 5h10v4h-10z M6.5 11.5h6v4h-6z",
 
   wordart: "M3 16L8 4l5 12 M4.8 12h6.4 M15.5 7v9 M13.5 7h4",
   hyperlinkOpen: "M7.5 4.5H3.5v12h12v-4M10.5 3.5h6v6M16.5 3.5l-8 8",

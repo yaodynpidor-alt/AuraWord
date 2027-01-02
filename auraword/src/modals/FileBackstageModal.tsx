@@ -411,7 +411,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
             {tab === "print" && (
               <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 16, height: "100%" }}>
                 <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 6, padding: 14, display: "flex", flexDirection: "column", gap: 10, fontSize: 12 }}>
-                  <button className="btn primary" style={{ padding: "10px 12px", fontSize: 14 }} onClick={() => { a.onClose(); a.onPrint(); }}>Печать ({copies} экз.)</button>
+                  <button className="btn primary" style={{ height: "auto", minHeight: 38, padding: "8px 12px", fontSize: 14 }} onClick={() => { a.onClose(); a.onPrint(); }}>Печать ({copies} экз.)</button>
                   <button className="btn" onClick={() => { a.onClose(); a.onExportFormat("pdf", { encoding, crlf, pdfRange, pdfCustom, pdfBookmarks, pdfTagged, pdfPageNums }); }}>Сохранить как PDF…</button>
                   <label>Копий: <input className="inp" type="number" min={1} max={99} value={copies} onChange={(e) => setCopies(Math.max(1, +e.target.value || 1))} style={{ width: 64, marginLeft: 6 }} /></label>
                   <label>Страницы:
@@ -476,9 +476,9 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
             {/* ==================== INFO (PROPS, INSPECTOR, COMPAT, PROTECT) ==================== */}
             {tab === "info" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "flex", gap: 6, borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
+                <div className="bs-subtabs">
                   {([["props", "Свойства и пользовательские поля"], ["inspect", "Инспектор документа"], ["compat", "Проверка совместимости"], ["protect", "Защита документа"]] as const).map(([id, lbl]) => (
-                    <button key={id} className={"btn" + (infoSub === id ? " primary" : "")} style={{ fontSize: 12 }} onClick={() => { setInfoSub(id); if (id === "inspect") runInspect(); if (id === "compat") runCompat(); }}>{lbl}</button>
+                    <button key={id} type="button" className={"bs-subtab" + (infoSub === id ? " is-active" : "")} onClick={() => { setInfoSub(id); if (id === "inspect") runInspect(); if (id === "compat") runCompat(); }}>{lbl}</button>
                   ))}
                 </div>
 
@@ -508,10 +508,10 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
                           <button className="ib" onClick={() => { const next = { ...(draftProps.customProps ?? {}) }; delete next[k]; setDraftProps({ ...draftProps, customProps: next }); }}><Icon name="trash" size={13} /></button>
                         </div>
                       ))}
-                      <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                        <input className="inp" placeholder="Имя свойства" value={newPropK} onChange={(e) => setNewPropK(e.target.value)} />
-                        <input className="inp" style={{ flex: 1 }} placeholder="Значение" value={newPropV} onChange={(e) => setNewPropV(e.target.value)} />
-                        <button className="btn" onClick={() => { if (!newPropK.trim()) return; setDraftProps({ ...draftProps, customProps: { ...(draftProps.customProps ?? {}), [newPropK.trim()]: newPropV } }); setNewPropK(""); setNewPropV(""); }}>Добавить</button>
+                      <div style={{ display: "flex", gap: 6, marginTop: 8, alignItems: "center" }}>
+                        <input className="inp" style={{ flex: 1, minWidth: 120 }} placeholder="Имя свойства" value={newPropK} onChange={(e) => setNewPropK(e.target.value)} />
+                        <input className="inp" style={{ flex: 1, minWidth: 120 }} placeholder="Значение" value={newPropV} onChange={(e) => setNewPropV(e.target.value)} />
+                        <button className="btn" style={{ flex: "none", whiteSpace: "nowrap" }} onClick={() => { if (!newPropK.trim()) return; setDraftProps({ ...draftProps, customProps: { ...(draftProps.customProps ?? {}), [newPropK.trim()]: newPropV } }); setNewPropK(""); setNewPropV(""); }}>Добавить</button>
                       </div>
                     </div>
                     <div>

@@ -55,7 +55,7 @@ import { injectStyleSheet, type DocStyle } from "./stylesStore";
 import { FormattingMarks } from "./FormattingMarks";
 import { TableTools } from "./TableTools";
 import { CM, TWIPS_PER_CM, matchPageSize, pageCmOf, type DocViewMode, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
-import { UI_LANG_OPTIONS, UiLangContext, dictStateLabel, t, tabLabel, tr, useUiLang, type UiLang } from "./i18n";
+import { UI_LANG_OPTIONS, UiLangContext, dictStateLabel, isRtlLang, t, tabLabel, tr, useUiLang, type UiLang } from "./i18n";
 import { installDomI18n } from "./i18nDom";
 
 const LS_DOC = "auraword.doc";
@@ -1383,7 +1383,17 @@ export default function App() {
   const syncRbScroll = useCallback(() => {
     const el = ribbonBodyRef.current;
     if (!el) return;
-    setRbScroll({ left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (maxScroll <= 2) {
+      setRbScroll({ left: false, right: false });
+      return;
+    }
+    if (document.documentElement.dir === "rtl") {
+      const scrolledFromRight = Math.abs(el.scrollLeft);
+      setRbScroll({ left: scrolledFromRight < maxScroll - 2, right: scrolledFromRight > 2 });
+    } else {
+      setRbScroll({ left: el.scrollLeft > 2, right: el.scrollLeft < maxScroll - 2 });
+    }
   }, []);
   useEffect(() => {
     syncRbScroll();
@@ -1943,9 +1953,11 @@ export default function App() {
   const docLang = wordOptions.language.docLang;
   useEffect(() => {
     document.documentElement.lang = uiLang;
-    document.documentElement.dir = "ltr";
-    return installDomI18n(uiLang);
-  }, [uiLang]);
+    document.documentElement.dir = isRtlLang(uiLang) ? "rtl" : "ltr";
+    const id = window.setTimeout(syncRbScroll, 40);
+    const cleanup = installDomI18n(uiLang);
+    return () => { window.clearTimeout(id); cleanup(); };
+  }, [uiLang, syncRbScroll]);
   const prevDocLangRef = useRef<string | null>(null);
   useEffect(() => {
     if (docLang && prevDocLangRef.current !== docLang) {
@@ -1968,7 +1980,7 @@ export default function App() {
 
   return (
     <UiLangContext.Provider value={uiLang}>
-    <div className="app" onContextMenu={(e) => { const t = e.target as HTMLElement; if (t.closest("input,textarea,select")) return; e.preventDefault(); if (t.closest(".ctx-menu,.mini-tb")) return; showCtx(e.clientX, e.clientY, t, e.nativeEvent); }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,[contenteditable='true']")) e.preventDefault(); }}>
+    <div className="app" dir={isRtlLang(uiLang) ? "rtl" : "ltr"} onContextMenu={(e) => { const t = e.target as HTMLElement; if (t.closest("input,textarea,select")) return; e.preventDefault(); if (t.closest(".ctx-menu,.mini-tb")) return; showCtx(e.clientX, e.clientY, t, e.nativeEvent); }} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input,select,textarea,[contenteditable='true']")) e.preventDefault(); }}>
       {/* ===== title bar ===== */}
       <header className={"topbar no-print" + (isDesktop() ? " desktop" : "")} data-tauri-drag-region>
         <Pop trigger={({ toggle }) => (
@@ -2338,7 +2350,7 @@ export default function App() {
                     onClick={onEditorClick}
                     onDoubleClick={(e) => { const ch = (e.target as HTMLElement).closest<HTMLElement>(".aw-chart"); if (ch) { e.preventDefault(); setChartModal({ el: ch }); return; } const mt = (e.target as HTMLElement).closest<HTMLElement>(".aw-math"); if (mt) { e.preventDefault(); openEquation(mt); return; } const g = (e.target as HTMLElement).closest("[data-nid]"); if (g && sa.el) window.dispatchEvent(new CustomEvent("sa-edit", { detail: g.getAttribute("data-nid") })); }}
                     onMouseDown={() => { setMini(null); setMenu(null); }}
-                    onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); setMini({ x: b.left, y: Math.max(64, b.top - 70) }); } }, 15); }}
+                    onMouseUp={(e) => { if (e.button !== 0) return; setTimeout(() => { const s = window.getSelection(); const r = ed.ref.current; if (s && r && !s.isCollapsed && s.rangeCount && r.contains(s.anchorNode) && s.toString().trim() && !(s.anchorNode as HTMLElement).closest?.(".smartart")) { const b = s.getRangeAt(0).getBoundingClientRect(); const y = b.top >= 92 ? b.top - 84 : Math.min(window.innerHeight - 84, b.bottom + 8); setMini({ x: b.left, y }); } }, 15); }}
                     onKeyUp={() => undefined}
                     data-placeholder={ed.empty ? tr(uiLang, "Начните вводить текст…") : ""}
                     lang={docLang.slice(0, 2)}

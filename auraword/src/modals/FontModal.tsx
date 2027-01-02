@@ -432,11 +432,11 @@ export function FontModal({ ctx, onClose }: { ctx: AppCtx; onClose: () => void }
                       </div>
                     ))}
                   </div>
-                  <div className="flex items-center gap-1 flex-wrap mt-0.5">
+                  <div className="grid grid-cols-11 gap-[2px] items-center mt-0.5">
                     {STANDARD_COLORS.map((c) => (
                       <button key={c} type="button" className={"aw-swatch" + (st.col.toLowerCase() === c.toLowerCase() && !st.tgrad ? " is-sel" : "")} style={{ background: c }} title={c} onClick={() => { up("col", c); up("tgrad", ""); }} />
                     ))}
-                    <input type="color" value={st.col || "#000000"} onChange={(e) => { up("col", e.target.value); up("tgrad", ""); }} className="w-6 h-5 border border-[#c7c7c7] rounded cursor-pointer" title="Другой цвет" />
+                    <input type="color" value={st.col || "#000000"} onChange={(e) => { up("col", e.target.value); up("tgrad", ""); }} className="aw-swatch aw-swatch-color" title="Другой цвет" />
                   </div>
                 </div>
 
