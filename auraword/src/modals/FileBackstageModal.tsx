@@ -188,14 +188,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
         key={id}
         type="button"
         onClick={() => setTab(id)}
-        style={{
-          display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
-          padding: "9px 14px", border: "none", borderLeft: active ? "3px solid var(--accent)" : "3px solid transparent",
-          cursor: "pointer", fontSize: 13, borderRadius: "0 4px 4px 0",
-          background: active ? "#e6e6e6" : "transparent",
-          color: active ? "var(--ink)" : "#424242", fontWeight: active ? 600 : 400,
-          transition: "background 100ms ease",
-        }}
+        className={"bs-nav-btn" + (active ? " is-active" : "")}
       >
         <Icon name={icon} size={16} color={active ? "var(--accent)" : "#505050"} />
         <span>{label}</span>
@@ -214,11 +207,11 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
         onMouseDown={(e) => e.stopPropagation()}
       >
         {/* Left Word Backstage Rail — Fluent Light Chrome */}
-        <div style={{ width: 212, flexShrink: 0, background: "#f3f3f3", borderRight: "1px solid var(--line)", color: "var(--ink)", display: "flex", flexDirection: "column", padding: "10px 6px 10px 0" }}>
+        <div className="bs-rail">
           <button
             type="button"
             onClick={a.onClose}
-            style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "none", borderLeft: "3px solid transparent", background: "transparent", color: "var(--ink)", cursor: "pointer", marginBottom: 6, borderRadius: "0 4px 4px 0" }}
+            className="bs-back-btn"
           >
             <Icon name="undo" size={16} color="var(--accent)" /> <span style={{ fontWeight: 600 }}>{t(lang, "bsBack")}</span>
           </button>
@@ -228,7 +221,7 @@ export function FileBackstageModal({ c, a }: { c: AppCtx; a: BackstageActions })
           {navBtn("save", t(lang, "bsSave"), "save")}
           {navBtn("print", t(lang, "bsPrint"), "print")}
           <div style={{ flex: 1 }} />
-          <div style={{ borderTop: "1px solid var(--line)", margin: "6px 8px 6px 12px" }} />
+          <div className="bs-rail-sep" />
           {navBtn("options", t(lang, "bsOptions"), "settings")}
         </div>
 

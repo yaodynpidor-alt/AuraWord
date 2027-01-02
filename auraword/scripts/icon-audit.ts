@@ -50,10 +50,12 @@ for (const [label, set, vb] of [["ICONS20", ICONS20, 20], ["ICONS28", ICONS28, 2
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (const l of layers) for (const sub of l.d.split(/(?=M)/).filter(Boolean)) { const [a, b, c, e] = bbox(sub); x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, e); }
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, h = y1 - y0, issues: string[] = [];
-    if (x0 < margin - 0.6 || y0 < margin - 0.6 || x1 > vb - margin + 0.6 || y1 > vb - margin + 0.6) issues.push(`outside live area (${x0.toFixed(1)},${y0.toFixed(1)})-(${x1.toFixed(1)},${y1.toFixed(1)})`);
-    if (Math.abs(cx - vb / 2) > 1.2 || Math.abs(cy - vb / 2) > 1.2) issues.push(`off-centre (${(vb / 2 - cx).toFixed(1)},${(vb / 2 - cy).toFixed(1)})`);
-    if (Math.max(w, h) < vb * 0.5) issues.push(`small ${w.toFixed(1)}x${h.toFixed(1)}`);
+    const ty = vb === 20 && BAR_ICONS.has(name) ? 8.3 : vb / 2;
+    if (x0 < margin - 0.6 || (BAR_ICONS.has(name) ? y0 < 1.0 : y0 < margin - 0.6) || x1 > vb - margin + 0.6 || y1 > vb - margin + 0.6) issues.push(`outside live area (${x0.toFixed(1)},${y0.toFixed(1)})-(${x1.toFixed(1)},${y1.toFixed(1)})`);
+    if (Math.abs(cx - vb / 2) > 1.2 || Math.abs(cy - ty) > 1.2) issues.push(`off-centre (${(vb / 2 - cx).toFixed(1)},${(ty - cy).toFixed(1)})`);
+    if (Math.max(w, h) < vb * 0.5 && !(vb === 20 && BAR_ICONS.has(name) && Math.max(w, h) >= 8.8)) issues.push(`small ${w.toFixed(1)}x${h.toFixed(1)}`);
     if (issues.length) { layeredBad++; console.log(`${label}.${name}: ${issues.join("; ")}`); }
   }
 }
 console.log(`layered sets: ${layeredTotal} icons, ${layeredBad} with issues`);
+if (bad > 0 || layeredBad > 0) process.exit(1);

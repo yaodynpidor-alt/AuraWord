@@ -14,7 +14,6 @@ const SKIP_SUBTREE_SEL = [
   "script",
   "style",
   "noscript",
-  "textarea",
   ".doc-title",
   ".ver-row b",
   ".cm-text",
@@ -23,7 +22,8 @@ const SKIP_SUBTREE_SEL = [
   "[data-no-i18n]",
 ].join(",");
 
-const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "SVG"]);
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "SVG"]);
+const ATTR_ONLY_TAGS = new Set(["TEXTAREA"]);
 const CYR_RE = /[А-Яа-яЁё]/;
 
 interface TextEntry {
@@ -156,6 +156,10 @@ function processSubtree(root: Node, lang: UiLang): void {
       if (node.nodeType === Node.ELEMENT_NODE) {
         const el = node as Element;
         if (el.matches(SELF_ATTR_ONLY_SEL)) {
+          applyElementAttrs(el, lang);
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (ATTR_ONLY_TAGS.has(el.tagName)) {
           applyElementAttrs(el, lang);
           return NodeFilter.FILTER_REJECT;
         }

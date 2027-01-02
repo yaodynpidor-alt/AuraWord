@@ -1,0 +1,46 @@
+{
+  "home": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_1_الرئيسية": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_2_إدراج": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_3_تصميم": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_4_تخطيط": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_5_مراجع": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_6_مراجعة": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_7_عرض": {
+    "texts": [],
+    "attrs": []
+  },
+  "tab_8_تعليمات": {
+    "texts": [],
+    "attrs": []
+  },
+  "equationDialog": {
+    "texts": [],
+    "attrs": []
+  },
+  "backstageInfo": {
+    "texts": [],
+    "attrs": []
+  }
+}

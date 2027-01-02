@@ -810,12 +810,32 @@ body.aw-drawing .canvas, body.aw-drawing .canvas * { cursor: crosshair !importan
 .editor .aw-math math { font-size: inherit; }
 .modal.eq-dlg { width: 640px; max-width: calc(100vw - 32px); }
 .eq-tpl { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; margin-bottom: 8px; }
-.eq-btn { height: 30px; border: 1px solid #d1d1d1; border-radius: 4px; background: #fafafa; font-family: "Cambria Math", serif; font-size: 15px; }
+.eq-btn { height: 30px; border: 1px solid #d1d1d1; border-radius: 4px; background: #fafafa; font-family: "Cambria Math", "STIX Two Math", serif; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--ink); }
 .eq-btn:hover { background: #e8f1fb; border-color: #8fc0ee; }
+.eq-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.eq-glyph { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.eq-glyph-accent { flex-direction: column; gap: 0; margin-top: -1px; }
+.eq-glyph-svg { display: block; flex: none; margin-bottom: -1px; }
+.eq-glyph-base { font-style: italic; font-size: 14px; line-height: 0.92; }
+.eq-glyph-frac { gap: 1px; font-style: italic; font-size: 10px; }
+.eq-glyph-paren { font-style: normal; font-size: 19px; line-height: 0.9; font-weight: 300; }
+.eq-glyph-stack { display: inline-flex; flex-direction: column; line-height: 0.95; font-size: 9.5px; }
+.eq-glyph-subsup { font-style: italic; font-size: 14px; }
+.eq-subsup { display: inline-flex; flex-direction: column; font-size: 8.5px; line-height: 0.95; margin-left: 1px; vertical-align: middle; }
 .eq-row { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; font-size: 12.5px; flex-wrap: wrap; }
 .eq-row select { height: 26px; border: 1px solid #c8c8c8; border-radius: 4px; padding: 0 4px; }
+.eq-row select:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: var(--focus); }
 .eq-src { width: 100%; border: 1px solid #c8c8c8; border-radius: 4px; padding: 6px 8px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; resize: vertical; }
+.eq-src:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
 .eq-prev { margin-top: 8px; min-height: 64px; border: 1px solid #e1e1e1; border-radius: 4px; background: #fbfbfb; display: grid; place-items: center; font-size: 22px; padding: 6px; font-family: "Cambria Math", "STIX Two Math", serif; }
+/* Backstage rail */
+.bs-rail { width: 212px; flex-shrink: 0; background: #f3f3f3; border-right: 1px solid var(--line); color: var(--ink); display: flex; flex-direction: column; padding: 10px 6px 10px 0; }
+.bs-back-btn { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: none; border-left: 3px solid transparent; background: transparent; color: var(--ink); cursor: pointer; margin-bottom: 6px; border-radius: 0 4px 4px 0; text-align: left; }
+.bs-back-btn:hover { background: #e8e8e8; }
+.bs-nav-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 14px; border: none; border-left: 3px solid transparent; cursor: pointer; font-size: 13px; border-radius: 0 4px 4px 0; background: transparent; color: #424242; font-weight: 400; transition: background 100ms ease; }
+.bs-nav-btn:hover { background: #e8e8e8; }
+.bs-nav-btn.is-active { border-left-color: var(--accent); background: #e6e6e6; color: var(--ink); font-weight: 600; }
+.bs-rail-sep { border-top: 1px solid var(--line); margin: 6px 8px 6px 12px; }
 /* interactive Word ruler markers */
 .ru-edge { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 2; }
 .ru-edge::after { content: ""; position: absolute; left: 2.5px; top: 1px; bottom: 1px; width: 1px; background: transparent; transition: background 80ms ease; }
@@ -1165,9 +1185,11 @@ body.aw-drawing .canvas, body.aw-drawing .canvas * { cursor: crosshair !importan
 [dir="rtl"] .rb-group { border-right: 0; border-left: 1px solid var(--line); }
 [dir="rtl"] .rb-group:last-child { border-left: 0; }
 [dir="rtl"] .rb-launcher { right: auto; left: -3px; transform: scaleX(-1); }
-[dir="rtl"] .rb-big { height: 74px; line-height: 1.3; }
-[dir="rtl"] .rb-big-line { line-height: 1.35; }
+[dir="rtl"] .rb-big { height: 74px; line-height: 1.12; padding: 2px 5px 1px; }
+[dir="rtl"] .rb-big-ic { margin: 0 0 1px; }
+[dir="rtl"] .rb-big-line { line-height: 1.12; min-height: 12px; }
 [dir="rtl"] .rb-big-line svg.inline-chev { margin: -2px 2px 0 -2px; }
+[dir="rtl"] .rb-big-chevline { height: 9px; margin-top: -1px; }
 [dir="rtl"] .rb-col { padding-left: 0; padding-right: 4px; }
 [dir="rtl"] .rb-row { padding: 0 3px 0 6px; text-align: right; }
 [dir="rtl"] .rb-row-ic { margin-right: 0; margin-left: 5px; }
@@ -1244,7 +1266,14 @@ body.aw-drawing .canvas, body.aw-drawing .canvas * { cursor: crosshair !importan
 [dir="rtl"] .fp-val { text-align: left; }
 [dir="rtl"] .modal-h, [dir="rtl"] .modal-head, [dir="rtl"] .dlg-title, [dir="rtl"] .pane-head, [dir="rtl"] .modal-b, [dir="rtl"] .modal-body, [dir="rtl"] .modal-f, [dir="rtl"] .modal-foot { direction: rtl; }
 [dir="rtl"] .dlg-title { padding: 0 16px 0 6px; }
-
-
-
-
+[dir="rtl"] .bs-rail { border-right: 0; border-left: 1px solid var(--line); padding: 10px 0 10px 6px; }
+[dir="rtl"] .bs-back-btn { border-left: 0; border-right: 3px solid transparent; border-radius: 4px 0 0 4px; text-align: right; }
+[dir="rtl"] .bs-back-btn svg { transform: scaleX(-1); }
+[dir="rtl"] .bs-nav-btn { text-align: right; border-left: 0; border-right: 3px solid transparent; border-radius: 4px 0 0 4px; }
+[dir="rtl"] .bs-nav-btn.is-active { border-right-color: var(--accent); }
+[dir="rtl"] .bs-rail-sep { margin: 6px 12px 6px 8px; }
+[dir="rtl"] .eq-tpl, [dir="rtl"] .eq-src, [dir="rtl"] .eq-prev { direction: ltr; text-align: left; }
+[dir="rtl"] .eq-prev { text-align: center; }
+[dir="rtl"] .rb-spin-btns { border-left: 0; border-right: 1px solid #d1d1d1; }
+[dir="rtl"] .rb-group-label { letter-spacing: 0; }
+[dir="rtl"] .rb-scroll-btn.left svg, [dir="rtl"] .rb-scroll-btn.right svg { transform: scaleX(1); }

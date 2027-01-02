@@ -3,6 +3,7 @@ import { EXTRA_PHRASES, type P13 } from "./i18nExtra";
 import { PACK_CORE } from "./i18nPackCore";
 import { PACK_PANES } from "./i18nPackPanes";
 import { PACK_RIBBON } from "./i18nPackRibbon";
+import { PACK_AUDIT } from "./i18nPackAudit";
 
 /* Multilingual dictionary for AuraWord (14 languages + RTL support for Arabic).
  * Internal ribbon tab IDs remain Russian so hiddenTabs, switches, and existing handlers stay intact. */
@@ -530,14 +531,50 @@ const ALL_PHRASES: Record<string, P13> = {
   ...PACK_CORE,
   ...PACK_PANES,
   ...PACK_RIBBON,
+  ...PACK_AUDIT,
 };
 
+const normKey = (s: string): string => s.replace(/\s+/g, " ").replace(/-\s+/g, "-").trim();
+
+const NORM_PHRASES = new Map<string, P13>();
+for (const [k, v] of Object.entries(ALL_PHRASES)) {
+  const nk = normKey(k);
+  if (nk && !NORM_PHRASES.has(nk)) NORM_PHRASES.set(nk, v);
+}
+
+/** Non-silent missing-key tracker for automated i18n audits and QA diagnostics. */
+let auditMode = false;
+const missingKeys = new Map<string, { lang: UiLang; key: string }>();
+
+export function setI18nAuditMode(on: boolean): void {
+  auditMode = on;
+}
+
+export function getMissingI18nKeys(): Array<{ lang: UiLang; key: string }> {
+  return Array.from(missingKeys.values());
+}
+
+export function clearMissingI18nKeys(): void {
+  missingKeys.clear();
+}
+
+export function recordMissingI18nKey(lang: UiLang, key: string): void {
+  if (!auditMode || lang === "ru") return;
+  const id = `${lang}\0${key}`;
+  if (!missingKeys.has(id)) missingKeys.set(id, { lang, key });
+}
+
+export function getPhrasePackStats(): { totalKeys: number; normalizedKeys: number } {
+  return { totalKeys: Object.keys(ALL_PHRASES).length, normalizedKeys: NORM_PHRASES.size };
+}
+
 function pick(key: string, idx: number): string | undefined {
-  const row = ALL_PHRASES[key];
+  const row = ALL_PHRASES[key] ?? NORM_PHRASES.get(normKey(key));
   return row ? (row[idx] ?? row[0]) : undefined;
 }
 
 const CYR_CHECK = /[А-Яа-яЁё]/;
+const T13 = (arr: readonly string[], idx: number): string => arr[idx] ?? arr[0];
 
 function translateDynamic(s: string, idx: number): string | undefined {
   let m: RegExpMatchArray | null;
@@ -545,22 +582,22 @@ function translateDynamic(s: string, idx: number): string | undefined {
   // Page X of Y / Page X
   if ((m = s.match(/^Страница\s+(\d+)\s+из\s+(\d+)$/i))) {
     const p = pick("Страница", idx) ?? "Page";
-    const of = (["of", "von", "sur", "de", "di", "de", "з", "z", "/", "/", "/", "/", "من"] as const)[idx] ?? "of";
+    const of = T13(["of", "von", "sur", "de", "di", "de", "з", "z", "/", "/", "/", "/", "من"], idx);
     return `${p} ${m[1]} ${of} ${m[2]}`;
   }
   if ((m = s.match(/^Страница\s+(\d+)$/i))) {
     return `${pick("Страница", idx) ?? "Page"} ${m[1]}`;
   }
   if ((m = s.match(/^Стр\.\s*(\d+)$/i))) {
-    return `${(["P.", "S.", "P.", "P.", "P.", "P.", "Стор.", "Str.", "S.", "页", "P.", "p.", "ص"] as const)[idx] ?? "P."} ${m[1]}`;
+    return `${T13(["P.", "S.", "P.", "P.", "P.", "P.", "Стор.", "Str.", "S.", "页", "P.", "p.", "ص"], idx)} ${m[1]}`;
   }
 
   // Found / Replaced / Words counts
   if ((m = s.match(/^Найдено:\s*(\d+)$/))) {
-    return `${pick("Найдено", idx) ?? (["Found", "Gefunden", "Trouvé", "Encontrado", "Trovati", "Encontrados", "Знайдено", "Znaleziono", "Bulunan", "已找到", "一致", "찾음", "النتائج"] as const)[idx]}: ${m[1]}`;
+    return `${pick("Найдено", idx) ?? T13(["Found", "Gefunden", "Trouvé", "Encontrado", "Trovati", "Encontrados", "Знайдено", "Znaleziono", "Bulunan", "已找到", "一致", "찾음", "النتائج"], idx)}: ${m[1]}`;
   }
   if ((m = s.match(/^Заменено:\s*(\d+)$/))) {
-    return `${(["Replaced", "Ersetzt", "Remplacé", "Reemplazado", "Sostituiti", "Substituídos", "Замінено", "Zamieniono", "Değiştirilen", "已替换", "置換済み", "바꿈", "تم الاستبدال"] as const)[idx]}: ${m[1]}`;
+    return `${T13(["Replaced", "Ersetzt", "Remplacé", "Reemplazado", "Sostituiti", "Substituídos", "Замінено", "Zamieniono", "Değiştirilen", "已替换", "置換済み", "바꿈", "تم الاستبدال"], idx)}: ${m[1]}`;
   }
   if ((m = s.match(/^слов:\s*(\d+)$/i))) {
     return `${(pick("Слов", idx) ?? "words").toLowerCase()}: ${m[1]}`;
@@ -568,7 +605,7 @@ function translateDynamic(s: string, idx: number): string | undefined {
 
   // Unsaved changes prompt
   if ((m = s.match(/^Сохранить изменения в документе «(.+)»\?$/))) {
-    const tpls = [
+    return T13([
       `Save changes to "${m[1]}"?`,
       `Änderungen in „${m[1]}“ speichern?`,
       `Enregistrer les modifications dans « ${m[1]} » ?`,
@@ -582,13 +619,12 @@ function translateDynamic(s: string, idx: number): string | undefined {
       `「${m[1]}」への変更を保存しますか？`,
       `"${m[1]}"의 변경 내용을 저장하시겠습니까?`,
       `هل تريد حفظ التغييرات في «${m[1]}»؟`,
-    ];
-    return tpls[idx] ?? tpls[0];
+    ], idx);
   }
 
   // Mail merge preview
   if ((m = s.match(/^Предпросмотр слияния\s+[—-]\s+запись\s+(\d+)\s+из\s+(\d+)$/))) {
-    const tpls = [
+    return T13([
       `Mail Merge Preview — Record ${m[1]} of ${m[2]}`,
       `Seriendruck-Vorschau — Datensatz ${m[1]} von ${m[2]}`,
       `Aperçu du publipostage — enregistrement ${m[1]} sur ${m[2]}`,
@@ -602,8 +638,7 @@ function translateDynamic(s: string, idx: number): string | undefined {
       `差し込み印刷プレビュー — ${m[1]} / ${m[2]} 件目`,
       `편지 병합 미리 보기 — ${m[1]} / ${m[2]}`,
       `معاينة دمج المراسلات — السجل ${m[1]} من ${m[2]}`,
-    ];
-    return tpls[idx] ?? tpls[0];
+    ], idx);
   }
 
   // Version history / Compare / Assigned / Protected View / Restriction
@@ -611,18 +646,18 @@ function translateDynamic(s: string, idx: number): string | undefined {
     return `${pick("Журнал версий", idx) ?? "Version History"} — ${m[1]}`;
   }
   if ((m = s.match(/^Сравнение:\s+(.+)$/))) {
-    return `${(["Compare", "Vergleich", "Comparaison", "Comparación", "Confronto", "Comparação", "Порівняння", "Porównanie", "Karşılaştırma", "比较", "比較", "비교", "مقارنة"] as const)[idx]}: ${m[1]}`;
+    return `${T13(["Compare", "Vergleich", "Comparaison", "Comparación", "Confronto", "Comparação", "Порівняння", "Porównanie", "Karşılaştırma", "比较", "比較", "비교", "مقارنة"], idx)}: ${m[1]}`;
   }
   if ((m = s.match(/^Назначено:\s*@(.+)$/))) {
-    return `${(["Assigned to", "Zugewiesen an", "Attribué à", "Asignado a", "Assegnato a", "Atribuído a", "Призначено", "Przypisano do", "Atandı", "已分配给", "担当者", "담당자", "مُعين لـ"] as const)[idx]}: @${m[1]}`;
+    return `${T13(["Assigned to", "Zugewiesen an", "Attribué à", "Asignado a", "Assegnato a", "Atribuído a", "Призначено", "Przypisano do", "Atandı", "已分配给", "担当者", "담당자", "مُعين لـ"], idx)}: @${m[1]}`;
   }
   if ((m = s.match(/^Защищённый просмотр:\s*(.+)$/))) {
     const r = translateSingle(m[1], idx);
-    return `${(["Protected View", "Geschützte Ansicht", "Mode protégé", "Vista protegida", "Visualizzazione protetta", "Modo de Exibição Protegido", "Захищений перегляд", "Widok chroniony", "Korumalı Görünüm", "受保护的视图", "保護ビュー", "제한된 보기", "طريقة العرض المحمية"] as const)[idx]}: ${r}`;
+    return `${T13(["Protected View", "Geschützte Ansicht", "Mode protégé", "Vista protegida", "Visualizzazione protetta", "Modo de Exibição Protegido", "Захищений перегляд", "Widok chroniony", "Korumalı Görünüm", "受保护的视图", "保護ビュー", "제한된 보기", "طريقة العرض المحمية"], idx)}: ${r}`;
   }
   if ((m = s.match(/^Ограничение редактирования:\s*(.+?)\.?$/))) {
     const r = translateSingle(m[1], idx);
-    return `${(["Editing restricted", "Bearbeitung eingeschränkt", "Modification restreinte", "Edición restringida", "Modifica limitata", "Edição restrita", "Обмеження редагування", "Edycja ograniczona", "Düzenleme kısıtlı", "编辑受限", "編集が制限されています", "편집 제한됨", "التحرير مقيد"] as const)[idx]}: ${r}.`;
+    return `${T13(["Editing restricted", "Bearbeitung eingeschränkt", "Modification restreinte", "Edición restringida", "Modifica limitata", "Edição restrita", "Обмеження редагування", "Edycja ograniczona", "Düzenleme kısıtlı", "编辑受限", "編集が制限されています", "편집 제한됨", "التحرير مقيد"], idx)}: ${r}.`;
   }
 
   // Ruler & margins
@@ -650,21 +685,56 @@ function translateDynamic(s: string, idx: number): string | undefined {
   }
   if ((m = s.match(/^Табуляция\s+([\d.,]+)\s*см\s*\((.+)\)$/))) {
     const cm = pick("см", idx) ?? "cm";
-    return `${(["Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Таб", "Tab", "Sekme", "制表符", "タブ", "탭", "جدولة"] as const)[idx]} ${m[1]} ${cm} (${translateSingle(m[2], idx)})`;
+    return `${T13(["Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Таб", "Tab", "Sekme", "制表符", "タブ", "탭", "جدولة"], idx)} ${m[1]} ${cm} (${translateSingle(m[2], idx)})`;
   }
 
   // Styles / SmartArt / Shapes / DOCX mode
   if ((m = s.match(/^Фигуры\s*\((\d+)\)$/))) {
     return `${pick("Фигуры", idx) ?? "Shapes"} (${m[1]})`;
   }
+  if ((m = s.match(/^SmartArt:\s*фигуры\s*\((\d+)\)$/))) {
+    return `SmartArt: ${pick("Фигуры", idx) ?? "Shapes"} (${m[1]})`;
+  }
+  if ((m = s.match(/^Фигура:\s*(.+)$/))) {
+    return `${T13(["Shape", "Form", "Forme", "Forma", "Forma", "Forma", "Фігура", "Kształt", "Şekil", "形状", "図形", "도형", "شكل"], idx)}: ${translateSingle(m[1], idx)}`;
+  }
+  if ((m = s.match(/^Фильтр:\s*(.+)$/))) {
+    return `${T13(["Filter", "Filter", "Filtre", "Filtro", "Filtro", "Filtro", "Фільтр", "Filtr", "Filtre", "滤镜", "フィルター", "필터", "مرشح"], idx)}: ${translateSingle(m[1], idx)}`;
+  }
+  if ((m = s.match(/^Тема:\s*(.+)$/))) {
+    return `${T13(["Theme", "Design", "Thème", "Tema", "Tema", "Tema", "Тема", "Motyw", "Tema", "主题", "テーマ", "테마", "سمة"], idx)}: ${translateSingle(m[1], idx)}`;
+  }
   if ((m = s.match(/^Стиль\s+(\d+)$/))) {
     return `${pick("Стиль", idx) ?? "Style"} ${m[1]}`;
+  }
+  if ((m = s.match(/^Кат\.\s*(\d+)$/))) {
+    return `${T13(["Cat.", "Kat.", "Cat.", "Cat.", "Cat.", "Cat.", "Кат.", "Kat.", "Kat.", "类别", "分類", "범주", "فئة"], idx)} ${m[1]}`;
+  }
+  if ((m = s.match(/^Серия\s+(\d+)$/))) {
+    return `${T13(["Series", "Reihe", "Série", "Serie", "Serie", "Série", "Серія", "Seria", "Seri", "系列", "系列", "계열", "سلسلة"], idx)} ${m[1]}`;
   }
   if ((m = s.match(/^Режим DOCX SmartArt:\s*(.+)$/))) {
     return `DOCX SmartArt: ${m[1]}`;
   }
   if ((m = s.match(/^Применён стиль «(.+)»$/))) {
-    return `${(["Applied style", "Vorlage angewendet", "Style appliqué", "Estilo aplicado", "Stile applicato", "Estilo aplicado", "Застосовано стиль", "Zastosowano styl", "Uygulanan stil", "已应用样式", "スタイルを適用", "적용된 스타일", "النمط المطبق"] as const)[idx]} "${m[1]}"`;
+    return `${T13(["Applied style", "Vorlage angewendet", "Style appliqué", "Estilo aplicado", "Stile applicato", "Estilo aplicado", "Застосовано стиль", "Zastosowano styl", "Uygulanan stil", "已应用样式", "スタイルを適用", "적용된 스타일", "النمط المطبق"], idx)} "${m[1]}"`;
+  }
+  if ((m = s.match(/^Стиль «(.+)» обновлён по выделению$/))) {
+    return T13([
+      `Style "${m[1]}" updated from selection`,
+      `Vorlage „${m[1]}“ aus Auswahl aktualisiert`,
+      `Style « ${m[1]} » mis à jour selon la sélection`,
+      `Estilo «${m[1]}» actualizado según la selección`,
+      `Stile «${m[1]}» aggiornato dalla selezione`,
+      `Estilo «${m[1]}» atualizado pela seleção`,
+      `Стиль «${m[1]}» оновлено за виділенням`,
+      `Styl „${m[1]}” zaktualizowany na podstawie zaznaczenia`,
+      `"${m[1]}" stili seçime göre güncellendi`,
+      `样式“${m[1]}”已按所选内容更新`,
+      `選択範囲でスタイル「${m[1]}」を更新しました`,
+      `선택 내용으로 "${m[1]}" 스타일이 업데이트됨`,
+      `تم تحديث النمط «${m[1]}» من التحديد`,
+    ], idx);
   }
   if ((m = s.match(/^Стиль «(.+)»\s+(создан|удалён|обновлён)$/))) {
     const actMap: Record<string, string[]> = {
@@ -676,20 +746,320 @@ function translateDynamic(s: string, idx: number): string | undefined {
     return `${pick("Стиль", idx) ?? "Style"} "${m[1]}" ${act}`;
   }
   if ((m = s.match(/^Переименовано в «(.+)»$/))) {
-    return `${(["Renamed to", "Umbenannt in", "Renommé en", "Renombrado a", "Rinominato in", "Renomeado para", "Перейменовано на", "Zmieniono nazwę na", "Yeniden adlandırıldı", "已重命名为", "名前を変更:", "이름 변경:", "أُعيدت التسمية إلى"] as const)[idx]} "${m[1]}"`;
+    return `${T13(["Renamed to", "Umbenannt in", "Renommé en", "Renombrado a", "Rinominato in", "Renomeado para", "Перейменовано на", "Zmieniono nazwę na", "Yeniden adlandırıldı", "已重命名为", "名前を変更:", "이름 변경:", "أُعيدت التسمية إلى"], idx)} "${m[1]}"`;
+  }
+
+  // Bookmarks, Templates, Series/Category removal, Media labels, External translation
+  if ((m = s.match(/^Удалить закладку «(.+)»$/))) {
+    return `${T13(["Delete bookmark", "Textmarke löschen", "Supprimer le signet", "Eliminar marcador", "Elimina segnalibro", "Excluir indicador", "Видалити закладку", "Usuń zakładkę", "Yer imini sil", "删除书签", "ブックマークを削除", "책갈피 삭제", "حذف الإشارة المرجعية"], idx)} "${m[1]}"`;
+  }
+  if ((m = s.match(/^Удалить закладку\s+(.+)$/))) {
+    return `${T13(["Delete bookmark", "Textmarke löschen", "Supprimer le signet", "Eliminar marcador", "Elimina segnalibro", "Excluir indicador", "Видалити закладку", "Usuń zakładkę", "Yer imini sil", "删除书签", "ブックマークを削除", "책갈피 삭제", "حذف الإشارة المرجعية"], idx)} ${m[1]}`;
+  }
+  if ((m = s.match(/^Удалить серию\s+(.+)$/))) {
+    return `${T13(["Delete series", "Reihe löschen", "Supprimer la série", "Eliminar serie", "Elimina serie", "Excluir série", "Видалити серію", "Usuń serię", "Seriyi sil", "删除系列", "系列を削除", "계열 삭제", "حذف السلسلة"], idx)} ${m[1]}`;
+  }
+  if ((m = s.match(/^Удалить категорию\s+(.+)$/))) {
+    return `${T13(["Delete category", "Kategorie löschen", "Supprimer la catégorie", "Eliminar categoría", "Elimina categoria", "Excluir categoria", "Видалити категорію", "Usuń kategorię", "Kategoriyi sil", "删除类别", "カテゴリーを削除", "범주 삭제", "حذف الفئة"], idx)} ${m[1]}`;
+  }
+  if ((m = s.match(/^Создан документ по шаблону «(.+)»$/))) {
+    return `${T13(["Created document from template", "Dokument aus Vorlage erstellt", "Document créé depuis le modèle", "Documento creado desde plantilla", "Documento creato dal modello", "Documento criado do modelo", "Створено документ за шаблоном", "Utworzono dokument z szablonu", "Şablondan belge oluşturuldu", "已根据模板创建文档", "テンプレートから文書を作成しました", "서식 파일로 문서 생성됨", "تم إنشاء مستند من القالب"], idx)} "${m[1]}"`;
+  }
+  if ((m = s.match(/^Шаблон «(.+)» сохранён$/))) {
+    return `${T13(["Template saved", "Vorlage gespeichert", "Modèle enregistré", "Plantilla guardada", "Modello salvato", "Modelo salvo", "Шаблон збережено", "Szablon zapisany", "Şablon kaydedildi", "模板已保存", "テンプレートを保存しました", "서식 파일 저장됨", "تم حفظ القالب"], idx)}: "${m[1]}"`;
+  }
+  if ((m = s.match(/^Видео (YouTube|Vimeo) \(([^)]+)\)$/))) {
+    return `${pick("Видео", idx) ?? "Video"} ${m[1]} (${m[2]})`;
+  }
+  if ((m = s.match(/^(Видео|Аудио):\s*(.+?)\s*\(([\d.,]+)\s*МБ\)$/))) {
+    const media = pick(m[1], idx) ?? (m[1] === "Видео" ? "Video" : "Audio");
+    const mb = T13(["MB", "MB", "Mo", "MB", "MB", "MB", "МБ", "MB", "MB", "MB", "MB", "MB", "ميجابايت"], idx);
+    return `${media}: ${m[2]} (${m[3]} ${mb})`;
+  }
+  if ((m = s.match(/^Добавлена метка медиафайла «(.+)»\.\s*В DOCX сохраняется как текстовая ссылка-заполнитель\.$/))) {
+    return T13([
+      `Media placeholder "${m[1]}" added. Saved in DOCX as a text link placeholder.`,
+      `Medien-Platzhalter „${m[1]}“ eingefügt. Wird in DOCX als Link-Platzhalter gespeichert.`,
+      `Espace réservé média « ${m[1]} » ajouté. Enregistré en DOCX comme lien texte.`,
+      `Marcador multimedia «${m[1]}» añadido. Se guarda en DOCX como enlace de texto.`,
+      `Segnaposto multimediale «${m[1]}» aggiunto. Salvato in DOCX come link di testo.`,
+      `Marcador de mídia «${m[1]}» adicionado. Salvo no DOCX como link de texto.`,
+      `Додано мітку медіафайлу «${m[1]}». У DOCX зберігається як текстове посилання-заповнювач.`,
+      `Dodano znacznik multimediów „${m[1]}”. Zapisywany w DOCX jako link tekstowy.`,
+      `"${m[1]}" medya yer tutucusu eklendi. DOCX içinde metin bağlantısı olarak kaydedilir.`,
+      `已添加媒体占位符“${m[1]}”。在 DOCX 中将保存为文本链接占位符。`,
+      `メディア プレースホルダー「${m[1]}」を追加しました。DOCX ではテキスト リンクとして保存されます。`,
+      `미디어 자리 표시자 "${m[1]}" 추가됨. DOCX에 텍스트 링크로 저장됩니다.`,
+      `تمت إضافة عنصر نائب للوسائط «${m[1]}». يُحفظ في DOCX كرابط نصي.`,
+    ], idx);
+  }
+  if ((m = s.match(/^(Выделенный фрагмент|Текст)\s*\((\d+)\s*симв\.\)\s*будет передан во внешнюю службу\s+(\S+)\.\s*Продолжить\?$/))) {
+    return T13([
+      `Selected text (${m[2]} chars) will be sent to external service ${m[3]}. Continue?`,
+      `Text (${m[2]} Zeichen) wird an den externen Dienst ${m[3]} gesendet. Fortfahren?`,
+      `Le texte (${m[2]} car.) sera envoyé au service externe ${m[3]}. Continuer ?`,
+      `El texto (${m[2]} car.) se enviará al servicio externo ${m[3]}. ¿Continuar?`,
+      `Il testo (${m[2]} car.) verrà inviato al servizio esterno ${m[3]}. Continuare?`,
+      `O texto (${m[2]} car.) será enviado ao serviço externo ${m[3]}. Continuar?`,
+      `Текст (${m[2]} симв.) буде передано до зовнішньої служби ${m[3]}. Продовжити?`,
+      `Tekst (${m[2]} zn.) zostanie wysłany do usługi zewnętrznej ${m[3]}. Kontynuować?`,
+      `Metin (${m[2]} kar.) harici ${m[3]} hizmetine gönderilecek. Devam edilsin mi?`,
+      `文本（${m[2]} 个字符）将发送至外部服务 ${m[3]}。是否继续？`,
+      `テキスト（${m[2]} 文字）を外部サービス ${m[3]} に送信します。続行しますか？`,
+      `텍스트(${m[2]}자)가 외부 서비스 ${m[3]}(으)로 전송됩니다. 계속하시겠습니까?`,
+      `سيُرسل النص (${m[2]} حرفًا) إلى الخدمة الخارجية ${m[3]}. هل تريد المتابعة؟`,
+    ], idx);
+  }
+
+  // Image size, compression, replacement
+  if ((m = s.match(/^Текущий размер:\s*~?(\d+)\s*КБ$/))) {
+    const kb = T13(["KB", "KB", "Ko", "KB", "KB", "KB", "КБ", "KB", "KB", "KB", "KB", "KB", "كيلوبايت"], idx);
+    return `${T13(["Current size", "Aktuelle Größe", "Taille actuelle", "Tamaño actual", "Dimensione attuale", "Tamanho atual", "Поточний розмір", "Obecny rozmiar", "Geçerli boyut", "当前大小", "現在のサイズ", "현재 크기", "الحجم الحالي"], idx)}: ~${m[1]} ${kb}`;
+  }
+  if ((m = s.match(/^Сжато:\s*(?:(\d+)\s*КБ\s*→\s*)?(\d+)\s*КБ\s*\((\d+)×(\d+)(,\s*PNG с прозрачностью)?\)$/))) {
+    const kb = T13(["KB", "KB", "Ko", "KB", "KB", "KB", "КБ", "KB", "KB", "KB", "KB", "KB", "كيلوبايت"], idx);
+    const alpha = m[5] ? T13([", PNG with transparency", ", PNG mit Transparenz", ", PNG transparent", ", PNG transparente", ", PNG trasparente", ", PNG transparente", ", PNG із прозорістю", ", PNG z przezroczystością", ", saydam PNG", "，带透明通道的 PNG", "、透過 PNG", ", 투명 PNG", "، PNG شفاف"], idx) : "";
+    const arrow = m[1] ? `${m[1]} ${kb} → ` : "";
+    return `${T13(["Compressed", "Komprimiert", "Compressé", "Comprimido", "Compresso", "Compactado", "Стиснуто", "Skompresowano", "Sıkıştırıldı", "已压缩", "圧縮済み", "압축됨", "تم الضغط"], idx)}: ${arrow}${m[2]} ${kb} (${m[3]}×${m[4]}${alpha})`;
+  }
+  if ((m = s.match(/^Рисунок сжат до\s*(\d+)\s*КБ$/))) {
+    const kb = T13(["KB", "KB", "Ko", "KB", "KB", "KB", "КБ", "KB", "KB", "KB", "KB", "KB", "كيلوبايت"], idx);
+    return `${T13(["Image compressed to", "Bild komprimiert auf", "Image compressée à", "Imagen comprimida a", "Immagine compressa a", "Imagem compactada para", "Зображення стиснуто до", "Obraz skompresowany do", "Resim sıkıştırıldı:", "图片已压缩至", "画像を圧縮しました:", "이미지 압축됨:", "تم ضغط الصورة إلى"], idx)} ${m[1]} ${kb}`;
+  }
+  if ((m = s.match(/^Заменено:\s*(\d+)\s*КБ$/))) {
+    const kb = T13(["KB", "KB", "Ko", "KB", "KB", "KB", "КБ", "KB", "KB", "KB", "KB", "KB", "كيلوبايت"], idx);
+    return `${T13(["Replaced", "Ersetzt", "Remplacé", "Reemplazado", "Sostituito", "Substituído", "Замінено", "Zastąpiono", "Değiştirildi", "已替换", "置換済み", "교체됨", "تم الاستبدال"], idx)}: ${m[1]} ${kb}`;
+  }
+
+  // F9 Update summary
+  if ((m = s.match(/^Обновлено \(F9\):\s*полей\s+(\d+),\s*оглавлений\s+(\d+),\s*подписей\s+(\d+),\s*ссылок\s+(\d+),\s*цитат\s+(\d+)$/))) {
+    return T13([
+      `Updated (F9): ${m[1]} fields, ${m[2]} TOCs, ${m[3]} captions, ${m[4]} cross-refs, ${m[5]} citations`,
+      `Aktualisiert (F9): ${m[1]} Felder, ${m[2]} Verzeichnisse, ${m[3]} Beschriftungen, ${m[4]} Verweise, ${m[5]} Zitate`,
+      `Mis à jour (F9) : ${m[1]} champs, ${m[2]} tables, ${m[3]} légendes, ${m[4]} renvois, ${m[5]} citations`,
+      `Actualizado (F9): ${m[1]} campos, ${m[2]} índices, ${m[3]} títulos, ${m[4]} refs., ${m[5]} citas`,
+      `Aggiornato (F9): ${m[1]} campi, ${m[2]} sommari, ${m[3]} didascalie, ${m[4]} rif., ${m[5]} citazioni`,
+      `Atualizado (F9): ${m[1]} campos, ${m[2]} sumários, ${m[3]} legendas, ${m[4]} refs., ${m[5]} citações`,
+      `Оновлено (F9): полів ${m[1]}, змістів ${m[2]}, підписів ${m[3]}, посилань ${m[4]}, цитат ${m[5]}`,
+      `Zaktualizowano (F9): pola ${m[1]}, spisy ${m[2]}, podpisy ${m[3]}, odsyłacze ${m[4]}, cytaty ${m[5]}`,
+      `Güncellendi (F9): ${m[1]} alan, ${m[2]} içindekiler, ${m[3]} resim yazısı, ${m[4]} başvuru, ${m[5]} alıntı`,
+      `已更新 (F9)：域 ${m[1]}，目录 ${m[2]}，题注 ${m[3]}，交叉引用 ${m[4]}，引文 ${m[5]}`,
+      `更新完了 (F9): フィールド ${m[1]}、目次 ${m[2]}、図表番号 ${m[3]}、参照 ${m[4]}、引用 ${m[5]}`,
+      `업데이트됨 (F9): 필드 ${m[1]}, 목차 ${m[2]}, 캡션 ${m[3]}, 참조 ${m[4]}, 인용 ${m[5]}`,
+      `تم التحديث (F9): ${m[1]} حقول، ${m[2]} جداول، ${m[3]} تسميات، ${m[4]} مراجع، ${m[5]} اقتباسات`,
+    ], idx);
+  }
+
+  // Open / Import / Insert / Export / DOCX warnings / Recovery
+  if ((m = s.match(/^Открыто; объектов без поддержки \(формулы, надписи, сноски и т\. п\.\):\s*(\d+)$/))) {
+    return `${T13(["Opened; unsupported objects (equations, text boxes, footnotes, etc.)", "Geöffnet; nicht unterstützte Objekte", "Ouvert ; objets non pris en charge", "Abierto; objetos no compatibles", "Aperto; oggetti non supportati", "Aberto; objetos não suportados", "Відкрито; непідтримуваних об'єктів", "Otwarto; nieobsługiwane obiekty", "Açıldı; desteklenmeyen nesneler", "已打开；不支持的对象", "開きました（未対応オブジェクト）", "열림; 지원되지 않는 개체", "تم الفتح؛ كائنات غير مدعومة"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Открыто с предупреждениями:\s*(\d+)\s*\(часть форматирования может быть утрачена\)$/))) {
+    return T13([
+      `Opened with ${m[1]} warning(s) (some formatting may be lost)`,
+      `Mit ${m[1]} Warnung(en) geöffnet (Formatierung kann verloren gehen)`,
+      `Ouvert avec ${m[1]} avertissement(s) (mise en forme partielle)`,
+      `Abierto con ${m[1]} advertencia(s) (puede perderse formato)`,
+      `Aperto con ${m[1]} avviso/i (parte della formattazione potrebbe andare persa)`,
+      `Aberto com ${m[1]} aviso(s) (parte da formatação pode ser perdida)`,
+      `Відкрито з попередженнями: ${m[1]} (частина форматування може бути втрачена)`,
+      `Otwarto z ostrzeżeniami: ${m[1]} (część formatowania może zniknąć)`,
+      `${m[1]} uyarıyla açıldı (bazı biçimlendirmeler kaybolabilir)`,
+      `已打开，存在 ${m[1]} 条警告（部分格式可能丢失）`,
+      `${m[1]} 件の警告付きで開きました（一部書式が失われる可能性）`,
+      `경고 ${m[1]}개와 함께 열림(일부 서식 손실 가능)`,
+      `تم الفتح مع ${m[1]} تحذير (قد يُفقد جزء من التنسيق)`,
+    ], idx);
+  }
+  if ((m = s.match(/^Открыт файл; SmartArt импортирован как редактируемые объекты:\s*(\d+)$/))) {
+    return `${T13(["File opened; SmartArt imported as editable objects", "Datei geöffnet; SmartArt als bearbeitbare Objekte importiert", "Fichier ouvert ; SmartArt importé comme objets modifiables", "Archivo abierto; SmartArt importado como objetos editables", "File aperto; SmartArt importato come oggetti modificabili", "Arquivo aberto; SmartArt importado como objetos editáveis", "Файл відкрито; SmartArt імпортовано як редаговані об'єкти", "Plik otwarty; SmartArt zaimportowany jako obiekty edytowalne", "Dosya açıldı; SmartArt düzenlenebilir nesne olarak içe aktarıldı", "文件已打开；SmartArt 已作为可编辑对象导入", "ファイルを開きました。SmartArt を編集可能な図形として読み込みました", "파일 열림; SmartArt를 편집 가능한 개체로 가져옴", "تم فتح الملف؛ استُورد SmartArt ككائنات قابلة للتحرير"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Файл\s+(.+?)\s+открыт из внешнего формата в защищённом просмотре\.?$/))) {
+    return T13([
+      `File ${m[1]} opened from an external format in Protected View.`,
+      `Datei ${m[1]} aus externem Format in geschützter Ansicht geöffnet.`,
+      `Fichier ${m[1]} ouvert depuis un format externe en mode protégé.`,
+      `Archivo ${m[1]} abierto desde formato externo en Vista protegida.`,
+      `File ${m[1]} aperto da formato esterno in Visualizzazione protetta.`,
+      `Arquivo ${m[1]} aberto de formato externo no Modo Protegido.`,
+      `Файл ${m[1]} відкрито із зовнішнього формату в захищеному перегляді.`,
+      `Plik ${m[1]} otwarty z formatu zewnętrznego w widoku chronionym.`,
+      `${m[1]} dosyası harici biçimden Korumalı Görünüm'de açıldı.`,
+      `文件 ${m[1]} 已以外部格式在受保护视图中打开。`,
+      `外部形式の ${m[1]} を保護ビューで開きました。`,
+      `외부 형식 파일 ${m[1]}이(가) 제한된 보기로 열렸습니다.`,
+      `تم فتح الملف ${m[1]} من تنسيق خارجي في طريقة العرض المحمية.`,
+    ], idx);
+  }
+  if ((m = s.match(/^В импортированном файле найдены внешние изображения\s*\((\d+)\)\.\s*Автозагрузка отключена для приватности\.$/))) {
+    return T13([
+      `External images found in imported file (${m[1]}). Auto-loading is disabled for privacy.`,
+      `Externe Bilder in importierter Datei gefunden (${m[1]}). Auto-Laden aus Datenschutzgründen deaktiviert.`,
+      `Images externes trouvées (${m[1]}). Chargement auto désactivé pour la confidentialité.`,
+      `Se encontraron imágenes externas (${m[1]}). Carga automática desactivada por privacidad.`,
+      `Immagini esterne trovate (${m[1]}). Caricamento automatico disabilitato per privacy.`,
+      `Imagens externas encontradas (${m[1]}). Carregamento automático desativado por privacidade.`,
+      `В імпортованому файлі знайдено зовнішні зображення (${m[1]}). Автозавантаження вимкнено для приватності.`,
+      `Znaleziono obrazy zewnętrzne (${m[1]}). Automatyczne ładowanie wyłączone.`,
+      `İçe aktarılan dosyada harici resimler bulundu (${m[1]}). Gizlilik için otomatik yükleme kapatıldı.`,
+      `导入的文件包含外部图片 (${m[1]})。出于隐私考虑已禁用自动加载。`,
+      `読み込んだファイルに外部画像 (${m[1]}) があります。プライバシー保護のため自動読み込みは無効です。`,
+      `가져온 파일에 외부 이미지(${m[1]})가 있습니다. 개인정보 보호를 위해 자동 로드가 해제되었습니다.`,
+      `تم العثور على صور خارجية (${m[1]}). تم تعطيل التحميل التلقائي للخصوصية.`,
+    ], idx);
+  }
+  if ((m = s.match(/^Импортировано из\s+(.+?)\.\s*«Сохранить» запишет документ в новый \.docx\.$/))) {
+    return T13([
+      `Imported from ${m[1]}. "Save" will write a new .docx file.`,
+      `Aus ${m[1]} importiert. „Speichern“ erzeugt eine neue .docx-Datei.`,
+      `Importé depuis ${m[1]}. « Enregistrer » créera un nouveau .docx.`,
+      `Importado desde ${m[1]}. «Guardar» creará un nuevo .docx.`,
+      `Importato da ${m[1]}. «Salva» creerà un nuovo .docx.`,
+      `Importado de ${m[1]}. «Salvar» gravará um novo .docx.`,
+      `Імпортовано з ${m[1]}. «Зберегти» запише документ у новий .docx.`,
+      `Zaimportowano z ${m[1]}. „Zapisz” utworzy nowy plik .docx.`,
+      `${m[1]} dosyasından içe aktarıldı. "Kaydet" yeni bir .docx oluşturur.`,
+      `已从 ${m[1]} 导入。“保存”将生成新的 .docx 文件。`,
+      `${m[1]} から読み込みました。「保存」で新しい .docx を作成します。`,
+      `${m[1]}에서 가져왔습니다. "저장"은 새 .docx 파일로 기록합니다.`,
+      `تم الاستيراد من ${m[1]}. سيؤدي «حفظ» إلى إنشاء ملف .docx جديد.`,
+    ], idx);
+  }
+  if ((m = s.match(/^Открыт\s+(.+?)\s*\(OOXML-пакет\)\.\s*«Сохранить» запишет новый \.docx\.$/))) {
+    return T13([
+      `Opened ${m[1]} (OOXML package). "Save" will write a new .docx.`,
+      `${m[1]} (OOXML-Paket) geöffnet. „Speichern“ erzeugt eine neue .docx-Datei.`,
+      `${m[1]} (paquet OOXML) ouvert. « Enregistrer » créera un nouveau .docx.`,
+      `Abierto ${m[1]} (paquete OOXML). «Guardar» creará un nuevo .docx.`,
+      `Aperto ${m[1]} (pacchetto OOXML). «Salva» creerà un nuovo .docx.`,
+      `Aberto ${m[1]} (pacote OOXML). «Salvar» gravará um novo .docx.`,
+      `Відкрито ${m[1]} (пакет OOXML). «Зберегти» запише новий .docx.`,
+      `Otwarto ${m[1]} (pakiet OOXML). „Zapisz” utworzy nowy .docx.`,
+      `${m[1]} (OOXML paketi) açıldı. "Kaydet" yeni bir .docx yazar.`,
+      `已打开 ${m[1]}（OOXML 包）。“保存”将生成新的 .docx。`,
+      `${m[1]}（OOXML パッケージ）を開きました。「保存」で新しい .docx を作成します。`,
+      `${m[1]}(OOXML 패키지) 열림. "저장"은 새 .docx를 생성합니다.`,
+      `تم فتح ${m[1]} (حزمة OOXML). سيؤدي «حفظ» إلى إنشاء ملف .docx جديد.`,
+    ], idx);
+  }
+  if ((m = s.match(/^Вставлен текст из\s+(.+?)(?:\s*\(OOXML-пакет\))?$/))) {
+    const suffix = s.includes("OOXML-пакет") ? " (OOXML)" : "";
+    return `${T13(["Inserted text from", "Text eingefügt aus", "Texte inséré depuis", "Texto insertado desde", "Testo inserito da", "Texto inserido de", "Вставлено текст із", "Wstawiono tekst z", "Şuradan metin eklendi:", "已插入来自以下文件的文本：", "テキストを挿入しました:", "텍스트 삽입됨:", "تم إدراج النص من"], idx)} ${m[1]}${suffix}`;
+  }
+  if ((m = s.match(/^Вставлено из\s+(.+?)\s*\((.+)\)$/))) {
+    return `${T13(["Inserted from", "Eingefügt aus", "Inséré depuis", "Insertado desde", "Inserito da", "Inserido de", "Вставлено з", "Wstawiono z", "Şuradan eklendi:", "已从以下位置插入：", "挿入しました:", "삽입됨:", "تم الإدراج من"], idx)} ${m[1]} (${translateSingle(m[2], idx)})`;
+  }
+  if ((m = s.match(/^примечания пропущены:\s*(\d+)$/))) {
+    return `${T13(["comments skipped", "Kommentare übersprungen", "commentaires ignorés", "comentarios omitidos", "commenti saltati", "comentários ignorados", "примітки пропущено", "pominięto komentarze", "atlanan yorumlar", "已跳过批注", "スキップされたコメント", "건너뛴 메모", "تعليقات متخطاة"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^неподдерживаемых объектов:\s*(\d+)$/))) {
+    return `${T13(["unsupported objects", "nicht unterstützte Objekte", "objets non pris en charge", "objetos no compatibles", "oggetti non supportati", "objetos não suportados", "непідтримуваних об'єктів", "nieobsługiwane obiekty", "desteklenmeyen nesneler", "不支持的对象", "未対応オブジェクト", "지원되지 않는 개체", "كائنات غير مدعومة"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^не сохраняемые части:\s*(.+)$/))) {
+    return `${T13(["unsaved parts", "nicht gespeicherte Teile", "parties non enregistrées", "partes no guardadas", "parti non salvate", "partes não salvas", "не збережені частини", "niezapisane części", "kaydedilmeyen parçalar", "未保存部件", "未保存のパーツ", "저장되지 않은 부분", "أجزاء غير محفوظة"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^элементов без точного аналога в Word \(упрощены\):\s*(\d+)$/))) {
+    return `${T13(["simplified items without exact Word equivalent", "vereinfachte Elemente ohne exakte Word-Entsprechung", "éléments simplifiés sans équivalent Word exact", "elementos simplificados sin equivalente exacto en Word", "elementi semplificati senza equivalente Word esatto", "elementos simplificados sem equivalente exato no Word", "спрощені елементи без точного аналога в Word", "uproszczone elementy bez odpowiednika w Word", "tam Word karşılığı olmayan basitleştirilmiş öğeler", "Word 中无精确对应的简化元素", "Word に完全対応しない簡易要素", "정확한 Word 대응이 없는 단순화 요소", "عناصر مبسطة بلا مقابل دقيق في Word"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^не удалось встроить изображений:\s*(\d+)(.*)$/))) {
+    return `${T13(["failed to embed images", "Bilder konnten nicht eingebettet werden", "échec d'intégration d'images", "error al incrustar imágenes", "impossibile incorporare immagini", "falha ao incorporar imagens", "не вдалося вбудувати зображень", "nie udało się osadzić obrazów", "gömülemeyen resimler", "未能嵌入图片", "画像を埋め込めませんでした", "이미지 포함 실패", "فشل تضمين الصور"], idx)}: ${m[1]}${m[2]}`;
+  }
+  if ((m = s.match(/^не записаны части исходного пакета:\s*(.+)$/))) {
+    return `${T13(["source package parts not written", "Teile des Quellpakets nicht geschrieben", "parties du paquet source non écrites", "partes del paquete origen no escritas", "parti del pacchetto sorgente non scritte", "partes do pacote original não gravadas", "частини вихідного пакета не записано", "nie zapisano części pakietu źródłowego", "kaynak paket parçaları yazılmadı", "未写入源包部件", "元パッケージの一部が未書き込み", "원본 패키지 일부 미기록", "لم تُكتب أجزاء الحزمة الأصلية"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Сохранено\s+(.+?)\s+С ПОТЕРЯМИ:\s*(.+)$/))) {
+    return `${T13(["Saved", "Gespeichert", "Enregistré", "Guardado", "Salvato", "Salvo", "Збережено", "Zapisano", "Kaydedildi", "已保存", "保存しました", "저장됨", "تم الحفظ"], idx)} ${m[1]} ${T13(["WITH LOSSES", "MIT VERLUSTEN", "AVEC PERTES", "CON PÉRDIDAS", "CON PERDITE", "COM PERDAS", "ІЗ ВТРАТАМИ", "ZE STRATAMI", "KAYIPLARLA", "存在损失", "一部欠落あり", "손실 포함", "مع فقدان"], idx)}: ${translateSingle(m[2], idx)}`;
+  }
+  if ((m = s.match(/^(Документ сохранён|Копия сохранена):\s*(.+)$/))) {
+    const verb = m[1] === "Копия сохранена"
+      ? T13(["Copy saved", "Kopie gespeichert", "Copie enregistrée", "Copia guardada", "Copia salvata", "Cópia salva", "Копію збережено", "Kopia zapisana", "Kopya kaydedildi", "副本已保存", "コピーを保存しました", "사본 저장됨", "تم حفظ النسخة"], idx)
+      : T13(["Document saved", "Dokument gespeichert", "Document enregistré", "Documento guardado", "Documento salvato", "Documento salvo", "Документ збережено", "Dokument zapisany", "Belge kaydedildi", "文档已保存", "文書を保存しました", "문서 저장됨", "تم حفظ المستند"], idx);
+    return `${verb}: ${m[2]}`;
   }
   if ((m = s.match(/^Открыто в упрощённом режиме:\s*(.+)$/))) {
-    return `${(["Opened in simplified mode", "Im vereinfachten Modus geöffnet", "Ouvert en mode simplifié", "Abierto en modo simplificado", "Aperto in modalità semplificata", "Aberto em modo simplificado", "Відкрито у спрощеному режимі", "Otwarto w trybie uproszczonym", "Basitleştirilmiş modda açıldı", "已在简化模式下打开", "簡易モードで開きました", "간단 모드로 열림", "فُتح بالوضع المبسط"] as const)[idx]}: ${m[1]}`;
+    return `${T13(["Opened in simplified mode", "Im vereinfachten Modus geöffnet", "Ouvert en mode simplifié", "Abierto en modo simplificado", "Aperto in modalità semplificata", "Aberto em modo simplificado", "Відкрито у спрощеному режимі", "Otwarto w trybie uproszczonym", "Basitleştirilmiş modda açıldı", "已在简化模式下打开", "簡易モードで開きました", "간단 모드로 열림", "فُتح بالوضع المبسط"], idx)}: ${m[1]}`;
   }
   if ((m = s.match(/^Экспортировано:\s*(.+)$/))) {
-    return `${(["Exported", "Exportiert", "Exporté", "Exportado", "Esportato", "Exportado", "Експортовано", "Wyeksportowano", "Dışa aktarıldı", "已导出", "エクスポート済み", "내보냄", "تم التصدير"] as const)[idx]}: ${m[1]}`;
+    return `${T13(["Exported", "Exportiert", "Exporté", "Exportado", "Esportato", "Exportado", "Експортовано", "Wyeksportowano", "Dışa aktarıldı", "已导出", "エクスポート済み", "내보냄", "تم التصدير"], idx)}: ${m[1]}`;
   }
-  if ((m = s.match(/^Ошибка распознавания:\s*(.+)$/))) {
-    return `${(["Recognition error", "Erkennungsfehler", "Erreur de reconnaissance", "Error de reconocimiento", "Errore di riconoscimento", "Erro de reconhecimento", "Помилка розпізнавання", "Błąd rozpoznawania", "Tanıma hatası", "识别错误", "認識エラー", "인식 오류", "خطأ في التعرف"] as const)[idx]}: ${m[1]}`;
+  if ((m = s.match(/^Обнаружено повреждённых копий восстановления:\s*(\d+)\s*\(не удалены автоматически — сохранены для осмотра\)$/))) {
+    return T13([
+      `Corrupted recovery copies detected: ${m[1]} (kept for inspection, not deleted automatically)`,
+      `Beschädigte Wiederherstellungskopien: ${m[1]} (zur Prüfung behalten)`,
+      `Copies de récupération endommagées : ${m[1]} (conservées pour inspection)`,
+      `Copias de recuperación dañadas: ${m[1]} (conservadas para revisión)`,
+      `Copie di ripristino danneggiate: ${m[1]} (conservate per controllo)`,
+      `Cópias de recuperação corrompidas: ${m[1]} (mantidas para inspeção)`,
+      `Виявлено пошкоджених копій відновлення: ${m[1]} (не видалено автоматично)`,
+      `Wykryto uszkodzone kopie odzyskiwania: ${m[1]} (zachowano do wglądu)`,
+      `Bozuk kurtarma kopyaları bulundu: ${m[1]} (inceleme için korundu)`,
+      `检测到损坏的恢复副本：${m[1]}（未自动删除，已保留供检查）`,
+      `破損した回復用コピーを検出: ${m[1]} 件（確認のため保持）`,
+      `손상된 복구 사본 발견: ${m[1]}개(검토를 위해 보존됨)`,
+      `تم اكتشاف نسخ استرداد تالفة: ${m[1]} (تم الاحتفاظ بها للفحص)`,
+    ], idx);
   }
-  if ((m = s.match(/^([\d.,]+)\s*(см|пт|мм)$/))) {
-    const u = pick(m[2], idx) ?? (m[2] === "см" ? "cm" : m[2] === "пт" ? "pt" : "mm");
-    return `${m[1]} ${u}`;
+  if ((m = s.match(/^Ошибка (чтения файла|экспорта|шифрования|распознавания):\s*(.+)$/))) {
+    const labelMap: Record<string, string[]> = {
+      "чтения файла": ["File read error", "Dateilesefehler", "Erreur de lecture", "Error al leer archivo", "Errore di lettura file", "Erro ao ler arquivo", "Помилка читання файлу", "Błąd odczytu pliku", "Dosya okuma hatası", "文件读取错误", "ファイル読み込みエラー", "파일 읽기 오류", "خطأ في قراءة الملف"],
+      "экспорта": ["Export error", "Exportfehler", "Erreur d'exportation", "Error de exportación", "Errore di esportazione", "Erro de exportação", "Помилка експорту", "Błąd eksportu", "Dışa aktarma hatası", "导出错误", "エクスポート エラー", "내보내기 오류", "خطأ في التصدير"],
+      "шифрования": ["Encryption error", "Verschlüsselungsfehler", "Erreur de chiffrement", "Error de cifrado", "Errore di crittografia", "Erro de criptografia", "Помилка шифрування", "Błąd szyfrowania", "Şifreleme hatası", "加密错误", "暗号化エラー", "암호화 오류", "خطأ في التشفير"],
+      "распознавания": ["Recognition error", "Erkennungsfehler", "Erreur de reconnaissance", "Error de reconocimiento", "Errore di riconoscimento", "Erro de reconhecimento", "Помилка розпізнавання", "Błąd rozpoznawania", "Tanıma hatası", "识别错误", "認識エラー", "인식 오류", "خطأ في التعرف"],
+    };
+    return `${T13(labelMap[m[1]] ?? labelMap["чтения файла"], idx)}: ${m[2]}`;
+  }
+  if ((m = s.match(/^Не удалось проверить копии автовосстановления:\s*(.+)$/))) {
+    return `${T13(["Failed to check AutoRecover copies", "Wiederherstellungskopien konnten nicht geprüft werden", "Échec de vérification des copies automatiques", "No se pudieron comprobar copias de recuperación", "Impossibile verificare le copie di ripristino", "Falha ao verificar cópias de recuperação", "Не вдалося перевірити копії автовідновлення", "Nie udało się sprawdzić kopii odzyskiwania", "Otomatik kurtarma kopyaları denetlenemedi", "无法检查自动恢复副本", "自動回復コピーの確認に失敗しました", "자동 복구 사본을 확인하지 못했습니다", "فشل التحقق من نسخ الاسترداد التلقائي"], idx)}: ${m[1]}`;
+  }
+  if ((m = s.match(/^Автовосстановление не сохранено:\s*(.+)$/))) {
+    return `${T13(["AutoRecover not saved", "Wiederherstellung nicht gespeichert", "Récupération auto non enregistrée", "Autorrecuperación no guardada", "Ripristino automatico non salvato", "Recuperação automática não salva", "Автовідновлення не збережено", "Nie zapisano kopii odzyskiwania", "Otomatik kurtarma kaydedilemedi", "未保存自动恢复", "自動回復を保存できませんでした", "자동 복구가 저장되지 않음", "لم يتم حفظ الاسترداد التلقائي"], idx)}: ${m[1]}`;
+  }
+
+  // Backstage Inspector & Compatibility
+  if ((m = s.match(/^Задано\s+(\d+)\s+колонок:\s*проверьте читаемость при печати\.$/))) {
+    return T13([
+      `${m[1]} columns configured: check readability when printing.`,
+      `${m[1]} Spalten konfiguriert: Lesbarkeit beim Druck prüfen.`,
+      `${m[1]} colonnes définies : vérifiez la lisibilité à l'impression.`,
+      `${m[1]} columnas configuradas: verifique la legibilidad al imprimir.`,
+      `${m[1]} colonne configurate: verifica la leggibilità in stampa.`,
+      `${m[1]} colunas configuradas: verifique a legibilidade ao imprimir.`,
+      `Задано ${m[1]} колонок: перевірте читабельність під час друку.`,
+      `Ustawiono ${m[1]} kolumn: sprawdź czytelność przy druku.`,
+      `${m[1]} sütun ayarlandı: yazdırmada okunabilirliği kontrol edin.`,
+      `已设置 ${m[1]} 栏：请检查打印可读性。`,
+      `${m[1]} 段組みに設定されています。印刷時の可読性を確認してください。`,
+      `${m[1]}단으로 설정됨: 인쇄 시 가독성을 확인하세요.`,
+      `تم تعيين ${m[1]} أعمدة: تحقق من سهولة القراءة عند الطباعة.`,
+    ], idx);
+  }
+  if ((m = s.match(/^(Примечания и комментарии|Исправления \(Track Changes\)|Пользовательские свойства|Закладки|Скрытые элементы):\s*(\d+)$/))) {
+    const kMap: Record<string, string[]> = {
+      "Примечания и комментарии": ["Comments", "Kommentare", "Commentaires", "Comentarios", "Commenti", "Comentários", "Примітки і коментарі", "Komentarze", "Yorumlar", "批注", "コメント", "메모", "التعليقات"],
+      "Исправления (Track Changes)": ["Tracked changes", "Änderungen (Track Changes)", "Modifications suivies", "Cambios rastreados", "Revisioni", "Alterações controladas", "Виправлення (Track Changes)", "Śledzone zmiany", "İzlenen değişiklikler", "修订 (Track Changes)", "変更履歴", "변경 내용 추적", "التغييرات المتعقبة"],
+      "Пользовательские свойства": ["Custom properties", "Benutzerdefinierte Eigenschaften", "Propriétés personnalisées", "Propiedades personalizadas", "Proprietà personalizzate", "Propriedades personalizadas", "Користувацькі властивості", "Właściwości niestandardowe", "Özel özellikler", "自定义属性", "カスタム プロパティ", "사용자 지정 속성", "خصائص مخصصة"],
+      "Закладки": ["Bookmarks", "Textmarken", "Signets", "Marcadores", "Segnalibri", "Indicadores", "Закладки", "Zakładki", "Yer imleri", "书签", "ブックマーク", "책갈피", "الإشارات المرجعية"],
+      "Скрытые элементы": ["Hidden elements", "Ausgeblendete Elemente", "Éléments masqués", "Elementos ocultos", "Elementi nascosti", "Elementos ocultos", "Приховані елементи", "Ukryte elementy", "Gizli öğeler", "隐藏元素", "非表示の要素", "숨겨진 요소", "العناصر المخفية"],
+    };
+    return `${T13(kMap[m[1]], idx)}: ${m[2]}`;
+  }
+  if ((m = s.match(/^Персональные метаданные \(автор, компания, руководитель\):\s*(найдены|нет)$/))) {
+    const status = m[1] === "найдены"
+      ? T13(["found", "gefunden", "trouvées", "encontrados", "trovati", "encontrados", "знайдено", "znaleziono", "bulundu", "已找到", "検出", "발견됨", "تم العثور"], idx)
+      : T13(["none", "keine", "aucune", "ninguno", "nessuno", "nenhum", "немає", "brak", "yok", "无", "なし", "없음", "لا يوجد"], idx);
+    return `${T13(["Personal metadata (author, company, manager)", "Persönliche Metadaten (Autor, Firma, Leiter)", "Métadonnées personnelles (auteur, société, responsable)", "Metadatos personales (autor, empresa, responsable)", "Metadati personali (autore, società, responsabile)", "Metadados pessoais (autor, empresa, gerente)", "Персональні метадані (автор, компанія, керівник)", "Dane osobowe (autor, firma, kierownik)", "Kişisel üst veriler (yazar, şirket, yönetici)", "个人元数据（作者、公司、经理）", "個人メタデータ（作成者、会社、管理者）", "개인 메타데이터(작성자, 회사, 관리자)", "البيانات الشخصية (المؤلف، الشركة، المدير)"], idx)}: ${status}`;
+  }
+
+  // Units
+  if ((m = s.match(/^([\d.,]+)\s*(см|пт|мм|КБ|МБ)$/))) {
+    const unitMap: Record<string, string[]> = {
+      "см": ["cm", "cm", "cm", "cm", "cm", "cm", "см", "cm", "cm", "厘米", "cm", "cm", "سم"],
+      "пт": ["pt", "pt", "pt", "pt", "pt", "pt", "пт", "pt", "nk", "磅", "pt", "pt", "نقطة"],
+      "мм": ["mm", "mm", "mm", "mm", "mm", "mm", "мм", "mm", "mm", "毫米", "mm", "mm", "مم"],
+      "КБ": ["KB", "KB", "Ko", "KB", "KB", "KB", "КБ", "KB", "KB", "KB", "KB", "KB", "كيلوبايت"],
+      "МБ": ["MB", "MB", "Mo", "MB", "MB", "MB", "МБ", "MB", "MB", "MB", "MB", "MB", "ميجابايت"],
+    };
+    return `${m[1]} ${T13(unitMap[m[2]], idx)}`;
   }
 
   return undefined;
@@ -720,8 +1090,8 @@ function translateSingle(raw: string, idx: number): string {
     }
   }
 
-  // Compound separators (" — ", " · ", ": ")
-  for (const sep of [" — ", " · ", " / "]) {
+  // Compound separators (" — ", " · ", " / ", "; ")
+  for (const sep of [" — ", " · ", " / ", "; "]) {
     if (raw.includes(sep)) {
       const parts = raw.split(sep);
       const translated = parts.map((p) => (CYR_CHECK.test(p) ? translateSingle(p.trim(), idx) : p.trim()));
@@ -744,6 +1114,12 @@ function translateSingle(raw: string, idx: number): string {
   return raw;
 }
 
+/** Parameterized template translator: translates `key` and substitutes `{name}` placeholders. */
+export function trf(lang: UiLang, key: string, params: Record<string, string | number>): string {
+  const tpl = tr(lang, key);
+  return tpl.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (k in params ? String(params[k]) : `{${k}}`));
+}
+
 export function tr(lang: UiLang, raw: string): string {
   if (lang === "ru" || !raw) return raw;
   const idx = LANG_IDX[lang];
@@ -759,14 +1135,15 @@ export function tr(lang: UiLang, raw: string): string {
   const [, lead, core, trail] = mWs;
   if (!core) return raw;
 
-  // Collapse internal newlines/extra spaces for lookup
-  const norm = core.replace(/\s+/g, " ");
+  // Collapse internal newlines/extra spaces and hyphen breaks for lookup
+  const norm = normKey(core);
   const res = translateSingle(core, idx);
   if (res !== core) return lead + res + trail;
   if (norm !== core) {
     const resNorm = translateSingle(norm, idx);
     if (resNorm !== norm) return lead + resNorm + trail;
   }
+  recordMissingI18nKey(lang, norm);
   return raw;
 }
 

@@ -169,7 +169,7 @@ export function Big({
 }) {
   const lang = useUiLang();
   const shownLabel = tr(lang, label);
-  const shownTitle = tr(lang, title ?? label.replace("\n", " "));
+  const shownTitle = title ? tr(lang, title) : shownLabel.replace(/\s*\n\s*/g, " ");
   const lines = shownLabel.split("\n");
   const inline = chev && lines.length > 1; // chevron sits at the end of the last line of a 2-line label
   return (
@@ -225,7 +225,7 @@ export function BigSplit({
 }) {
   const lang = useUiLang();
   const shownLabel = tr(lang, label);
-  const shownTitle = tr(lang, title ?? label.replace("\n", " "));
+  const shownTitle = title ? tr(lang, title) : shownLabel.replace(/\s*\n\s*/g, " ");
   const shownMenuTitle = tr(lang, menuTitle);
   const lines = shownLabel.split("\n");
   return (

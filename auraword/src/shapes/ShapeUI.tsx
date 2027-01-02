@@ -7,6 +7,24 @@ import { readShape, D3_PRESETS, LIGHTS, MATERIALS, DEFAULT_D3, TX_WARP_OPTIONS, 
 import type { ShapesApi } from "./useShapes";
 import { guessFormat, parseMath, mathMLDoc, toOMML, TEMPLATES, type MathFormat } from "../math/math";
 import { PRESETS } from "../math/equation";
+import { useUiLang, type UiLang } from "../i18n";
+
+const INSERT_VERB: Record<UiLang, string> = {
+  ru: "Вставить",
+  en: "Insert",
+  de: "Einfügen",
+  fr: "Insérer",
+  es: "Insertar",
+  it: "Inserisci",
+  pt: "Inserir",
+  uk: "Вставити",
+  pl: "Wstaw",
+  tr: "Ekle",
+  zh: "插入",
+  ja: "挿入",
+  ko: "삽입",
+  ar: "إدراج",
+};
 
 /* ============ shape gallery (Insert → Shapes, Format → Insert shapes) ============ */
 export function ShapeGallery({ sh, close }: { sh: ShapesApi; close: () => void }) {
@@ -272,7 +290,70 @@ export function ShapeFormat({ c }: { c: AppCtx }) {
 }
 
 /* ============ equation editor ============ */
+function TemplateGlyph({ tex, show }: { tex: string; show: string }) {
+  if (tex === "\\vec{v}") {
+    return (
+      <span className="eq-glyph eq-glyph-accent" aria-hidden="true">
+        <svg viewBox="0 0 18 8" width="14" height="6" className="eq-glyph-svg">
+          <path d="M1.5 4.8h14M11.2 1.6L15.5 4.8l-4.3 3.2" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span className="eq-glyph-base">v</span>
+      </span>
+    );
+  }
+  if (tex === "\\hat{x}") {
+    return (
+      <span className="eq-glyph eq-glyph-accent" aria-hidden="true">
+        <svg viewBox="0 0 16 7" width="12" height="5" className="eq-glyph-svg">
+          <path d="M2 5.4L8 1.4l6 4" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span className="eq-glyph-base">x</span>
+      </span>
+    );
+  }
+  if (tex === "\\overline{x}") {
+    return (
+      <span className="eq-glyph eq-glyph-accent" aria-hidden="true">
+        <svg viewBox="0 0 16 6" width="12" height="4" className="eq-glyph-svg">
+          <path d="M1.5 3h13" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" />
+        </svg>
+        <span className="eq-glyph-base">x</span>
+      </span>
+    );
+  }
+  if (tex.startsWith("\\begin{cases}")) {
+    return (
+      <span className="eq-glyph" aria-hidden="true">
+        <svg viewBox="0 0 18 20" width="14" height="16" style={{ display: "block" }}>
+          <path d="M8.5 2C6 2 5.5 3.5 5.5 6v1.8C5.5 9 4.7 9.8 3 10c1.7.2 2.5 1 2.5 2.2V14c0 2.5.5 4 3 4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M10.5 6.5h4.5M10.5 13.5h4.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" opacity="0.72" />
+        </svg>
+      </span>
+    );
+  }
+  if (tex === "\\binom{n}{k}") {
+    return (
+      <span className="eq-glyph eq-glyph-frac" aria-hidden="true">
+        <span className="eq-glyph-paren">(</span>
+        <span className="eq-glyph-stack"><span>n</span><span>k</span></span>
+        <span className="eq-glyph-paren">)</span>
+      </span>
+    );
+  }
+  if (tex === "x_{i}") {
+    return <span className="eq-glyph">x<sub>i</sub></span>;
+  }
+  if (tex === "x_{i}^{2}") {
+    return <span className="eq-glyph eq-glyph-subsup">x<span className="eq-subsup"><span>2</span><span>i</span></span></span>;
+  }
+  if (tex === "\\sqrt[n]{x}") {
+    return <span className="eq-glyph"><sup>n</sup>√x</span>;
+  }
+  return <>{show}</>;
+}
+
 export function EquationDialog({ init, onCancel, onOk }: { init: { src: string; fmt: MathFormat | "auto"; display: boolean; editing: boolean }; onCancel: () => void; onOk: (src: string, fmt: MathFormat | "auto", display: boolean) => void }) {
+  const uiLang = useUiLang();
   const [src, setSrc] = useState(init.src);
   const [fmt, setFmt] = useState<MathFormat | "auto">(init.fmt);
   const [display, setDisplay] = useState(init.display);
@@ -292,8 +373,12 @@ export function EquationDialog({ init, onCancel, onOk }: { init: { src: string; 
       <form className="modal eq-dlg" role="dialog" aria-modal="true" aria-label="Уравнение" onMouseDown={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (src.trim()) onOk(src, fmt, display); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
         <div className="modal-h"><span>{init.editing ? "Изменить уравнение" : "Вставить уравнение"}</span><button type="button" className="x" onClick={onCancel} aria-label="Закрыть"><Icon name="close" size={16} /></button></div>
         <div className="modal-b">
-          <div className="eq-tpl">
-            {TEMPLATES.map((t) => <button type="button" key={t.name} className="eq-btn" title={t.name} onClick={() => insert(t.tex)}>{t.show}</button>)}
+          <div className="eq-tpl" dir="ltr">
+            {TEMPLATES.map((t) => (
+              <button type="button" key={t.name} className="eq-btn" title={t.name} aria-label={t.name} onClick={() => insert(t.tex)}>
+                <TemplateGlyph tex={t.tex} show={t.show} />
+              </button>
+            ))}
           </div>
           <div className="eq-row">
             <label>Запись:&nbsp;
@@ -306,11 +391,11 @@ export function EquationDialog({ init, onCancel, onOk }: { init: { src: string; 
               <option value="">Готовые формулы…</option>{PRESETS.map((p, i) => <option key={p.name} value={i}>{p.name}</option>)}
             </select>
           </div>
-          <textarea ref={(el) => { ref.el = el; }} className="eq-src" rows={3} spellCheck={false} value={src} placeholder={"Например: \\frac{a+b}{2}, x^2, \\sqrt{x}, \\sum_{i=1}^{n} i  или линейно: (a+b)/2, √(x+1), ∑_(i=1)^n i"} onChange={(e) => setSrc(e.target.value)} />
-          <div className="eq-prev" aria-label="Предварительный просмотр">{prev.err ? <span className="text-red-600">{prev.err}</span> : prev.html ? <span dangerouslySetInnerHTML={{ __html: prev.html }} /> : <span className="text-[#888]">Предпросмотр</span>}</div>
-          <div className="text-[11px] text-[#616161] mt-1">В документ записывается структура формулы (Office Math, <code>&lt;m:oMath&gt;</code>), а не строка текста. Греческие буквы: \alpha, \beta …; операторы: \le, \ne, \to, \infty.</div>
+          <textarea dir="ltr" ref={(el) => { ref.el = el; }} className="eq-src" rows={3} spellCheck={false} value={src} placeholder={"Например: \\frac{a+b}{2}, x^2, \\sqrt{x}, \\sum_{i=1}^{n} i  или линейно: (a+b)/2, √(x+1), ∑_(i=1)^n i"} onChange={(e) => setSrc(e.target.value)} />
+          <div className="eq-prev" dir="ltr" aria-label="Предварительный просмотр">{prev.err ? <span className="text-red-600">{prev.err}</span> : prev.html ? <span dangerouslySetInnerHTML={{ __html: prev.html }} /> : <span className="text-[#888]">Предпросмотр</span>}</div>
+          <div className="text-[11px] text-[#616161] mt-1">В документ записывается структура формулы (Office Math, <bdi dir="ltr"><code dir="ltr">&lt;m:oMath&gt;</code></bdi>), а не строка текста. Греческие буквы: <bdi dir="ltr"><code dir="ltr">\alpha, \beta</code></bdi> …; операторы: <bdi dir="ltr"><code dir="ltr">\le, \ne, \to, \infty</code></bdi>.</div>
         </div>
-        <div className="modal-f"><button type="button" className="btn" onClick={onCancel}>Отмена</button><button type="submit" className="btn primary" disabled={!src.trim()}>{init.editing ? "Применить" : "Вставить"}</button></div>
+        <div className="modal-f"><button type="button" className="btn" onClick={onCancel}>Отмена</button><button type="submit" className="btn primary" disabled={!src.trim()}>{init.editing ? "Применить" : INSERT_VERB[uiLang]}</button></div>
       </form>
     </div>
   );
