@@ -20,7 +20,7 @@ import {
   saveCustomColorSet, setFormatPainter, subscribeFormatPainter, togglePresetFav,
   type CustomColorSet, type FormatStylePreset,
 } from "./smartart/presets";
-import { DEFAULT_D3, LIGHTS, MATERIALS, TX_WARP_OPTIONS, getTxWarpAdjNum, readShape, setTxWarpAdjNum, txWarpAdjSpec, type Wrap } from "./shapes/model";
+import { DEFAULT_D3, LIGHTS, MATERIALS, TX_WARP_OPTIONS, TX_WARP_RENDER_MODE, getTxWarpAdjNum, readShape, setTxWarpAdjNum, txWarpAdjSpec, type Wrap } from "./shapes/model";
 import { shapeName } from "./shapes/geometry";
 import { formatGlyphs } from "./ui";
 import { tr, useUiLang } from "./i18n";
@@ -694,6 +694,11 @@ function ShapeFormatBody({ c, hasPainter, onChange }: { c: AppCtx; hasPainter: b
             </Row>
           );
         })()}
+        {p.txWarp && TX_WARP_RENDER_MODE[p.txWarp] === "envelope-approx" && (
+          <div className="text-[11px] text-[#616161]" style={{ margin: "2px 0 6px" }}>
+            Предпросмотр в браузере приблизительный (посимвольная огибающая). OOXML <code>a:prstTxWarp</code> и <code>a:avLst</code> сохраняются без потерь.
+          </div>
+        )}
         <Row label="WordArt">
           <label className="fp-chk">
             <input type="checkbox" checked={!!p.fromWordArt} onChange={(e) => { sh.patch({ fromWordArt: e.target.checked || undefined }); onChange(); }} />

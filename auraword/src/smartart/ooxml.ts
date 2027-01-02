@@ -2,7 +2,7 @@
  * Export writes: dataModel (editable structure), layoutDef, styleDef (quickStyle), colorsDef and a cached drawing (dsp) so that
  * the graphic stays a *diagram*, never a bitmap. AuraWord additionally stores its exact model in an extLst entry for lossless round-trip.
  * Import reads data/layout/colors/quickStyle (+extent) from packages produced by Word and maps them onto the AuraWord engine. */
-import { ACCENTS, COLOR_SCHEMES, SA_STYLES, THEME, defaultModel, mkNode, readable, schemeById, styleById, uid, type SAModel, type SANode } from "./model";
+import { ACCENTS, COLOR_SCHEMES, SA_STYLES, THEME, defaultModel, mkNode, readable, schemeById, styleById, uid, type SAImportedMedia, type SAModel, type SANode } from "./model";
 import { LAYOUTS, layoutById, layoutByWordId, sampleNodes, type Cat, type LayoutDef } from "./layouts";
 import { resolve, DASHES, type RItem, type RText } from "./render";
 import { textBox } from "./shapes";
@@ -1421,8 +1421,8 @@ const WORD_LAYOUT_ALIASES: Record<string, string> = {
 const WORD_LAYOUT_ALIASES_LC: Record<string, string> = Object.fromEntries(
   Object.entries(WORD_LAYOUT_ALIASES).map(([k, v]) => [k.toLowerCase(), v]),
 );
-function mapDrawingStylesByModelId(drawingXmlStr: string | undefined, theme?: Record<string, string>): Map<string, { fill?: string | null; line?: string | null; lineW?: number; txColor?: string; txBold?: boolean; txItalic?: boolean; txFont?: string; txSize?: number }> {
-  const out = new Map<string, { fill?: string | null; line?: string | null; lineW?: number; txColor?: string; txBold?: boolean; txItalic?: boolean; txFont?: string; txSize?: number }>();
+function mapDrawingStylesByModelId(drawingXmlStr: string | undefined, theme?: Record<string, string>): Map<string, { fill?: string | null; line?: string | null; lineW?: number; txColor?: string; txBold?: boolean; txItalic?: boolean; txFont?: string; txSize?: number; imgRelId?: string }> {
+  const out = new Map<string, { fill?: string | null; line?: string | null; lineW?: number; txColor?: string; txBold?: boolean; txItalic?: boolean; txFont?: string; txSize?: number; imgRelId?: string }>();
   if (!drawingXmlStr) return out;
   try {
     const ddoc = parse(drawingXmlStr);
@@ -1432,6 +1432,9 @@ function mapDrawingStylesByModelId(drawingXmlStr: string | undefined, theme?: Re
       if (!mid) continue;
       const spPr = kids(sp, "spPr")[0];
       const fill = dmlFillColor(spPr, theme);
+      const blipFill = spPr ? kids(spPr, "blipFill")[0] : undefined;
+      const blipEl = blipFill ? kids(blipFill, "blip")[0] : undefined;
+      const imgRelId = blipEl ? (blipEl.getAttributeNS(NS.r, "embed") || blipEl.getAttribute("r:embed") || undefined) : undefined;
       const ln = spPr ? kids(spPr, "ln")[0] : undefined;
       const line = ln ? dmlFillColor(ln, theme) : undefined;
       const lw = ln?.getAttribute("w");
@@ -1459,14 +1462,16 @@ function mapDrawingStylesByModelId(drawingXmlStr: string | undefined, theme?: Re
         txItalic: prev?.txItalic ?? txItalic,
         txFont: prev?.txFont ?? txFont,
         txSize: prev?.txSize ?? txSize,
+        imgRelId: prev?.imgRelId ?? imgRelId,
       });
     }
   } catch { /* ignore malformed cached drawing */ }
   return out;
 }
-export function parseDiagram(p: { data: string; layout?: string; colors?: string; style?: string; drawing?: string }, size: { w: number; h: number }, alt = "", customModelB64?: string, themeXml?: string): SAModel {
+export function parseDiagram(p: { data: string; layout?: string; colors?: string; style?: string; drawing?: string; drawingRels?: string; drawingMedia?: SAImportedMedia[] }, size: { w: number; h: number }, alt = "", customModelB64?: string, themeXml?: string): SAModel {
   const theme = parseThemeColors(themeXml);
   const dd = parse(p.data);
+  const mediaByRel = new Map((p.drawingMedia ?? []).map((m) => [m.relId, m]));
   // AuraWord's own lossless model (preferred: linked customXml/item{n}.xml; legacy fallback: embedded <aw:model> in old files)
   const rawModel = ((customModelB64 || "").trim() || (all(dd, "model")[0]?.textContent?.trim() ?? "")).replace(/\s+/g, "");
   if (rawModel) {
@@ -1490,7 +1495,20 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
               modified = true;
             }
           }
-          m.imp = modified ? undefined : m.imp;
+          if (modified) {
+            m.imp = undefined;
+          } else {
+            m.imp = {
+              ...(m.imp ?? {}),
+              data: p.data,
+              ...(p.layout ? { layout: p.layout } : {}),
+              ...(p.colors ? { colors: p.colors } : {}),
+              ...(p.style ? { quickStyle: p.style } : {}),
+              ...(p.drawing ? { drawing: p.drawing } : {}),
+              ...(p.drawingRels ? { drawingRels: p.drawingRels } : {}),
+              ...(p.drawingMedia?.length ? { drawingMedia: p.drawingMedia } : {}),
+            };
+          }
         } else {
           m.imp = undefined;
         }
@@ -1673,11 +1691,16 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
       txItalic: acc.txItalic ?? cur.txItalic,
       txFont: acc.txFont ?? cur.txFont,
       txSize: acc.txSize ?? cur.txSize,
+      imgRelId: acc.imgRelId ?? cur.imgRelId,
     })) : undefined;
     if (ds) {
       if (n.fill === undefined && !n.grad && !n.pattern && ds.fill !== undefined && ds.fill !== null) n.fill = ds.fill;
       if (n.line === undefined && ds.line !== undefined) n.line = ds.line;
       if (n.lineW === undefined && ds.lineW !== undefined) n.lineW = ds.lineW;
+      if (!n.img && ds.imgRelId) {
+        const dm = mediaByRel.get(ds.imgRelId);
+        if (dm && /^image\//i.test(dm.ct)) n.img = `data:${dm.ct};base64,${dm.b64}`;
+      }
     }
     const rp = t ? pickTextRunRPr(t) : undefined;
     const pp = t ? all(t, "pPr")[0] : undefined;
@@ -1765,7 +1788,12 @@ export function parseDiagram(p: { data: string; layout?: string; colors?: string
   const style = SA_STYLES.find((s) => s.ooxml === qsId)?.id ?? "simple";
   const m = defaultModel(lay.id, nodes.length ? nodes : [mkNode("")], colors, style);
   m.w = size.w || m.w; m.h = size.h || m.h; m.uid = uid(); m.alt = alt;
-  m.imp = { data: p.data, layout: p.layout, colors: p.colors, quickStyle: p.style, drawing: p.drawing, layoutId: loId, colorsId: csId, styleId: qsId };
+  m.imp = {
+    data: p.data, layout: p.layout, colors: p.colors, quickStyle: p.style, drawing: p.drawing,
+    ...(p.drawingRels ? { drawingRels: p.drawingRels } : {}),
+    ...(p.drawingMedia?.length ? { drawingMedia: p.drawingMedia } : {}),
+    layoutId: loId, colorsId: csId, styleId: qsId,
+  };
   if (warn) m.warn = warn;
   return m;
 }

@@ -48,10 +48,19 @@ export interface SANode {
   shape?: string; // "Change shape"
   asst?: boolean; // org-chart assistant (dgm:pt type="asst"): drawn beside the parent's stem, between the parent and its regular children
 }
+export interface SAImportedMedia {
+  relId: string;
+  target: string;
+  type: string;
+  ext: string;
+  ct: string;
+  b64: string;
+}
 export interface SAImported {
   /** original package parts of a DOCX made by Word, kept verbatim for re-export */
   data?: string; layout?: string; colors?: string; quickStyle?: string; drawing?: string;
   drawingRels?: string;
+  drawingMedia?: SAImportedMedia[];
   layoutId?: string; colorsId?: string; styleId?: string;
   sig?: string;
 }

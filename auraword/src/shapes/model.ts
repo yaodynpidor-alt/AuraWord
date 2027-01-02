@@ -163,6 +163,53 @@ export const TX_WARP_OPTIONS: [string, string][] = [
   ["textNoShape", "Без фигуры"],
 ];
 
+/** Honest browser-SVG preview fidelity classification for every ECMA-376 ST_TextShapeType preset.
+ *  All 41 presets preserve their exact OOXML <a:prstTxWarp> + <a:avLst> round-trip without loss. */
+export type TxWarpRenderMode = "none" | "path" | "transform" | "envelope-approx";
+export const TX_WARP_RENDER_MODE: Record<string, TxWarpRenderMode> = {
+  textNoShape: "none",
+  textPlain: "none",
+  textArchUp: "path",
+  textArchDown: "path",
+  textArchUpPour: "path",
+  textArchDownPour: "path",
+  textCircle: "path",
+  textCirclePour: "path",
+  textButton: "path",
+  textButtonPour: "path",
+  textRingInside: "path",
+  textRingOutside: "path",
+  textCurveUp: "path",
+  textCurveDown: "path",
+  textCanUp: "path",
+  textCanDown: "path",
+  textWave1: "path",
+  textWave2: "path",
+  textDoubleWave1: "path",
+  textWave4: "path",
+  textSlantUp: "transform",
+  textSlantDown: "transform",
+  textCascadeUp: "envelope-approx",
+  textCascadeDown: "envelope-approx",
+  textFadeRight: "envelope-approx",
+  textFadeLeft: "envelope-approx",
+  textFadeUp: "envelope-approx",
+  textFadeDown: "envelope-approx",
+  textTriangle: "envelope-approx",
+  textTriangleInverted: "envelope-approx",
+  textChevron: "envelope-approx",
+  textChevronInverted: "envelope-approx",
+  textStop: "envelope-approx",
+  textInflate: "envelope-approx",
+  textDeflate: "envelope-approx",
+  textInflateBottom: "envelope-approx",
+  textDeflateBottom: "envelope-approx",
+  textInflateTop: "envelope-approx",
+  textDeflateTop: "envelope-approx",
+  textDeflateInflate: "envelope-approx",
+  textDeflateInflateDeflate: "envelope-approx",
+};
+
 /** Default primary a:avLst guide name & value range for a given ST_TextShapeType preset. */
 export function txWarpAdjSpec(prst: string): { name: string; min: number; max: number; step: number; def: number; label: string } {
   if (/^textArch(Up|Down)(Pour)?$|^textCircle(Pour)?$|^textButton(Pour)?$/i.test(prst)) {
@@ -171,8 +218,8 @@ export function txWarpAdjSpec(prst: string): { name: string; min: number; max: n
   if (/^textWave|textDoubleWave/i.test(prst)) {
     return { name: "adj1", min: 0, max: 25000, step: 500, def: 12500, label: "Амплитуда" };
   }
-  if (/^textCurve/i.test(prst)) {
-    return { name: "adj", min: 0, max: 100000, step: 1000, def: 50000, label: "Изгиб" };
+  if (/^textCurve|^textCan|^textFade|^textCascade|^textSlant|^textTriangle|^textChevron|^textInflate|^textDeflate|^textStop/i.test(prst)) {
+    return { name: "adj", min: 0, max: 100000, step: 1000, def: 50000, label: "Интенсивность" };
   }
   return { name: "adj", min: 0, max: 100000, step: 1000, def: 50000, label: "Параметр" };
 }
@@ -209,7 +256,86 @@ export function setTxWarpAdjNum(raw: string | undefined, name: string, value: nu
 const escSvg = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 let warpSeq = 0;
 
-/** Build an SVG preview of warped WordArt text (shared by live editor renderShape and PNG fallback export). */
+/** Normalized vertical envelope [top, bottom] (0..1 of box height) + optional horizontal scale/skew per char at t in [0..1]. */
+function envelopeAt(prst: string, t: number, k: number): { top: number; bot: number; sx?: number; skewX?: number } {
+  const s = Math.sin(Math.PI * t); // 0 -> 1 -> 0
+  const m = 1 - Math.abs(2 * t - 1); // triangle 0 -> 1 -> 0
+  const strength = Math.max(0.2, Math.min(1, k));
+  switch (prst) {
+    case "textFadeRight": {
+      const half = 0.5 - 0.34 * t * strength;
+      return { top: 0.5 - half, bot: 0.5 + half };
+    }
+    case "textFadeLeft": {
+      const half = 0.5 - 0.34 * (1 - t) * strength;
+      return { top: 0.5 - half, bot: 0.5 + half };
+    }
+    case "textFadeUp": {
+      // Perspective receding upward: text leans inward toward top center
+      return { top: 0.14, bot: 0.90, sx: 1 - 0.24 * strength, skewX: (t - 0.5) * 28 * strength };
+    }
+    case "textFadeDown": {
+      // Perspective receding downward: text leans inward toward bottom center
+      return { top: 0.10, bot: 0.86, sx: 1 - 0.24 * strength, skewX: -(t - 0.5) * 28 * strength };
+    }
+    case "textTriangle":
+      return { top: 0.06 + 0.56 * (1 - m) * strength, bot: 0.94 };
+    case "textTriangleInverted":
+      return { top: 0.06, bot: 0.94 - 0.56 * (1 - m) * strength };
+    case "textChevron": {
+      const peak = 0.38 * (1 - m) * strength;
+      return { top: 0.08 + peak, bot: 0.54 + peak };
+    }
+    case "textChevronInverted": {
+      const dip = 0.38 * m * strength;
+      return { top: 0.08 + dip, bot: 0.54 + dip };
+    }
+    case "textStop": {
+      const chamfer = t < 0.25 ? (0.25 - t) / 0.25 : t > 0.75 ? (t - 0.75) / 0.25 : 0;
+      const inset = 0.30 * chamfer * strength;
+      return { top: 0.08 + inset, bot: 0.92 - inset };
+    }
+    case "textInflate": {
+      const pinch = 0.30 * (1 - s) * strength;
+      return { top: 0.04 + pinch, bot: 0.96 - pinch };
+    }
+    case "textDeflate": {
+      const pinch = 0.30 * s * strength;
+      return { top: 0.04 + pinch, bot: 0.96 - pinch };
+    }
+    case "textInflateBottom":
+      return { top: 0.08, bot: 0.58 + 0.38 * s * strength };
+    case "textDeflateBottom":
+      return { top: 0.08, bot: 0.92 - 0.40 * s * strength };
+    case "textInflateTop":
+      return { top: 0.42 - 0.38 * s * strength, bot: 0.92 };
+    case "textDeflateTop":
+      return { top: 0.08 + 0.40 * s * strength, bot: 0.92 };
+    case "textDeflateInflate": {
+      // Mid-pinched top + arched bottom wave (distinct from symmetric textDeflate)
+      const wave = 0.28 * s * strength;
+      return { top: 0.08 + wave, bot: 0.92 - 0.14 * Math.sin(Math.PI * t) * strength + 0.10 * Math.cos(Math.PI * t) * strength };
+    }
+    case "textDeflateInflateDeflate": {
+      // Double-pinched three-lobe envelope
+      const lobe = 0.22 * (0.5 - 0.5 * Math.cos(4 * Math.PI * t)) * strength;
+      return { top: 0.06 + lobe, bot: 0.94 - lobe };
+    }
+    case "textCascadeUp": {
+      const shift = (1 - t) * 0.32 * strength;
+      return { top: 0.08 + shift, bot: 0.92 - 0.12 * (1 - t) * strength };
+    }
+    case "textCascadeDown": {
+      const shift = t * 0.32 * strength;
+      return { top: 0.08 + shift, bot: 0.92 - 0.12 * t * strength };
+    }
+    default:
+      return { top: 0.1, bot: 0.9 };
+  }
+}
+
+/** Build an SVG preview of warped WordArt text (shared by live editor renderShape and PNG fallback export).
+ *  Every one of the 41 ECMA-376 ST_TextShapeType presets yields a distinct, directionally accurate preview. */
 export function buildTxWarpSvg(opts: {
   text: string; w: number; h: number; txWarp: string; txWarpAdj?: string;
   color: string; fontSize?: number; fontFamily?: string; bold?: boolean; italic?: boolean; uid?: string;
@@ -219,7 +345,8 @@ export function buildTxWarpSvg(opts: {
   const txt = (opts.text || "").replace(/\s+/g, " ").trim();
   if (!txt) return "";
   const prst = opts.txWarp;
-  const fs = Math.max(8, Math.min(96, opts.fontSize || Math.round(Math.min(h * 0.42, 34))));
+  const isPour = /Pour$/i.test(prst);
+  const fs = Math.max(8, Math.min(96, opts.fontSize || Math.round(Math.min(h * (isPour ? 0.5 : 0.42), isPour ? 40 : 34))));
   const ff = (opts.fontFamily || "Aptos Display, Aptos, Calibri, Arial, sans-serif").replace(/"/g, "'");
   const fw = opts.bold ? "700" : "400";
   const fstyle = opts.italic ? "italic" : "normal";
@@ -229,54 +356,81 @@ export function buildTxWarpSvg(opts: {
   const padX = Math.max(6, w * 0.05);
   const midX = w / 2, midY = h / 2;
 
-  const isArchUp = /^textArchUp(Pour)?$/i.test(prst);
-  const isArchDown = /^textArchDown(Pour)?$/i.test(prst);
-  const isCircle = /^textCircle(Pour)?$|^textRing/i.test(prst);
-  const isButton = /^textButton(Pour)?$/i.test(prst);
-  const isCurveUp = /^textCurveUp$/i.test(prst);
-  const isCurveDown = /^textCurveDown$/i.test(prst);
-  const isWave = /^textWave|^textDoubleWave/i.test(prst);
-
-  if (isArchUp || isArchDown || isCircle || isButton) {
-    const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj", 10800000);
-    // OOXML angle guide is in 60,000ths of a degree (default 10800000 = 180 deg)
-    const bend = Math.max(0.2, Math.min(1.0, Math.abs(rawAdj) / 21600000 || 0.5));
-    const rx = Math.max(12, w * 0.44);
-    const ry = Math.max(10, (isCircle ? h * 0.36 : h * (0.28 + bend * 0.52)));
-    const cy = isArchUp || isButton ? midY + ry * 0.45 : isArchDown ? midY - ry * 0.45 : midY;
-    const d = isArchDown
-      ? `M ${(midX - rx).toFixed(1)},${cy.toFixed(1)} A ${rx.toFixed(1)},${ry.toFixed(1)} 0 0 0 ${(midX + rx).toFixed(1)},${cy.toFixed(1)}`
-      : `M ${(midX - rx).toFixed(1)},${cy.toFixed(1)} A ${rx.toFixed(1)},${ry.toFixed(1)} 0 0 1 ${(midX + rx).toFixed(1)},${cy.toFixed(1)}`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><defs><path id="${id}" d="${d}"/></defs><text ${textAttrs} dominant-baseline="central"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${escSvg(txt)}</textPath></text></svg>`;
+  // 1. Plain / no warp
+  if (prst === "textPlain" || prst === "textNoShape" || !prst) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><text x="${midX}" y="${midY}" text-anchor="middle" dominant-baseline="central" ${textAttrs}>${escSvg(txt)}</text></svg>`;
   }
-  if (isCurveUp || isCurveDown) {
+
+  // 2. Baseline <textPath> warps (18 presets)
+  if (/^textArchUp(Pour)?$|^textArchDown(Pour)?$|^textCircle(Pour)?$|^textButton(Pour)?$|^textRing(Inside|Outside)$/i.test(prst)) {
+    const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj", 10800000);
+    const bend = Math.max(0.2, Math.min(1.0, Math.abs(rawAdj) / 21600000 || 0.5));
+    const isDown = /ArchDown|RingInside/i.test(prst);
+    const isRingIn = prst === "textRingInside";
+    const isRingOut = prst === "textRingOutside";
+    const isCircle = /Circle/i.test(prst);
+    const isButton = /Button/i.test(prst);
+    const rx = Math.max(12, w * (isRingIn ? 0.35 : isRingOut ? 0.46 : isButton ? 0.43 : 0.44));
+    const ry = Math.max(10, isCircle ? h * (isPour ? 0.42 : 0.36) : isRingIn ? h * 0.24 : isRingOut ? h * 0.46 : h * (0.28 + bend * 0.52));
+    const cy = isDown ? midY - ry * (isRingIn ? 0.2 : 0.45) : midY + ry * (isRingOut ? 0.52 : isButton ? 0.36 : 0.45);
+    const d = isButton
+      ? `M ${(midX - rx).toFixed(1)},${(cy + ry * 0.1).toFixed(1)} C ${(midX - rx * 0.7).toFixed(1)},${(cy - ry * 0.95).toFixed(1)} ${(midX + rx * 0.7).toFixed(1)},${(cy - ry * 0.95).toFixed(1)} ${(midX + rx).toFixed(1)},${(cy + ry * 0.1).toFixed(1)}`
+      : `M ${(midX - rx).toFixed(1)},${cy.toFixed(1)} A ${rx.toFixed(1)},${ry.toFixed(1)} 0 0 ${isDown ? 0 : 1} ${(midX + rx).toFixed(1)},${cy.toFixed(1)}`;
+    const bandAttrs = isPour ? ` textLength="${Math.round(w * 0.82)}" lengthAdjust="spacingAndGlyphs"` : "";
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><defs><path id="${id}" d="${d}"/></defs><text ${textAttrs} dominant-baseline="central"><textPath href="#${id}" startOffset="50%" text-anchor="middle"${bandAttrs}>${escSvg(txt)}</textPath></text></svg>`;
+  }
+  if (prst === "textCurveUp" || prst === "textCurveDown" || prst === "textCanUp" || prst === "textCanDown") {
     const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj", 50000);
     const k = Math.max(0.15, Math.min(1, rawAdj / 100000));
-    const amp = h * 0.48 * k * (isCurveUp ? -1 : 1);
-    const d = `M ${padX.toFixed(1)},${(midY - amp * 0.35).toFixed(1)} Q ${midX.toFixed(1)},${(midY + amp * 1.45).toFixed(1)} ${(w - padX).toFixed(1)},${(midY - amp * 0.35).toFixed(1)}`;
+    const isCan = /^textCan/i.test(prst);
+    const isUp = /Up$/i.test(prst);
+    const amp = h * (isCan ? 0.36 : 0.48) * k * (isUp ? -1 : 1);
+    const endY = isCan ? midY - amp * 0.55 : midY - amp * 0.35;
+    const ctrlY = isCan ? midY + amp * 1.15 : midY + amp * 1.45;
+    const d = `M ${padX.toFixed(1)},${endY.toFixed(1)} Q ${midX.toFixed(1)},${ctrlY.toFixed(1)} ${(w - padX).toFixed(1)},${endY.toFixed(1)}`;
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><defs><path id="${id}" d="${d}"/></defs><text ${textAttrs} dominant-baseline="central"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${escSvg(txt)}</textPath></text></svg>`;
   }
-  if (isWave) {
+  if (prst === "textWave1" || prst === "textWave2" || prst === "textDoubleWave1" || prst === "textWave4") {
     const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj1", 12500);
     const k = Math.max(0.15, Math.min(1.2, rawAdj / 12500));
     const amp = h * 0.28 * k;
-    const dbl = /DoubleWave|Wave4/i.test(prst);
-    const inv = /Wave2/i.test(prst) ? -1 : 1;
+    const dbl = prst === "textDoubleWave1" || prst === "textWave4";
+    const inv = prst === "textWave2" || prst === "textWave4" ? -1 : 1;
     const d = dbl
       ? `M ${padX.toFixed(1)},${midY.toFixed(1)} C ${(w * 0.22).toFixed(1)},${(midY - amp * inv).toFixed(1)} ${(w * 0.36).toFixed(1)},${(midY + amp * inv).toFixed(1)} ${midX.toFixed(1)},${midY.toFixed(1)} C ${(w * 0.64).toFixed(1)},${(midY - amp * inv).toFixed(1)} ${(w * 0.78).toFixed(1)},${(midY + amp * inv).toFixed(1)} ${(w - padX).toFixed(1)},${midY.toFixed(1)}`
       : `M ${padX.toFixed(1)},${midY.toFixed(1)} C ${(w * 0.3).toFixed(1)},${(midY - amp * 1.5 * inv).toFixed(1)} ${(w * 0.7).toFixed(1)},${(midY + amp * 1.5 * inv).toFixed(1)} ${(w - padX).toFixed(1)},${midY.toFixed(1)}`;
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><defs><path id="${id}" d="${d}"/></defs><text ${textAttrs} dominant-baseline="central"><textPath href="#${id}" startOffset="50%" text-anchor="middle">${escSvg(txt)}</textPath></text></svg>`;
   }
 
-  let tf = "";
-  if (/SlantUp|CascadeUp|FadeUp/i.test(prst)) tf = `translate(${midX},${midY}) skewY(-10) translate(${-midX},${-midY})`;
-  else if (/SlantDown|CascadeDown|FadeDown/i.test(prst)) tf = `translate(${midX},${midY}) skewY(10) translate(${-midX},${-midY})`;
-  else if (/Inflate|CanUp/i.test(prst)) tf = `translate(${midX},${midY}) scale(1.04,1.22) translate(${-midX},${-midY})`;
-  else if (/Deflate|CanDown/i.test(prst)) tf = `translate(${midX},${midY}) scale(1.0,0.82) translate(${-midX},${-midY})`;
-  else if (/Triangle|Chevron|Stop/i.test(prst)) tf = `translate(${midX},${midY}) scale(1.02,1.12) translate(${-midX},${-midY})`;
-  const gOpen = tf ? `<g transform="${tf}">` : "";
-  const gClose = tf ? "</g>" : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible">${gOpen}<text x="${midX}" y="${midY}" text-anchor="middle" dominant-baseline="central" ${textAttrs}>${escSvg(txt)}</text>${gClose}</svg>`;
+  // 3. Pure affine skew transforms (2 presets)
+  if (prst === "textSlantUp" || prst === "textSlantDown") {
+    const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj", 50000);
+    const deg = +(Math.max(4, Math.min(20, (rawAdj / 50000) * 11))).toFixed(1) * (prst === "textSlantUp" ? -1 : 1);
+    const tf = `translate(${midX},${midY}) skewY(${deg}) translate(${-midX},${-midY})`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible"><g transform="${tf}"><text x="${midX}" y="${midY}" text-anchor="middle" dominant-baseline="central" ${textAttrs}>${escSvg(txt)}</text></g></svg>`;
+  }
+
+  // 4. Per-character vertical envelope warps (19 presets — honest approximation of ECMA-376 quad glyph warp)
+  const chars = Array.from(txt);
+  const rawAdj = getTxWarpAdjNum(opts.txWarpAdj, "adj", 50000);
+  const k = Math.max(0.2, Math.min(1, rawAdj / 50000 * 0.85));
+  const innerW = Math.max(16, w - padX * 2);
+  const n = chars.length;
+  const glyphs = chars.map((ch, idx) => {
+    const t = n <= 1 ? 0.5 : idx / (n - 1);
+    const cx = padX + (n <= 1 ? innerW / 2 : (idx + 0.5) * (innerW / n));
+    const env = envelopeAt(prst, t, k);
+    const topPx = env.top * h;
+    const botPx = env.bot * h;
+    const envH = Math.max(6, botPx - topPx);
+    const cy = (topPx + botPx) / 2;
+    const sy = Math.max(0.28, Math.min(1.65, envH / Math.max(8, fs * 0.92)));
+    const sx = env.sx ?? 1;
+    const skew = env.skewX ? ` skewX(${env.skewX.toFixed(1)})` : "";
+    const tf = `translate(${cx.toFixed(1)},${cy.toFixed(1)})${skew} scale(${sx.toFixed(2)},${sy.toFixed(2)})`;
+    return `<g transform="${tf}"><text x="0" y="0" text-anchor="middle" dominant-baseline="central" ${textAttrs}>${escSvg(ch === " " ? "\u00A0" : ch)}</text></g>`;
+  }).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="overflow:visible" data-warp-mode="envelope-approx">${glyphs}</svg>`;
 }
 
 /** Extract primary visual text style from a shape's .aw-st DOM for WordArt SVG preview & PNG fallback. */

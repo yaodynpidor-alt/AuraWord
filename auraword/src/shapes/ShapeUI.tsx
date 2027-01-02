@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Big, ColorGrid, Group, MenuItem, MenuSep, Pop } from "../ui";
 import { CM, type AppCtx } from "../types";
 import { SHAPE_CATS, shapeSVG, isLinePrst, shapeName } from "./geometry";
-import { readShape, D3_PRESETS, LIGHTS, MATERIALS, DEFAULT_D3, TX_WARP_OPTIONS, type Wrap } from "./model";
+import { readShape, D3_PRESETS, LIGHTS, MATERIALS, DEFAULT_D3, TX_WARP_OPTIONS, TX_WARP_RENDER_MODE, type Wrap } from "./model";
 import type { ShapesApi } from "./useShapes";
 import { guessFormat, parseMath, mathMLDoc, toOMML, TEMPLATES, type MathFormat } from "../math/math";
 import { PRESETS } from "../math/equation";
@@ -204,10 +204,10 @@ export function ShapeFormat({ c }: { c: AppCtx }) {
           {(close) => (
             <div style={{ width: 250, maxHeight: 340, overflowY: "auto" }}>
               <div className="px-2 pb-1 text-[12px] text-[#616161]">Преобразование WordArt</div>
-              {TX_WARP_OPTIONS.slice(0, 20).map(([v, l]) => (
+              {TX_WARP_OPTIONS.map(([v, l]) => (
                 <MenuItem
                   key={v || "none"}
-                  label={l}
+                  label={v && TX_WARP_RENDER_MODE[v] === "envelope-approx" ? `${l} (прибл.)` : l}
                   checked={(first?.txWarp ?? "") === v}
                   onClick={() => {
                     close();

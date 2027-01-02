@@ -222,7 +222,16 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
   };
   const keep = m.imp && m.imp.sig === sigOf(m) && m.imp.data && m.imp.layout && m.imp.colors && m.imp.quickStyle;
   const drawingHasEmbed = !!(m.imp?.drawing && /\b(?:[\w-]+:)?embed=["']/.test(m.imp.drawing));
-  const keepDrawing = keep && !!m.imp!.drawing && /<(?:[\w-]+:)?dataModelExt\b/.test(m.imp!.data!) && (!drawingHasEmbed || !!m.imp!.drawingRels);
+  // Ensure every embed relId referenced by drawing.xml is actually backed by drawingMedia (when drawingMedia is present) so no dangling relationships are written.
+  const allEmbedsBacked = (() => {
+    if (!drawingHasEmbed) return true;
+    if (!m.imp?.drawingRels || !m.imp?.drawingMedia) return false;
+    const ids = new Set(Array.from(m.imp.drawing!.matchAll(/\b(?:[\w-]+:)?embed=["']([^"']+)["']/g)).map((x) => x[1]));
+    const have = new Set(m.imp.drawingMedia.map((x) => x.relId));
+    for (const id of ids) if (!have.has(id)) return false;
+    return true;
+  })();
+  const keepDrawing = keep && !!m.imp!.drawing && /<(?:[\w-]+:)?dataModelExt\b/.test(m.imp!.data!) && allEmbedsBacked;
   // Keep native word/diagrams/* parts intact whenever an imported SmartArt diagram was not edited.
   if (mode === "compat" && !keep) {
     const imgRels: string[] = [];
@@ -256,9 +265,51 @@ export function smartArtPart(el: HTMLElement, pkg: PkgApi, n: number, mode: Docx
     imgRels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${name}"/>`);
     return id;
   };
+  const fromB64 = (b64: string): Uint8Array => {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  };
+  const resolveDiagramTarget = (target: string): string => {
+    const clean = target.split(/[?#]/)[0];
+    if (clean.startsWith("/")) return clean.slice(1);
+    const out = ["word", "diagrams"];
+    for (const seg of clean.split("/")) {
+      if (seg === "..") out.pop();
+      else if (seg && seg !== ".") out.push(seg);
+    }
+    return out.join("/");
+  };
   if (keepDrawing) {
     pkg.addFile(`word/diagrams/drawing${n}.xml`, m.imp!.drawing!);
-    if (m.imp!.drawingRels) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, m.imp!.drawingRels);
+    if (m.imp!.drawingRels) {
+      let relsXml = m.imp!.drawingRels;
+      const media = m.imp!.drawingMedia ?? [];
+      for (let mi = 0; mi < media.length; mi++) {
+        const dm = media[mi];
+        const origPath = resolveDiagramTarget(dm.target);
+        let destPath = origPath;
+        if (pkg.hasFile?.(destPath)) {
+          let seq = mi + 1;
+          const safeExt = dm.ext ? `.${dm.ext}` : "";
+          destPath = `word/media/sadraw${n}_${seq}${safeExt}`;
+          while (pkg.hasFile?.(destPath)) destPath = `word/media/sadraw${n}_${++seq}${safeExt}`;
+          const newTarget = destPath.startsWith("word/") ? `../${destPath.slice(5)}` : `/${destPath}`;
+          relsXml = relsXml.replace(
+            new RegExp(`(<Relationship\\b[^>]*\\bId=["']${dm.relId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'][^>]*\\bTarget=["'])[^"']*(["'])`),
+            `$1${newTarget}$2`,
+          );
+          relsXml = relsXml.replace(
+            new RegExp(`(<Relationship\\b[^>]*\\bTarget=["'])[^"']*(["'][^>]*\\bId=["']${dm.relId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'])`),
+            `$1${newTarget}$2`,
+          );
+        }
+        pkg.addFile(destPath, fromB64(dm.b64));
+        pkg.addContentType("/" + destPath, dm.ct);
+      }
+      pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, relsXml);
+    }
   } else {
     pkg.addFile(`word/diagrams/drawing${n}.xml`, drawingXml(m, imgRel, docLang));
     if (imgRels.length) pkg.addFile(`word/diagrams/_rels/drawing${n}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${imgRels.join("")}</Relationships>`);
@@ -471,7 +522,14 @@ const relTargets = (xml: string): Record<string, string> => {
   return out;
 };
 /** parse one w:drawing fragment that holds a dgm:relIds reference into an editable SmartArt model */
-export async function loadSAFrag(frag: string, read: (id: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string, themeXml?: string): Promise<SAModel | null> {
+export async function loadSAFrag(
+  frag: string,
+  read: (id: string) => Promise<string | undefined>,
+  readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>,
+  customModelB64?: string,
+  themeXml?: string,
+  readPartRels?: (ownerRelId: string, relId: string) => Promise<import("./docxRead").PartRelsBundle | undefined>,
+): Promise<SAModel | null> {
   const extTag = /<(?:[\w-]+:)?extent\b[^>]*>/.exec(frag)?.[0] ?? "";
   const cxM = /\bcx=["'](\d+)["']/.exec(extTag)?.[1];
   const cyM = /\bcy=["'](\d+)["']/.exec(extTag)?.[1];
@@ -501,7 +559,11 @@ export async function loadSAFrag(frag: string, read: (id: string) => Promise<str
   }
   const dRel = /<(?:[\w-]+:)?dataModelExt\b[^>]*\brelId=["']([^"']+)["']/.exec(data)?.[1] ?? /\brelId=["']([^"']+)["']/.exec(data)?.[1];
   const drawing = dRel ? (readPartRel ? (await readPartRel(dmId, dRel)) : undefined) ?? (await read(dRel)) : undefined;
-  const m = parseDiagram({ data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")), drawing }, size, alt, customModelB64, themeXml);
+  const relsBundle = dRel && readPartRels ? await readPartRels(dmId, dRel) : undefined;
+  const m = parseDiagram({
+    data, layout: await read(g("lo")), colors: await read(g("cs")), style: await read(g("qs")),
+    drawing, drawingRels: relsBundle?.xml, drawingMedia: relsBundle?.media,
+  }, size, alt, customModelB64, themeXml);
   if (isFloatAnchor) m.wrap = "left";
   if (m.imp) m.imp.sig = sigOf(m);
   return m;
@@ -518,7 +580,7 @@ export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import(".
   let fallbackReason: string | undefined;
   if (dx && !/<w:altChunk\b/.test(dx)) {
     try {
-      const r = await readDocxNative(buf, { smartArt: async (frag, read, readPartRel, customModelB64, themeXml) => { const m = await loadSAFrag(frag, read, readPartRel, customModelB64, themeXml); return m ? saHTML(m) : null; } });
+      const r = await readDocxNative(buf, { smartArt: async (frag, read, readPartRel, customModelB64, themeXml, readPartRels) => { const m = await loadSAFrag(frag, read, readPartRel, customModelB64, themeXml, readPartRels); return m ? saHTML(m) : null; } });
       return { html: r.html, warnings: 0, smartarts: r.stats.smartart, page: r.page, header: r.header, footer: r.footer, headerFirst: r.headerFirst, footerFirst: r.footerFirst, headerEven: r.headerEven, footerEven: r.footerEven, sectionsCount: r.sectionsCount, props: r.props, native: true, unsupported: r.stats.unsupported, kept: r.kept, comments: r.comments };
     } catch (e) {
       fallbackReason = e instanceof Error ? e.message : String(e);
@@ -539,8 +601,48 @@ export async function readDocx(buf: ArrayBuffer): Promise<{ comments?: import(".
     const f = zip.file(resolveRel(ownerPath, tgt));
     return f ? await f.async("string") : undefined;
   };
+  const MIME_BY_EXT: Record<string, string> = {
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp",
+    svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff", emf: "image/x-emf", wmf: "image/x-wmf", xml: "application/xml",
+  };
+  const readPartRels = async (ownerRelId: string, relId: string) => {
+    let targetPath: string | null = null;
+    const ot = rels[ownerRelId];
+    if (ot) {
+      const ownerPath = norm(ot), slash = ownerPath.lastIndexOf("/");
+      const rp = slash >= 0 ? `${ownerPath.slice(0, slash)}/_rels/${ownerPath.slice(slash + 1)}.rels` : `_rels/${ownerPath}.rels`;
+      const rf = zip.file(rp);
+      if (rf) {
+        const sub = relTargets(await rf.async("string"));
+        const partTarget = sub[relId];
+        if (partTarget) targetPath = resolveRel(ownerPath, partTarget.split(/[?#]/)[0]);
+      }
+    }
+    if (!targetPath && rels[relId]) targetPath = norm(rels[relId].split(/[?#]/)[0]);
+    if (!targetPath) return undefined;
+    const tSlash = targetPath.lastIndexOf("/");
+    const trp = tSlash >= 0 ? `${targetPath.slice(0, tSlash)}/_rels/${targetPath.slice(tSlash + 1)}.rels` : `_rels/${targetPath}.rels`;
+    const trf = zip.file(trp); if (!trf) return undefined;
+    const xml = await trf.async("string");
+    const media: { relId: string; target: string; type: string; ext: string; ct: string; b64: string }[] = [];
+    if (typeof DOMParser !== "undefined") {
+      try {
+        const d = new DOMParser().parseFromString(xml, "application/xml");
+        for (const el of Array.from(d.getElementsByTagNameNS("*", "Relationship"))) {
+          if (el.getAttribute("TargetMode") === "External") continue;
+          const id = el.getAttribute("Id") ?? "", tgt = el.getAttribute("Target") ?? "", type = el.getAttribute("Type") ?? "";
+          if (!id || !tgt) continue;
+          const abs = resolveRel(targetPath, tgt.split(/[?#]/)[0]);
+          const mf = zip.file(abs); if (!mf) continue;
+          const ext = (abs.split(".").pop() ?? "").toLowerCase();
+          media.push({ relId: id, target: tgt, type, ext, ct: MIME_BY_EXT[ext] ?? "application/octet-stream", b64: await mf.async("base64") });
+        }
+      } catch { /* keep raw rels XML */ }
+    }
+    return { xml, media };
+  };
   let sa = 0;
-  const loadSA = async (frag: string): Promise<SAModel | null> => { const m = await loadSAFrag(frag, read, readPartRel); if (m) sa++; return m; };
+  const loadSA = async (frag: string): Promise<SAModel | null> => { const m = await loadSAFrag(frag, read, readPartRel, undefined, undefined, readPartRels); if (m) sa++; return m; };
   // our own packages: sequential altChunks + diagram drawings
   if (/<w:altChunk\b/.test(docXml)) {
     const out: string[] = [];

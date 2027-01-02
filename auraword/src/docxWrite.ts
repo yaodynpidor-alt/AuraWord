@@ -16,6 +16,7 @@ import { buildChartXml, normalizeChartData, CT_CHART, REL_CHART, NS_C } from "./
 
 export interface PkgApi {
   addFile(path: string, data: string | Uint8Array): void;
+  hasFile?(path: string): boolean;
   addRel(type: string, target: string, external?: boolean): string;
   addContentType(part: string, type: string): void;
   nextDocPrId(): number;
@@ -426,6 +427,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
       } else files.push([p, d]);
       fileMap.set(p, d);
     },
+    hasFile: (p) => fileMap.has(p),
     addRel: (type, target, external) => { const id = "rId" + (++relN + 10); rels.push(`<Relationship Id="${id}" Type="${type.startsWith("http") ? type : RT + type}" Target="${esc(target)}"${external ? ' TargetMode="External"' : ""}/>`); return id; },
     addContentType: (part, type) => { const norm = part.startsWith("/") ? part : "/" + part; ctMap.set(norm, type); },
     nextDocPrId: () => ++docPr,

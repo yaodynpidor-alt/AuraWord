@@ -11,7 +11,20 @@ import { readProps, type DocProps } from "./docProps";
 import { captureDrawing } from "./drawingKeep";
 import { parseChartXml, renderChartSvg, type ChartData } from "./chartOoxml";
 
-export interface ReadHooks { smartArt?: (frag: string, read: (relId: string) => Promise<string | undefined>, readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>, customModelB64?: string, themeXml?: string) => Promise<string | null> }
+export interface PartRelsBundle {
+  xml: string;
+  media: { relId: string; target: string; type: string; ext: string; ct: string; b64: string }[];
+}
+export interface ReadHooks {
+  smartArt?: (
+    frag: string,
+    read: (relId: string) => Promise<string | undefined>,
+    readPartRel?: (ownerRelId: string, relId: string) => Promise<string | undefined>,
+    customModelB64?: string,
+    themeXml?: string,
+    readPartRels?: (ownerRelId: string, relId: string) => Promise<PartRelsBundle | undefined>,
+  ) => Promise<string | null>;
+}
 export interface ReadResult {
   html: string;
   page?: {
@@ -352,6 +365,57 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
     const tf = zip.file(resolveRelPath(ownerPath, target));
     return tf ? await tf.async("string") : undefined;
   };
+  const MIME_BY_EXT: Record<string, string> = {
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp",
+    svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff", emf: "image/x-emf", wmf: "image/x-wmf", xml: "application/xml",
+  };
+  const readPartRels = async (ownerRelId: string, relId: string): Promise<PartRelsBundle | undefined> => {
+    const owner = rels[ownerRelId];
+    let targetPath: string | null = null;
+    if (owner && !owner.ext) {
+      const ownerPath = partPath(owner.target);
+      const slash = ownerPath.lastIndexOf("/");
+      const ownerRelsPath = slash >= 0 ? `${ownerPath.slice(0, slash)}/_rels/${ownerPath.slice(slash + 1)}.rels` : `_rels/${ownerPath}.rels`;
+      const orf = zip.file(ownerRelsPath);
+      if (orf) {
+        try {
+          const rDoc = parse(await orf.async("string"));
+          for (const rel of Array.from(rDoc.getElementsByTagNameNS("*", "Relationship"))) {
+            if (rel.getAttribute("Id") === relId && rel.getAttribute("TargetMode") !== "External") {
+              const partTarget = rel.getAttribute("Target");
+              if (partTarget) targetPath = resolveRelPath(ownerPath, partTarget.split(/[?#]/)[0]);
+              break;
+            }
+          }
+        } catch { /* fall back to document rels */ }
+      }
+    }
+    if (!targetPath && rels[relId] && !rels[relId].ext) {
+      targetPath = partPath(rels[relId].target);
+    }
+    if (!targetPath) return undefined;
+    const tSlash = targetPath.lastIndexOf("/");
+    const targetRelsPath = tSlash >= 0 ? `${targetPath.slice(0, tSlash)}/_rels/${targetPath.slice(tSlash + 1)}.rels` : `_rels/${targetPath}.rels`;
+    const trf = zip.file(targetRelsPath); if (!trf) return undefined;
+    const xml = await trf.async("string");
+    const media: PartRelsBundle["media"] = [];
+    try {
+      const tDoc = parse(xml);
+      for (const rel of Array.from(tDoc.getElementsByTagNameNS("*", "Relationship"))) {
+        if (rel.getAttribute("TargetMode") === "External") continue;
+        const id = rel.getAttribute("Id") ?? "", tgt = rel.getAttribute("Target") ?? "", type = rel.getAttribute("Type") ?? "";
+        if (!id || !tgt) continue;
+        const abs = resolveRelPath(targetPath, tgt.split(/[?#]/)[0]);
+        const mf = zip.file(abs);
+        if (!mf) continue;
+        const ext = (abs.split(".").pop() ?? "").toLowerCase();
+        const ct = MIME_BY_EXT[ext] ?? "application/octet-stream";
+        const b64 = await mf.async("base64");
+        media.push({ relId: id, target: tgt, type, ext, ct, b64 });
+      }
+    } catch { /* keep raw rels XML even if media parsing fails */ }
+    return { xml, media };
+  };
   const stats = { paragraphs: 0, tables: 0, images: 0, lists: 0, unsupported: 0, smartart: 0, shapes: 0, equations: 0, opaque: 0 };
   /** OPC-01: carry an object AuraWord cannot edit (chart, OLE, VML pict, unknown DrawingML) verbatim; the editor shows a non-editable chip at the same position */
   const captureOpaqueEntry = (el: Element, kind: OpaqueObject["kind"], countAsOpaque = true): { id: number; label: string } => {
@@ -600,7 +664,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
         const dmIdx = /data(\d+)\.xml$/i.exec(dmTarget)?.[1];
         const customB64 = dmIdx ? saCustomModels.get(dmIdx) : undefined;
         if (dmIdx && customB64) usedCustomIndices.add(dmIdx);
-        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml);
+        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml, readPartRels);
         if (html) saHtml.set(d, html);
         continue;
       }
@@ -623,7 +687,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
         const customB64 = mIdx && !usedCustomIndices.has(mIdx) ? saCustomModels.get(mIdx) : undefined;
         if (mIdx && customB64) {
           usedCustomIndices.add(mIdx);
-          const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml);
+          const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml, readPartRels);
           if (html) saHtml.set(d, html);
         } else if (d.getElementsByTagNameNS("*", "wpc").length > 0 || d.getElementsByTagNameNS("*", "wgp").length > 0) {
           unmatchedContainers.push(d);
@@ -637,7 +701,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       const d = unmatchedContainers[0];
       const customB64 = saCustomModels.get(idx);
       if (customB64) {
-        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml);
+        const html = await hooks.smartArt(new XMLSerializer().serializeToString(d), readRel, readPartRel, customB64, themeXml, readPartRels);
         if (html) saHtml.set(d, html);
       }
     }
