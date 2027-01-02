@@ -67,6 +67,68 @@ export interface LayoutPage {
   items: PlacedItem[];
 }
 
+export interface ZoomScrollAnchor {
+  docX: number;
+  docY: number;
+  anchorOffsetX: number;
+  anchorOffsetY: number;
+  atTop: boolean;
+}
+
+/** Capture the unscaled document coordinates currently pinned beneath a viewport anchor point. */
+export function captureZoomAnchor(opts: {
+  scrollTop: number;
+  scrollLeft: number;
+  clientWidth: number;
+  clientHeight: number;
+  outerTop: number;
+  outerLeft: number;
+  scale: number;
+  anchorOffsetX?: number;
+  anchorOffsetY?: number;
+}): ZoomScrollAnchor {
+  const s = opts.scale > 0.01 ? opts.scale : 1;
+  const atTop = opts.scrollTop <= 1;
+  const anchorOffsetX =
+    opts.anchorOffsetX !== undefined
+      ? Math.max(0, Math.min(opts.clientWidth, opts.anchorOffsetX))
+      : opts.clientWidth / 2;
+  const anchorOffsetY = atTop
+    ? 0
+    : opts.anchorOffsetY !== undefined
+      ? Math.max(0, Math.min(opts.clientHeight, opts.anchorOffsetY))
+      : opts.clientHeight / 2;
+  return {
+    docX: (opts.scrollLeft + anchorOffsetX - opts.outerLeft) / s,
+    docY: (opts.scrollTop + anchorOffsetY - opts.outerTop) / s,
+    anchorOffsetX,
+    anchorOffsetY,
+    atTop,
+  };
+}
+
+/** Compute clamped scrollTop/scrollLeft after zoom changes so the anchored document point stays stationary. */
+export function restoreZoomScroll(opts: {
+  anchor: ZoomScrollAnchor;
+  outerTop: number;
+  outerLeft: number;
+  scale: number;
+  clientWidth: number;
+  clientHeight: number;
+  scrollWidth: number;
+  scrollHeight: number;
+}): { scrollTop: number; scrollLeft: number } {
+  const s = opts.scale > 0.01 ? opts.scale : 1;
+  const maxTop = Math.max(0, opts.scrollHeight - opts.clientHeight);
+  const maxLeft = Math.max(0, opts.scrollWidth - opts.clientWidth);
+  const rawTop = opts.anchor.atTop ? 0 : opts.outerTop + opts.anchor.docY * s - opts.anchor.anchorOffsetY;
+  const rawLeft = opts.outerLeft + opts.anchor.docX * s - opts.anchor.anchorOffsetX;
+  return {
+    scrollTop: Math.max(0, Math.min(maxTop, rawTop)),
+    scrollLeft: Math.max(0, Math.min(maxLeft, rawLeft)),
+  };
+}
+
 export interface LayoutResult {
   pageCount: number;
   pages: LayoutPage[];

@@ -1,5 +1,5 @@
 import { placeCaretFromPoint, isFreeSheetClick } from "./caret";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { MenuItem, MenuSep, Pop, saveFeedbackLocally } from "./ui";
 import { useEditor, esc } from "./useEditor";
@@ -16,7 +16,7 @@ import { embedExternalImages } from "./images";
 import { fillFields, fieldSpan, type FieldKind, type FieldValues } from "./fields";
 import { emptyProps, type DocProps } from "./docProps";
 import { newId, signature, parseSnapshot, historyKeyFor, versionStore, recents, hasFsAccess, pickSaveHandle, pickOpenHandle, type DocSnapshot, type FsHandle } from "./session";
-import { paginateEditorDOM, buildRustDocumentModel, geometryPx, hfForPage, buildPrintPageCss, pageOfCaret, type LayoutResult } from "./pagination";
+import { paginateEditorDOM, buildRustDocumentModel, geometryPx, hfForPage, buildPrintPageCss, pageOfCaret, captureZoomAnchor, restoreZoomScroll, type LayoutResult, type ZoomScrollAnchor } from "./pagination";
 import { pageBgCss, pageBorderSideCss } from "./sections";
 import { useShapes } from "./shapes/useShapes";
 import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
@@ -258,7 +258,10 @@ export default function App() {
     }
     setView((v) => ({ ...v, [k]: !v[k] }));
   };
-  const [zoom, setZoom] = useState(100);
+  const [zoom, rawSetZoom] = useState(100);
+  const zoomRef = useRef(100);
+  const viewModeRef = useRef<DocViewMode>("print");
+  const pendingZoomAnchorRef = useRef<ZoomScrollAnchor | null>(null);
   const [tracking, setTrackingState] = useState(false);
   const [markup, setMarkup] = useState("all");
   const [spell, setSpell] = useState(true);
@@ -859,8 +862,62 @@ export default function App() {
   const insertDict = useCallback((t: string) => ed.exec("insertText", t), [ed]);
   const dict = useDictation(insertDict, charBefore, toast);
 
-  /* ---- zoom ---- */
+  /* ---- zoom (anchored scroll so changing zoom never jumps to another page) ---- */
   const canvasRef = useRef<HTMLDivElement>(null);
+  const pageOuterRef = useRef<HTMLDivElement>(null);
+  viewModeRef.current = view.viewMode ?? "print";
+  const applyZoom = useCallback((nextOrFn: number | ((z: number) => number), anchorClient?: { x: number; y: number }) => {
+    const prev = zoomRef.current;
+    const rawNext = typeof nextOrFn === "function" ? nextOrFn(prev) : nextOrFn;
+    const next = Math.max(10, Math.min(400, Math.round(rawNext)));
+    if (next === prev) return;
+    const cv = canvasRef.current;
+    const outer = pageOuterRef.current;
+    if (cv && outer && viewModeRef.current !== "web" && !pendingZoomAnchorRef.current) {
+      const cr = cv.getBoundingClientRect();
+      const or = outer.getBoundingClientRect();
+      const outerTop = or.top - cr.top + cv.scrollTop;
+      const outerLeft = or.left - cr.left + cv.scrollLeft;
+      pendingZoomAnchorRef.current = captureZoomAnchor({
+        scrollTop: cv.scrollTop,
+        scrollLeft: cv.scrollLeft,
+        clientWidth: cv.clientWidth,
+        clientHeight: cv.clientHeight,
+        outerTop,
+        outerLeft,
+        scale: prev / 100,
+        anchorOffsetX: anchorClient ? anchorClient.x - cr.left : undefined,
+        anchorOffsetY: anchorClient ? anchorClient.y - cr.top : undefined,
+      });
+    }
+    zoomRef.current = next;
+    rawSetZoom(next);
+  }, []);
+  const setZoom = useCallback((z: number) => applyZoom(z), [applyZoom]);
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    if (!anchor) return;
+    pendingZoomAnchorRef.current = null;
+    const cv = canvasRef.current;
+    const outer = pageOuterRef.current;
+    if (!cv || !outer || viewModeRef.current === "web") return;
+    const cr = cv.getBoundingClientRect();
+    const or = outer.getBoundingClientRect();
+    const outerTop = or.top - cr.top + cv.scrollTop;
+    const outerLeft = or.left - cr.left + cv.scrollLeft;
+    const { scrollTop, scrollLeft } = restoreZoomScroll({
+      anchor,
+      outerTop,
+      outerLeft,
+      scale: zoom / 100,
+      clientWidth: cv.clientWidth,
+      clientHeight: cv.clientHeight,
+      scrollWidth: cv.scrollWidth,
+      scrollHeight: cv.scrollHeight,
+    });
+    cv.scrollTop = scrollTop;
+    cv.scrollLeft = scrollLeft;
+  }, [zoom]);
   const fitWidth = () => {
     const w = (canvasRef.current?.clientWidth ?? 1000) - 48;
     setZoom(Math.max(10, Math.min(400, Math.floor((w / pageDims.w) * 100))));
@@ -1482,11 +1539,11 @@ export default function App() {
     const w = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      setZoom((z) => Math.max(10, Math.min(400, z + (e.deltaY < 0 ? 10 : -10))));
+      applyZoom((z) => z + (e.deltaY < 0 ? 10 : -10), { x: e.clientX, y: e.clientY });
     };
     el.addEventListener("wheel", w, { passive: false });
     return () => el.removeEventListener("wheel", w);
-  }, []);
+  }, [applyZoom]);
 
   const effectiveView: ViewState = { ...view, nav: leftPane === "nav" };
   const replyNow = () => new Date().toLocaleString(wordOptions.language.docLang || wordOptions.language.uiLang, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -2169,7 +2226,7 @@ export default function App() {
           })()}
           <div className="canvas-row">
           {view.vRuler && <VerticalRuler c={ctx} height={pages * pageDims.h * zoomF} />}
-          <div className="page-outer" style={{ width: pageDims.w * zoomF, height: pages * pageDims.h * zoomF }}>
+          <div ref={pageOuterRef} className="page-outer" style={{ width: pageDims.w * zoomF, height: pages * pageDims.h * zoomF }}>
             <div className="page-scale" style={{ width: pageDims.w, transform: `scale(${zoomF})` }}>
               <div
                 ref={pageRef}

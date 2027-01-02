@@ -24,6 +24,8 @@ const {
   pageOfCaret,
   buildRustDocumentModel,
   geometryPx,
+  captureZoomAnchor,
+  restoreZoomScroll,
 } = await import("../src/pagination");
 const { CM, TWIPS_PER_CM, pageCmOf } = await import("../src/types");
 type PageSettings = import("../src/types").PageSettings;
@@ -401,6 +403,112 @@ for (const z of zooms) {
     ok(snap === snapRefAfter, `post-edit + resize + view switch invariant at ${z}%`);
     fx.cleanup();
   }
+}
+
+// 5. Zoom scroll anchoring: changing zoom preserves the exact visible page/line instead of jumping to other pages
+{
+  const ph = 29.7 * CM;
+  const pw = 21.0 * CM;
+  const pageCount = 8;
+  const clientW = 1000;
+  const clientH = 700;
+  const outerTop = 44; // canvas padding + ruler
+  const outerLeftFor = (s: number) => Math.max(36, (clientW - pw * s) / 2);
+  const startScale = 1.0;
+  const targetDocY = 3.4 * ph; // middle of page 4
+  const startScrollTop = outerTop + targetDocY * startScale - clientH / 2;
+  const startAnchor = captureZoomAnchor({
+    scrollTop: startScrollTop,
+    scrollLeft: 0,
+    clientWidth: clientW,
+    clientHeight: clientH,
+    outerTop,
+    outerLeft: outerLeftFor(startScale),
+    scale: startScale,
+  });
+
+  for (const z of [50, 75, 100, 125, 150, 200]) {
+    const s = z / 100;
+    const outerLeft = outerLeftFor(s);
+    const scrollHeight = outerTop + pageCount * ph * s + 40;
+    const scrollWidth = Math.max(clientW, pw * s + 72);
+    const next = restoreZoomScroll({
+      anchor: startAnchor,
+      outerTop,
+      outerLeft,
+      scale: s,
+      clientWidth: clientW,
+      clientHeight: clientH,
+      scrollWidth,
+      scrollHeight,
+    });
+    const visibleCenterDocY = (next.scrollTop + clientH / 2 - outerTop) / s;
+    ok(Math.abs(visibleCenterDocY - targetDocY) < 0.01, `zoom scroll anchor keeps page 4 center pinned at ${z}% (drift=${(visibleCenterDocY - targetDocY).toFixed(4)}px)`);
+  }
+
+  // Cursor-anchored Ctrl+wheel zoom keeps point under pointer stationary
+  const cursorX = 640;
+  const cursorY = 260;
+  const wheelAnchor = captureZoomAnchor({
+    scrollTop: startScrollTop,
+    scrollLeft: 0,
+    clientWidth: clientW,
+    clientHeight: clientH,
+    outerTop,
+    outerLeft: outerLeftFor(1.0),
+    scale: 1.0,
+    anchorOffsetX: cursorX,
+    anchorOffsetY: cursorY,
+  });
+  const s2 = 2.0;
+  const nextWheel = restoreZoomScroll({
+    anchor: wheelAnchor,
+    outerTop,
+    outerLeft: outerLeftFor(s2),
+    scale: s2,
+    clientWidth: clientW,
+    clientHeight: clientH,
+    scrollWidth: Math.max(clientW, pw * s2 + 72),
+    scrollHeight: outerTop + pageCount * ph * s2 + 40,
+  });
+  const docXAfter = (nextWheel.scrollLeft + cursorX - outerLeftFor(s2)) / s2;
+  const docYAfter = (nextWheel.scrollTop + cursorY - outerTop) / s2;
+  ok(Math.abs(docXAfter - wheelAnchor.docX) < 0.01 && Math.abs(docYAfter - wheelAnchor.docY) < 0.01, "Ctrl+wheel cursor anchor preserves exact (docX, docY) under pointer at 200%");
+
+  // Top of page 1 stays pinned at scrollTop=0
+  const topAnchor = captureZoomAnchor({
+    scrollTop: 0,
+    scrollLeft: 0,
+    clientWidth: clientW,
+    clientHeight: clientH,
+    outerTop,
+    outerLeft: outerLeftFor(1.0),
+    scale: 1.0,
+  });
+  const topNext = restoreZoomScroll({
+    anchor: topAnchor,
+    outerTop,
+    outerLeft: outerLeftFor(2.0),
+    scale: 2.0,
+    clientWidth: clientW,
+    clientHeight: clientH,
+    scrollWidth: pw * 2 + 72,
+    scrollHeight: outerTop + pageCount * ph * 2 + 40,
+  });
+  ok(topNext.scrollTop === 0, "top of page 1 stays pinned at scrollTop=0 when zooming");
+
+  // Clamps cleanly when shrinking document smaller than viewport
+  const clamped = restoreZoomScroll({
+    anchor: startAnchor,
+    outerTop,
+    outerLeft: outerLeftFor(0.1),
+    scale: 0.1,
+    clientWidth: clientW,
+    clientHeight: clientH,
+    scrollWidth: clientW,
+    scrollHeight: 600,
+  });
+  ok(clamped.scrollTop === 0 && clamped.scrollLeft === 0, "zoom scroll clamps cleanly to [0, max]");
 }
 
 document.createRange = origCreateRange;

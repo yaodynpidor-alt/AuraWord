@@ -13,6 +13,17 @@ auraword/                 основной проект
 Reference/                эталонные скриншоты интерфейса
 ```
 
+## Что актуально (prerelease 009 GoTS)
+
+- **Интерфейс и локализация**: унифицированы горизонтальная и вертикальная линейки, улучшены Fluent-меню и элементы Ribbon, расширена локализация до 14 языков с поддержкой RTL.
+- **Windows Desktop и сборка**: улучшена DPI-awareness установщика, добавлена обработка длительной сборки с тайм-аутом.
+- **Фигуры и графика**: добавлены объёмные фаски, улучшенные тени и SVG-эффекты; расширена поддержка WordArt, включая 41 профиль деформации текста.
+- **SmartArt и DOCX**: улучшены импорт, редактирование, экспорт и совместимость SmartArt; сохранение исходных DrawingML-частей, отношений, изображений и fontTable при round-trip.
+- **Диаграммы и офисные форматы**: добавлены нативные DrawingML-диаграммы; расширена обработка RTF, ODT/OTT и распознавание старых DOC/WPS/WPT-файлов.
+- **Документ и рецензирование**: улучшена обработка комментариев, полей, формул OMML и сохранение дополнительных OOXML-компонентов.
+- **Геометрия страниц**: добавлена поддержка переплётного поля, уточнены преобразования сантиметров, CSS-пикселей и OOXML twips.
+- **Пагинация и регрессионные тесты**: добавлены проверки независимости расчёта страниц от масштаба интерфейса, сохранности comments и stylesWithEffects, а также расширены SmartArt/WordArt и DOCX round-trip тесты.
+
 ## Что актуально (prerelease 008 Sring)
 
 - **Ускоренная установка и сборка**: `INSTALLER.bat` компилирует оба исполняемых файла с `/debug-`, `build-exe.mjs` пропускает лишний вызов `cargo metadata`, когда `CARGO_TARGET_DIR` не задан, добавлен `--no-progress` для `npm`, фронтенд запускается напрямую через `node node_modules/vite/bin/vite.js build`, а сборка Tauri/Cargo распараллеливается по всем доступным ядрам (`CARGO_BUILD_JOBS`).
@@ -56,7 +67,7 @@ npm run build      # сборка веб-версии в dist/index.html (не W
 ```bash
 npm ci
 npm run typecheck                  # tsc --noEmit
-npm run test:unit                  # 20 проверок DOCX/OPC/SmartArt/Shapes/Math/Revisions/Paste/...
+npm run test:unit                  # 25 проверок DOCX/OPC/Pagination/Zoom/SmartArt/Shapes/Math/Revisions/Paste/...
 npm run build                      # dist/index.html
 npm run guard -- --dist            # проверка целостности проекта и сборки
 npm run test:guard                 # regression-тест guard
