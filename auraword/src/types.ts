@@ -67,6 +67,9 @@ export interface PageSettings {
   titlePg?: boolean;
   /** Different odd and even page headers/footers (w:evenAndOddHeaders) */
   evenOddHeaders?: boolean;
+  /** Header/footer distance from page edge in cm (w:pgMar/@w:header, @w:footer) */
+  headerDistCm?: number;
+  footerDistCm?: number;
   /** Paper source / tray metadata */
   paperSource?: string;
 }
@@ -77,7 +80,10 @@ export const PAGE_CM: Record<PageSize, [number, number]> = {
   Letter: [21.59, 27.94],
   Legal: [21.59, 35.56],
 };
-export const CM = 37.7953;
+/** Exact CSS px per cm at 96 dpi (2.54 cm/in). */
+export const CM = 96 / 2.54;
+/** Exact OOXML twips per cm (1440 twips/in / 2.54 cm/in). */
+export const TWIPS_PER_CM = 1440 / 2.54;
 
 /** Portrait [width, height] in cm for a PageSettings value (honors custom w:pgSz). */
 export function pageCmOf(page: Pick<PageSettings, "size" | "customCm">): [number, number] {

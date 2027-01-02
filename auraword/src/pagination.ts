@@ -302,10 +302,91 @@ export function paginateSections(sectionsInput: LayoutSectionInput[]): LayoutRes
   return { pageCount: pages.length, pages, sectionPageCounts };
 }
 
-/** Measure actual visual line heights of a block using DOM Range.getClientRects(), with safe fallback. */
-export function measureLineHeights(el: HTMLElement): number[] {
+/** Compute the cumulative CSS scale factor (from ancestor transforms and numeric zoom) applied to an element. */
+export function getEffectiveScale(el: Element | null): { sx: number; sy: number } {
+  let sx = 1;
+  let sy = 1;
+  if (typeof getComputedStyle !== "function") return { sx, sy };
+  let cur: Element | null = el;
+  while (cur) {
+    const cs = getComputedStyle(cur);
+    const tf = cs?.transform;
+    if (tf && tf !== "none") {
+      const m2 = /^matrix\(\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^,]+),/.exec(tf);
+      if (m2) {
+        const a = parseFloat(m2[1]) || 0;
+        const b = parseFloat(m2[2]) || 0;
+        const c = parseFloat(m2[3]) || 0;
+        const d = parseFloat(m2[4]) || 0;
+        const msx = Math.hypot(a, b);
+        const msy = Math.hypot(c, d);
+        if (msx > 0.01) sx *= msx;
+        if (msy > 0.01) sy *= msy;
+      } else {
+        const m3 = /^matrix3d\(([^)]+)\)/.exec(tf);
+        if (m3) {
+          const v = m3[1].split(",").map((n) => parseFloat(n.trim()) || 0);
+          if (v.length >= 16) {
+            const msx = Math.hypot(v[0], v[1], v[2]);
+            const msy = Math.hypot(v[4], v[5], v[6]);
+            if (msx > 0.01) sx *= msx;
+            if (msy > 0.01) sy *= msy;
+          }
+        } else {
+          const sc = /^scale\(\s*([^,)]+)(?:,\s*([^)]+))?\s*\)/.exec(tf);
+          if (sc) {
+            const ssx = Math.abs(parseFloat(sc[1]) || 0);
+            const ssy = Math.abs(sc[2] !== undefined ? parseFloat(sc[2]) || 0 : ssx);
+            if (ssx > 0.01) sx *= ssx;
+            if (ssy > 0.01) sy *= ssy;
+          }
+          const scx = /^scaleX\(\s*([^)]+)\s*\)/.exec(tf);
+          if (scx) {
+            const ssx = Math.abs(parseFloat(scx[1]) || 0);
+            if (ssx > 0.01) sx *= ssx;
+          }
+          const scy = /^scaleY\(\s*([^)]+)\s*\)/.exec(tf);
+          if (scy) {
+            const ssy = Math.abs(parseFloat(scy[1]) || 0);
+            if (ssy > 0.01) sy *= ssy;
+          }
+        }
+      }
+    }
+    const zRaw = (cs as CSSStyleDeclaration & { zoom?: string })?.zoom;
+    if (zRaw && zRaw !== "normal" && zRaw !== "reset") {
+      const zNum = zRaw.endsWith("%") ? parseFloat(zRaw) / 100 : parseFloat(zRaw);
+      if (Number.isFinite(zNum) && zNum > 0.01 && Math.abs(zNum - 1) > 1e-4) {
+        sx *= zNum;
+        sy *= zNum;
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return { sx: sx > 0.01 ? sx : 1, sy: sy > 0.01 ? sy : 1 };
+}
+
+/** Return an element's layout height in untransformed CSS pixels (immune to ancestor transform/zoom). */
+export function unscaledHeight(el: HTMLElement, sy?: number): number {
+  const scaleY = sy ?? getEffectiveScale(el).sy;
+  const rH = el.getBoundingClientRect ? el.getBoundingClientRect().height : 0;
+  if (rH > 0) return rH / scaleY;
+  return el.offsetHeight || 0;
+}
+
+/** Return an element's layout width in untransformed CSS pixels (immune to ancestor transform/zoom). */
+export function unscaledWidth(el: HTMLElement, sx?: number): number {
+  const scaleX = sx ?? getEffectiveScale(el).sx;
+  const rW = el.getBoundingClientRect ? el.getBoundingClientRect().width : 0;
+  if (rW > 0) return rW / scaleX;
+  return el.offsetWidth || 0;
+}
+
+/** Measure actual visual line heights of a block in untransformed CSS pixels using DOM Range.getClientRects(). */
+export function measureLineHeights(el: HTMLElement, scaleY?: number): number[] {
+  const sy = scaleY ?? getEffectiveScale(el).sy;
   const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
-  const rawH = Math.max(12, el.getBoundingClientRect().height || el.offsetHeight || 20);
+  const rawH = Math.max(12, unscaledHeight(el, sy) || 20);
   const pt = cs ? parseFloat(cs.paddingTop) || 0 : 0;
   const pb = cs ? parseFloat(cs.paddingBottom) || 0 : 0;
   const innerH = Math.max(12, rawH - pt - pb);
@@ -315,7 +396,9 @@ export function measureLineHeights(el: HTMLElement): number[] {
     try {
       const range = document.createRange();
       range.selectNodeContents(el);
-      const rects = Array.from(range.getClientRects()).filter((r) => r.height > 1 && r.width >= 0);
+      const rects = Array.from(range.getClientRects())
+        .map((r) => ({ top: r.top / sy, bottom: r.bottom / sy, height: r.height / sy, width: r.width }))
+        .filter((r) => r.height > 1 && r.width >= 0);
       if (rects.length > 0) {
         // Group client rects belonging to the same visual line by vertical center / top band
         const bands: { top: number; bottom: number }[] = [];
@@ -382,17 +465,20 @@ export function pageOfCaret(root: HTMLElement, layout: LayoutResult): CaretLocat
     bi++;
   }
 
-  // Estimate line offset within block using caret rect
+  // Estimate line offset within block using normalized (unscaled) caret rect
   let lineInBlock = 0;
   try {
+    const sy = getEffectiveScale(root).sy;
     const r = sel.getRangeAt(0).getBoundingClientRect();
     const el = top as HTMLElement;
-    if (r.height > 0 && el.getBoundingClientRect) {
-      const er = el.getBoundingClientRect();
-      const lines = measureLineHeights(el);
-      let acc = er.top;
+    const rH = r.height / sy;
+    const rTop = r.top / sy;
+    if (rH > 0 && el.getBoundingClientRect) {
+      const erTop = el.getBoundingClientRect().top / sy;
+      const lines = measureLineHeights(el, sy);
+      let acc = erTop;
       for (let i = 0; i < lines.length; i++) {
-        if (r.top < acc + lines[i] * 0.85) { lineInBlock = i; break; }
+        if (rTop < acc + lines[i] * 0.85) { lineInBlock = i; break; }
         acc += lines[i];
         lineInBlock = i;
       }
@@ -444,9 +530,10 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
     blocks: [],
   };
 
+  const scaleY = getEffectiveScale(root).sy;
   const fnArea = root.querySelector<HTMLElement>(".fn-area");
   const fnCount = fnArea ? fnArea.querySelectorAll(".note-item").length : 0;
-  const avgFnH = fnCount > 0 && fnArea ? Math.max(18, (fnArea.offsetHeight - 14) / fnCount) : 0;
+  const avgFnH = fnCount > 0 && fnArea ? Math.max(18, ((fnArea.offsetHeight || unscaledHeight(fnArea, scaleY)) - 14) / fnCount) : 0;
 
   for (const node of Array.from(root.children)) {
     const el = node as HTMLElement;
@@ -470,7 +557,7 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
       current.blocks.push({
         kind: "table",
         rows: rows.map((tr) => ({
-          heightPx: Math.max(20, tr.getBoundingClientRect().height || tr.offsetHeight || 24),
+          heightPx: Math.max(20, unscaledHeight(tr, scaleY) || 24),
           isHeader: tr.parentElement?.tagName.toLowerCase() === "thead",
           cantSplit: tr.style.breakInside === "avoid" || tr.style.pageBreakInside === "avoid" || tr.getAttribute("data-cant-split") === "1",
         })),
@@ -482,7 +569,7 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
       const smt = csS ? (parseFloat(csS.marginTop) || 0) + (parseFloat(csS.marginBottom) || 0) : 0;
       const wrapS = el.getAttribute("data-wrap") || "inline";
       if (wrapS === "front" || wrapS === "behind") continue;
-      current.blocks.push({ kind: "smartart", heightPx: Math.max(40, el.offsetHeight + smt) });
+      current.blocks.push({ kind: "smartart", heightPx: Math.max(40, (el.offsetHeight || unscaledHeight(el, scaleY)) + smt) });
       continue;
     }
     if (el.classList.contains("aw-shape") || el.classList.contains("textbox")) {
@@ -490,13 +577,13 @@ export function paginateEditorDOM(root: HTMLElement, page: PageSettings): Layout
       if (el.classList.contains("aw-shape") && (wrapS === "front" || wrapS === "behind")) continue;
       const csS = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
       const smt = csS ? (parseFloat(csS.marginTop) || 0) + (parseFloat(csS.marginBottom) || 0) : 0;
-      current.blocks.push({ kind: "shape", heightPx: Math.max(24, el.offsetHeight + smt) });
+      current.blocks.push({ kind: "shape", heightPx: Math.max(24, (el.offsetHeight || unscaledHeight(el, scaleY)) + smt) });
       continue;
     }
     const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
     const mt = cs ? parseFloat(cs.marginTop) || 0 : 0;
     const mb = cs ? parseFloat(cs.marginBottom) || 0 : 0;
-    const lineHeightsPx = measureLineHeights(el);
+    const lineHeightsPx = measureLineHeights(el, scaleY);
     const fnRefs = Array.from(el.querySelectorAll("sup.fnref")).map((s, idx) => s.textContent?.trim() || `${current.blocks.length}-${idx}`);
     current.blocks.push({
       kind: "paragraph",
@@ -544,7 +631,7 @@ export interface RustDocumentPayload {
       width_cm: number;
       height_cm: number;
       landscape: boolean;
-      margins: { top: number; right: number; bottom: number; left: number; header: number; footer: number };
+      margins: { top: number; right: number; bottom: number; left: number; header: number; footer: number; gutter: number };
       columns: number;
       color: string | null;
       borders: boolean;
@@ -574,7 +661,15 @@ export function buildRustDocumentModel(
       width_cm: pwCm,
       height_cm: phCm,
       landscape: pg.landscape,
-      margins: { top: pg.margins.t, right: pg.margins.r, bottom: pg.margins.b, left: pg.margins.l, header: 1.25, footer: 1.25 },
+      margins: {
+        top: pg.margins.t,
+        right: pg.margins.r,
+        bottom: pg.margins.b,
+        left: pg.margins.l,
+        header: pg.headerDistCm ?? 1.25,
+        footer: pg.footerDistCm ?? 1.25,
+        gutter: pg.gutter ?? 0,
+      },
       columns: pg.columns,
       color: pg.color || null,
       borders: pg.borders,
@@ -582,6 +677,7 @@ export function buildRustDocumentModel(
     };
   };
 
+  const scale = getEffectiveScale(root);
   const sections: RustDocumentPayload["sections"] = [];
   const brks = getSecBrks(root);
   let secIdx = 1;
@@ -604,7 +700,7 @@ export function buildRustDocumentModel(
   if (fnArea) {
     fnArea.querySelectorAll<HTMLElement>(".note-item").forEach((ni, i) => {
       const id = ni.getAttribute("data-id") || String(i + 1);
-      notes.push({ id, kind: "footnote", text: ni.textContent ?? "", measured_height_px: Math.max(18, ni.getBoundingClientRect().height || ni.offsetHeight || 20) });
+      notes.push({ id, kind: "footnote", text: ni.textContent ?? "", measured_height_px: Math.max(18, unscaledHeight(ni, scale.sy) || 20) });
     });
   }
 
@@ -645,8 +741,8 @@ export function buildRustDocumentModel(
         kind: "table",
         id: `tbl-${++bi}`,
         rows: rows.map((tr) => ({
-          height_px: Math.max(20, tr.getBoundingClientRect().height || tr.offsetHeight || 24),
-          cant_split: tr.style.breakInside === "avoid" || tr.style.pageBreakInside === "avoid",
+          height_px: Math.max(20, unscaledHeight(tr, scale.sy) || 24),
+          cant_split: tr.style.breakInside === "avoid" || tr.style.pageBreakInside === "avoid" || tr.getAttribute("data-cant-split") === "1",
           is_header: tr.parentElement?.tagName.toLowerCase() === "thead",
           cells: Array.from(tr.cells).map((cell) => ({
             col_span: cell.colSpan || 1,
@@ -658,6 +754,10 @@ export function buildRustDocumentModel(
       continue;
     }
     if (el.classList.contains("smartart")) {
+      const wrapS = el.getAttribute("data-wrap") || "inline";
+      if (wrapS === "front" || wrapS === "behind") continue;
+      const csS = csOf(el);
+      const smt = csS ? (parseFloat(csS.marginTop) || 0) + (parseFloat(csS.marginBottom) || 0) : 0;
       let layoutId = el.getAttribute("data-layout") || "";
       if (!layoutId) {
         try {
@@ -669,18 +769,22 @@ export function buildRustDocumentModel(
         kind: "smartArt",
         id: `sa-${++bi}`,
         layout_id: layoutId,
-        width_px: Math.max(80, el.offsetWidth || 480),
-        height_px: Math.max(40, el.offsetHeight || 240),
+        width_px: Math.max(80, el.offsetWidth || unscaledWidth(el, scale.sx) || 480),
+        height_px: Math.max(40, (el.offsetHeight || unscaledHeight(el, scale.sy) || 240) + smt),
       });
       continue;
     }
     if (el.classList.contains("aw-shape") || el.classList.contains("textbox")) {
+      const wrapS = el.getAttribute("data-wrap") || (el.classList.contains("textbox") ? "inline" : "front");
+      if (el.classList.contains("aw-shape") && (wrapS === "front" || wrapS === "behind")) continue;
+      const csS = csOf(el);
+      const smt = csS ? (parseFloat(csS.marginTop) || 0) + (parseFloat(csS.marginBottom) || 0) : 0;
       current.blocks.push({
         kind: "shape",
         id: `shp-${++bi}`,
         preset: el.getAttribute("data-prst") || el.getAttribute("data-kind") || "rect",
-        width_px: Math.max(24, el.offsetWidth || 120),
-        height_px: Math.max(24, el.offsetHeight || 40),
+        width_px: Math.max(24, el.offsetWidth || unscaledWidth(el, scale.sx) || 120),
+        height_px: Math.max(24, (el.offsetHeight || unscaledHeight(el, scale.sy) || 40) + smt),
         is_textbox: el.classList.contains("textbox"),
         text: el.textContent ?? "",
       });
@@ -690,8 +794,8 @@ export function buildRustDocumentModel(
       current.blocks.push({
         kind: "image",
         id: `img-${++bi}`,
-        width_px: Math.max(20, el.offsetWidth || 120),
-        height_px: Math.max(20, el.offsetHeight || 80),
+        width_px: Math.max(20, el.offsetWidth || unscaledWidth(el, scale.sx) || 120),
+        height_px: Math.max(20, el.offsetHeight || unscaledHeight(el, scale.sy) || 80),
         alt: el.getAttribute("alt") || "",
         wrap: "inline",
       });
@@ -699,11 +803,10 @@ export function buildRustDocumentModel(
     }
 
     const cs = csOf(el);
-    const rawH = Math.max(12, el.getBoundingClientRect().height || el.offsetHeight || 20);
     const mtPt = (cs ? parseFloat(cs.marginTop) || 0 : 0) * 0.75;
     const mbPt = (cs ? parseFloat(cs.marginBottom) || 0 : 0) * 0.75;
-    const lh = cs ? parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 14.67) * 1.25 : 20;
-    const lineCount = Math.max(1, Math.round(rawH / Math.max(10, lh)));
+    const lineHeightsPx = measureLineHeights(el, scale.sy);
+    const rawH = Math.max(12, lineHeightsPx.reduce((a, b) => a + b, 0));
     const fnRefs = Array.from(el.querySelectorAll("sup.fnref")).map((s, idx) => s.textContent?.trim() || `${bi}-${idx}`);
     const hMatch = /^h([1-6])$/.exec(tag);
     current.blocks.push({
@@ -723,7 +826,7 @@ export function buildRustDocumentModel(
       runs: [{ text: el.textContent ?? "" }],
       footnote_ids: fnRefs,
       measured_height_px: rawH,
-      line_heights_px: new Array(lineCount).fill(rawH / lineCount),
+      line_heights_px: lineHeightsPx,
     });
   }
 

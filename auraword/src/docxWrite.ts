@@ -7,7 +7,7 @@ import { shapeDrawing, NS as NSX } from "./shapes/ooxml";
 import { writeShape, readShape, isShape } from "./shapes/model";
 import { applyKept, buildLedger, closureOf, USER_DELETED, mergeSettingsXml, mergeStylesXml, type KeptPackage, type LedgerEntry } from "./opcKeep";
 import { flattenComment, rangeXml, commentsXml, commentsExtendedXml, CT_COMMENTS, CT_COMMENTS_EXT, REL_COMMENTS, REL_COMMENTS_EXT, type OutComment } from "./comments";
-import type { Comment } from "./types";
+import { CM, TWIPS_PER_CM, type Comment } from "./types";
 import { hfHtmlToOoxml, defaultFieldSwitch, type FieldValues } from "./fields";
 import { coreXml, appXml, customXml, emptyProps, type DocProps, type AppStats } from "./docProps";
 import { toOMML, parseMath, guessFormat, NS_M, type MathFormat } from "./math/math";
@@ -52,6 +52,10 @@ export interface WriteOpts {
   pageNumStart?: number;
   gutter?: number;
   mirrorMargins?: boolean;
+  headerDistCm?: number;
+  footerDistCm?: number;
+  /** True only when the user explicitly deleted comments in the editor and left zero comments remaining. */
+  clearSourceComments?: boolean;
   /** BCP-47 document language (e.g. "ru-RU", "en-US") for styles.xml defaults & labels */
   docLang?: string;
   /** Export <w:trackRevisions/> into word/settings.xml */
@@ -91,7 +95,7 @@ export function cssPx(v: string | null | undefined): number | null {
   const m = /^(-?[\d.]+)\s*(px|pt|cm|mm|in|em|rem)?$/.exec(v.trim());
   if (!m) return null;
   const n = parseFloat(m[1]);
-  switch (m[2]) { case "pt": return (n * 4) / 3; case "cm": return n * 37.7953; case "mm": return n * 3.77953; case "in": return n * 96; case "em": case "rem": return n * 16; default: return n; }
+  switch (m[2]) { case "pt": return (n * 4) / 3; case "cm": return n * CM; case "mm": return n * (CM / 10); case "in": return n * 96; case "em": case "rem": return n * 16; default: return n; }
 }
 const tw = (px: number) => Math.round(px * 15);
 
@@ -465,7 +469,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   let revId = 1;
   const freshRevId = () => { while (usedRev.has(revId)) revId++; usedRev.add(revId); return revId++; };
   const nowIso = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  const textW = (o.orientation === "landscape" ? (o.pageTwips?.[1] ?? 16838) : (o.pageTwips?.[0] ?? 11906)) - o.margins.left - o.margins.right;
+  const textW = (o.orientation === "landscape" ? (o.pageTwips?.[1] ?? 16838) : (o.pageTwips?.[0] ?? 11906)) - o.margins.left - o.margins.right - Math.round((o.gutter ?? 0) * TWIPS_PER_CM);
 
   const mathXml = (el: HTMLElement): string => {
     stats.equations++;
@@ -1307,15 +1311,19 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   };
   const buildSectPrXml = (sp: Record<string, any>, hfXml: string, extraPrefix: string, breakType?: string): string => {
     const [pwDef, phDef] = o.pageTwips ?? [11906, 16838];
-    const pwS = sp.w ? Math.round(sp.w * 567) : pwDef;
-    const phS = sp.h ? Math.round(sp.h * 567) : phDef;
+    const pwS = sp.w ? Math.round(sp.w * TWIPS_PER_CM) : pwDef;
+    const phS = sp.h ? Math.round(sp.h * TWIPS_PER_CM) : phDef;
     const landS = sp.landscape !== undefined ? !!sp.landscape : o.orientation === "landscape";
     const wFinal = sp.w && sp.h ? pwS : landS ? phS : pwS;
     const hFinal = sp.w && sp.h ? phS : landS ? pwS : phS;
     const m = sp.margins
-      ? { top: Math.round((sp.margins.t ?? 2) * 567), right: Math.round((sp.margins.r ?? 2) * 567), bottom: Math.round((sp.margins.b ?? 2) * 567), left: Math.round((sp.margins.l ?? 2) * 567) }
+      ? { top: Math.round((sp.margins.t ?? 2) * TWIPS_PER_CM), right: Math.round((sp.margins.r ?? 2) * TWIPS_PER_CM), bottom: Math.round((sp.margins.b ?? 2) * TWIPS_PER_CM), left: Math.round((sp.margins.l ?? 2) * TWIPS_PER_CM) }
       : o.margins;
-    const gutTw = Math.round(((sp.gutter ?? o.gutter ?? 0) as number) * 567);
+    const gutTw = Math.round(((sp.gutter ?? o.gutter ?? 0) as number) * TWIPS_PER_CM);
+    const hdrDistCm = sp.headerDistCm ?? o.headerDistCm;
+    const ftrDistCm = sp.footerDistCm ?? o.footerDistCm;
+    const hdrTw = hdrDistCm !== undefined && Number.isFinite(+hdrDistCm) ? Math.max(0, Math.round(+hdrDistCm * TWIPS_PER_CM)) : 708;
+    const ftrTw = ftrDistCm !== undefined && Number.isFinite(+ftrDistCm) ? Math.max(0, Math.round(+ftrDistCm * TWIPS_PER_CM)) : 708;
     const hasBorders = sp.borders !== undefined ? !!sp.borders : !!o.borders;
     const bCfg = (sp.pageBorderCfg ?? o.pageBorderCfg) as import("./types").PageBorderConfig | undefined;
     let bdrXml = "";
@@ -1332,18 +1340,18 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const hasLN = sp.lineNumbers !== undefined ? !!sp.lineNumbers : !!o.lineNumbers;
     const lnRestart = sp.lineNumRestart ?? o.lineNumRestart ?? "continuous";
     const lnCountBy = Math.max(1, Math.round(sp.lineNumCountBy ?? o.lineNumCountBy ?? 1));
-    const lnDistTw = sp.lineNumDistCm ?? o.lineNumDistCm ? Math.round(((sp.lineNumDistCm ?? o.lineNumDistCm) as number) * 567) : 0;
+    const lnDistTw = sp.lineNumDistCm ?? o.lineNumDistCm ? Math.round(((sp.lineNumDistCm ?? o.lineNumDistCm) as number) * TWIPS_PER_CM) : 0;
     const lnXml = hasLN ? `<w:lnNumType w:countBy="${lnCountBy}" w:restart="${lnRestart}"${lnDistTw ? ` w:distance="${lnDistTw}"` : ""}/>` : "";
     const pgNumStart = sp.pageNumStart ?? o.pageNumStart;
     const pnXml = pgNumStart !== undefined && pgNumStart !== null && Number.isFinite(+pgNumStart) ? `<w:pgNumType w:start="${Math.max(0, Math.round(+pgNumStart))}"/>` : "";
     const colsN = Math.max(1, Math.min(12, Math.round((sp.columns ?? o.columns ?? 1) as number)));
-    const colSpTw = Math.round(((sp.colSpacingCm ?? o.colSpacingCm ?? 1.0) as number) * 567);
+    const colSpTw = Math.round(((sp.colSpacingCm ?? o.colSpacingCm ?? 1.0) as number) * TWIPS_PER_CM);
     const colSep = sp.colSep !== undefined ? !!sp.colSep : !!o.colSep;
     const colWidths = (sp.colWidthsCm ?? o.colWidthsCm) as number[] | undefined;
     let colsXml = "";
     if (colsN > 1) {
       if (colWidths && colWidths.length === colsN) {
-        colsXml = `<w:cols w:num="${colsN}" w:space="${colSpTw}" w:equalWidth="0"${colSep ? ' w:sep="1"' : ""}>${colWidths.map((cw) => `<w:col w:w="${Math.max(300, Math.round(cw * 567))}" w:space="${colSpTw}"/>`).join("")}</w:cols>`;
+        colsXml = `<w:cols w:num="${colsN}" w:space="${colSpTw}" w:equalWidth="0"${colSep ? ' w:sep="1"' : ""}>${colWidths.map((cw) => `<w:col w:w="${Math.max(300, Math.round(cw * TWIPS_PER_CM))}" w:space="${colSpTw}"/>`).join("")}</w:cols>`;
       } else {
         colsXml = `<w:cols w:num="${colsN}" w:space="${colSpTw}"${colSep ? ' w:sep="1"' : ""}/>`;
       }
@@ -1353,7 +1361,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
     const titlePgXml = sp.titlePg || (!breakType && (o.titlePg || hasHF(o.headerFirst) || hasHF(o.footerFirst))) ? "<w:titlePg/>" : "";
     const typeXml = breakType ? `<w:type w:val="${breakType}"/>` : "";
     // Schema order: headerReference/footerReference, footnotePr, endnotePr, type, pgSz, pgMar, pgBorders, lnNumType, pgNumType, cols, titlePg, docGrid
-    return `<w:sectPr>${hfXml}${extraPrefix}${typeXml}<w:pgSz w:w="${wFinal}" w:h="${hFinal}"${landS ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${m.top}" w:right="${m.right}" w:bottom="${m.bottom}" w:left="${m.left}" w:header="708" w:footer="708" w:gutter="${gutTw}"/>${bdrXml}${lnXml}${pnXml}${colsXml}${titlePgXml}<w:docGrid w:linePitch="360"/></w:sectPr>`;
+    return `<w:sectPr>${hfXml}${extraPrefix}${typeXml}<w:pgSz w:w="${wFinal}" w:h="${hFinal}"${landS ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${m.top}" w:right="${m.right}" w:bottom="${m.bottom}" w:left="${m.left}" w:header="${hdrTw}" w:footer="${ftrTw}" w:gutter="${gutTw}"/>${bdrXml}${lnXml}${pnXml}${colsXml}${titlePgXml}<w:docGrid w:linePitch="360"/></w:sectPr>`;
   };
 
   let body = blocks(root, { rpr: {} });
@@ -1398,13 +1406,19 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   }
   const RESERVED = new Set(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/styles.xml", "word/numbering.xml", "word/settings.xml", "word/fontTable.xml", "docProps/core.xml", "docProps/app.xml", ...(customXmlStr ? ["docProps/custom.xml"] : [])]);
   const keptSkipped: string[] = [];
+  const suppressKept = new Set<string>();
+  if (o.clearSourceComments && !allCm.length && o.kept) {
+    for (const p of o.kept.parts) {
+      if (/^word\/(?:_rels\/)?comments[^/]*\.(?:xml|rels)$/i.test(p.path)) suppressKept.add(p.path);
+    }
+  }
   keptWritten = applyKept(o.kept, {
     has: (p) => RESERVED.has(p) || fileMap.has(p),
     addFile: (p, d) => pkg.addFile(p, d),
     addContentType: (part, type) => pkg.addContentType(part, type),
     addDocRel: (type, target) => { pkg.addRel(type, target); },
     addRootRel: (type, target) => rootExtra.push(`<Relationship Id="rIdK${rootExtra.length + 1}" Type="${type}" Target="${esc(target)}"/>`),
-  }, o.kept ? closureOf(o.kept, opaqueDirect) : undefined, keptSkipped);
+  }, o.kept ? closureOf(o.kept, opaqueDirect) : undefined, keptSkipped, suppressKept);
   const rid = (type: string, target: string) => pkg.addRel(type, target);
   const hasTheme = files.some(([p]) => /^word\/theme\/theme\d*\.xml$/i.test(p)) || rels.some((r) => /\/theme"/.test(r));
   if (!hasTheme) {
@@ -1512,7 +1526,7 @@ export async function writeDocxNative(root: HTMLElement, o: WriteOpts, hooks: Wr
   const data = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   stats.keptParts = keptWritten.filter((p) => !p.endsWith(".rels")).length;
   if (keptSkipped.length) stats.keptCollisions = keptSkipped.length;
-  const gone = new Set<string>();
+  const gone = new Set<string>(suppressKept);
   if (o.kept) { const used = closureOf(o.kept, opaqueDirect); for (const p of o.kept.parts) if (p.opaqueOnly && !used.has(p.path)) gone.add(p.path); }
   const ledger = await buildLedger(o.kept?.sourceParts, zip, gone);
   stats.ledgerLost = ledger.filter((e) => e.status === "LOST" && e.note !== USER_DELETED).length;

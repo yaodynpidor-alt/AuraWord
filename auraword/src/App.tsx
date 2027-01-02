@@ -16,7 +16,7 @@ import { embedExternalImages } from "./images";
 import { fillFields, fieldSpan, type FieldKind, type FieldValues } from "./fields";
 import { emptyProps, type DocProps } from "./docProps";
 import { newId, signature, parseSnapshot, historyKeyFor, versionStore, recents, hasFsAccess, pickSaveHandle, pickOpenHandle, type DocSnapshot, type FsHandle } from "./session";
-import { paginateEditorDOM, buildRustDocumentModel, hfForPage, buildPrintPageCss, pageOfCaret, type LayoutResult } from "./pagination";
+import { paginateEditorDOM, buildRustDocumentModel, geometryPx, hfForPage, buildPrintPageCss, pageOfCaret, type LayoutResult } from "./pagination";
 import { pageBgCss, pageBorderSideCss } from "./sections";
 import { useShapes } from "./shapes/useShapes";
 import { ShapeOverlay, EquationDialog } from "./shapes/ShapeUI";
@@ -54,7 +54,7 @@ import { applyDocTheme, applyThemeFontsCss, loadDocThemeId } from "./fonts";
 import { injectStyleSheet, type DocStyle } from "./stylesStore";
 import { FormattingMarks } from "./FormattingMarks";
 import { TableTools } from "./TableTools";
-import { CM, matchPageSize, pageCmOf, type DocViewMode, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
+import { CM, TWIPS_PER_CM, matchPageSize, pageCmOf, type DocViewMode, type DocxSmartArtMode, type HFState, type MenuEntry, type AppCtx, type Comment, type DictState, type Dictation, type Field, type PageSettings, type ViewState } from "./types";
 import { UI_LANG_OPTIONS, UiLangContext, dictStateLabel, t, tabLabel, tr, useUiLang, type UiLang } from "./i18n";
 import { installDomI18n } from "./i18nDom";
 
@@ -280,6 +280,7 @@ export default function App() {
   const handleRef = useRef<FsHandle | null>(null); // browser: File System Access handle of the current file
   /** parts of the opened DOCX that AuraWord does not model; written back unchanged on save (DOCX-001) */
   const keptRef = useRef<KeptPackage | null>(null);
+  const clearedSourceCommentsRef = useRef(false);
   const docId = useRef(newId()); // AutoRecover identity of this document
   const loadingRef = useRef(false); // set while a document is being replaced (not a user edit)
   const recoveredRef = useRef(false);
@@ -291,9 +292,9 @@ export default function App() {
   const [pages, setPages] = useState(1);
 
   const pageDims = useMemo(() => {
-    const [w, h] = pageCmOf(page);
-    return page.landscape ? { w: Math.round(h * CM), h: Math.round(w * CM) } : { w: Math.round(w * CM), h: Math.round(h * CM) };
-  }, [page.size, page.customCm, page.landscape]);
+    const g = geometryPx(page);
+    return { w: g.pw, h: g.ph };
+  }, [page.size, page.customCm, page.landscape, page.margins.l, page.margins.r, page.margins.t, page.margins.b, page.gutter]);
 
   useEffect(() => {
     let styleEl = document.getElementById("aw-print-page") as HTMLStyleElement | null;
@@ -562,6 +563,11 @@ export default function App() {
         desktopPaginateDocument(payload).then((res) => {
           if (cancelled) return;
           if (res) {
+            try {
+              const tsRes = paginateEditorDOM(edEl, page);
+              layoutRef.current = tsRes;
+              setCaretLoc(pageOfCaret(edEl, tsRes));
+            } catch { /* ignore caret lookup fallback */ }
             setPages(res.pageCount);
             setSectionPages(res.sectionPageCounts);
           } else {
@@ -578,32 +584,41 @@ export default function App() {
     return () => { cancelled = true; ro.disconnect(); };
   }, [page, pageDims.h, ed.version, title, hf.header, hf.footer]);
 
-  /* Visually push content after explicit page/section breaks to the next sheet top (non-destructive: leaves innerHTML/Undo untouched) */
+  /* Visually push content after explicit page/section breaks to the next sheet top (non-destructive: leaves innerHTML/Undo untouched).
+   * Uses untransformed offsetTop/offsetHeight coordinates relative to `pgEl` so CSS zoom transforms never affect break placement. */
   useEffect(() => {
     const edEl = ed.ref.current;
     const pgEl = pageRef.current;
     if (!edEl || !pgEl) return;
+    const offsetTopRelativeTo = (node: HTMLElement, ancestor: HTMLElement): number => {
+      let y = 0;
+      let cur: HTMLElement | null = node;
+      while (cur && cur !== ancestor) {
+        y += cur.offsetTop;
+        const parent = cur.offsetParent as HTMLElement | null;
+        if (!parent || !ancestor.contains(parent) && parent !== ancestor) break;
+        cur = parent;
+      }
+      return y;
+    };
     const applyBreakOffsets = () => {
       const breaks = Array.from(edEl.querySelectorAll<HTMLElement>(".pgbrk, .secbrk:not([data-break='continuous'])"));
       breaks.forEach((b) => { b.style.marginBottom = ""; });
       if (!breaks.length) return;
       const topPad = page.margins.t * CM;
       const ph = pageDims.h;
-      const pgRect = pgEl.getBoundingClientRect();
-      const scale = zoom / 100 || 1;
       for (const b of breaks) {
-        const br = b.getBoundingClientRect();
-        const relTop = (br.top - pgRect.top) / scale;
+        const relTop = offsetTopRelativeTo(b, pgEl);
         const pageIdx = Math.max(0, Math.floor(relTop / ph));
         const nextPageContentTop = (pageIdx + 1) * ph + topPad;
-        const curBottom = (br.bottom - pgRect.top) / scale;
+        const curBottom = relTop + b.offsetHeight;
         const gap = Math.max(14, Math.ceil(nextPageContentTop - curBottom));
         b.style.marginBottom = `${gap}px`;
       }
     };
     const raf = requestAnimationFrame(applyBreakOffsets);
     return () => cancelAnimationFrame(raf);
-  }, [page.margins.t, pageDims.h, ed.version, zoom, ed.ref]);
+  }, [page.margins.t, pageDims.h, ed.version, ed.ref]);
 
   /* ---- selection context (table / image) ---- */
   useEffect(() => {
@@ -796,6 +811,7 @@ export default function App() {
       } catch {
         ed.insertHTML(`<span class="cm" data-cid="${id}">${esc(quote)}</span>`);
       }
+      clearedSourceCommentsRef.current = false;
       setComments((l) => [...l, { id, text: r.t, quote, author: wordOptions.general.userName || props.author || "Автор", initials: wordOptions.general.initials || "А", iso: new Date().toISOString().replace(/\.\d+Z$/, "Z"), time: new Date().toLocaleString(wordOptions.language.docLang || wordOptions.language.uiLang, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }), replies: [] }]);
       setView((v) => ({ ...v, comments: true }));
       setActiveComment(id);
@@ -813,7 +829,9 @@ export default function App() {
         p.removeChild(sp);
       }
     });
-    setComments((l) => (id === "all" ? [] : l.filter((c) => c.id !== id)));
+    const next = id === "all" ? [] : comments.filter((c) => c.id !== id);
+    if (next.length === 0) clearedSourceCommentsRef.current = true;
+    setComments(next);
     ed.bump();
   };
   const gotoComment = (id: string) => {
@@ -904,6 +922,9 @@ export default function App() {
       pageNumStart: page.pageNumStart,
       gutter: page.gutter,
       mirrorMargins: page.mirrorMargins,
+      headerDistCm: page.headerDistCm,
+      footerDistCm: page.footerDistCm,
+      clearSourceComments: clearedSourceCommentsRef.current,
       titlePg: page.titlePg, evenAndOddHeaders: page.evenOddHeaders,
       comments, kept: keptRef.current, wrapDoc, title,
       header: hf.header, footer: hf.footer,
@@ -912,8 +933,8 @@ export default function App() {
       fieldValues: fieldVals(0),
       props: { ...props, title: props.title || title, modified: nowIso },
       appStats: { pages, words: ed.stats.words, characters: ed.stats.charsNoSpace, charactersWithSpaces: ed.stats.chars, paragraphs: ed.stats.paras },
-      pageTwips: [Math.round(pw * 567), Math.round(ph * 567)], orientation: page.landscape ? "landscape" : "portrait",
-      margins: { top: Math.round(m.t * 567), right: Math.round(m.r * 567), bottom: Math.round(m.b * 567), left: Math.round(m.l * 567) },
+      pageTwips: [Math.round(pw * TWIPS_PER_CM), Math.round(ph * TWIPS_PER_CM)], orientation: page.landscape ? "landscape" : "portrait",
+      margins: { top: Math.round(m.t * TWIPS_PER_CM), right: Math.round(m.r * TWIPS_PER_CM), bottom: Math.round(m.b * TWIPS_PER_CM), left: Math.round(m.l * TWIPS_PER_CM) },
       smartArtMode: docxMode,
       docLang: wordOptions.language.docLang,
       trackRevisions: tracking,
@@ -1047,6 +1068,7 @@ export default function App() {
     setDocPath(o.path ?? null);
     handleRef.current = o.handle ?? null;
     keptRef.current = o.kept ?? null;
+    clearedSourceCommentsRef.current = false;
     docId.current = o.id ?? newId();
     setTrackingState(false);
     ed.bump();
@@ -1105,6 +1127,8 @@ export default function App() {
               ...(r.page.pageNumStart !== undefined ? { pageNumStart: r.page.pageNumStart } : {}),
               ...(r.page.gutter ? { gutter: r.page.gutter } : {}),
               ...(r.page.mirrorMargins ? { mirrorMargins: true } : {}),
+              ...(r.page.headerDistCm !== undefined ? { headerDistCm: r.page.headerDistCm } : {}),
+              ...(r.page.footerDistCm !== undefined ? { footerDistCm: r.page.footerDistCm } : {}),
               ...(r.page.titlePg ? { titlePg: true } : {}),
               ...(r.page.evenOddHeaders ? { evenOddHeaders: true } : {}),
               ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}),
@@ -1152,6 +1176,8 @@ export default function App() {
             ...(r.page.pageNumStart !== undefined ? { pageNumStart: r.page.pageNumStart } : {}),
             ...(r.page.gutter ? { gutter: r.page.gutter } : {}),
             ...(r.page.mirrorMargins ? { mirrorMargins: true } : {}),
+            ...(r.page.headerDistCm !== undefined ? { headerDistCm: r.page.headerDistCm } : {}),
+            ...(r.page.footerDistCm !== undefined ? { footerDistCm: r.page.footerDistCm } : {}),
             ...(r.page.titlePg ? { titlePg: true } : {}),
             ...(r.page.evenOddHeaders ? { evenOddHeaders: true } : {}),
             ...(r.page.margins ? { margins: { t: +r.page.margins.t.toFixed(2), r: +r.page.margins.r.toFixed(2), b: +r.page.margins.b.toFixed(2), l: +r.page.margins.l.toFixed(2) } } : {}),

@@ -10,6 +10,7 @@
  */
 import type { FieldValues, ExtraFieldCtx } from "./fields";
 import { updateBodyFieldSpans } from "./fields";
+import { getEffectiveScale } from "./pagination";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escA = (s: string) => esc(s).replace(/"/g, "&quot;");
@@ -181,10 +182,11 @@ export function updateCaptions(root: HTMLElement): number {
 }
 
 function estimatePageOf(root: HTMLElement, el: HTMLElement, pageHeightPx = 1122): number {
+  const sy = getEffectiveScale(root).sy;
   const rRoot = root.getBoundingClientRect();
   const rEl = el.getBoundingClientRect();
   if (!rRoot.height) return 1;
-  return Math.max(1, Math.floor((rEl.top - rRoot.top) / Math.max(200, pageHeightPx)) + 1);
+  return Math.max(1, Math.floor(((rEl.top - rRoot.top) / sy) / Math.max(200, pageHeightPx)) + 1);
 }
 
 export function buildListOfFiguresHtml(root: HTMLElement, label: CaptionLabel | "all", pageHeightPx = 1122): string {

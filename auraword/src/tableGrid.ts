@@ -1,4 +1,5 @@
 /* Logical HTML table grid utilities honoring rowSpan and colSpan for Word-accurate row/column edits. */
+import { getEffectiveScale } from "./pagination";
 
 export interface CellPos {
   cell: HTMLTableCellElement;
@@ -52,7 +53,8 @@ function measureColWeights(_table: HTMLTableElement, grid: TableGrid): number[] 
       const pct = /^([\d.]+)%$/.exec(p.cell.style.width);
       if (pct) widths[p.c0] = parseFloat(pct[1]);
       else {
-        const px = p.cell.getBoundingClientRect().width;
+        const sx = getEffectiveScale(p.cell).sx;
+        const px = p.cell.getBoundingClientRect().width / sx;
         if (px > 0) widths[p.c0] = px;
       }
     }

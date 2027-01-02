@@ -42,6 +42,8 @@ export interface ReadResult {
     pageNumStart?: number;
     gutter?: number;
     mirrorMargins?: boolean;
+    headerDistCm?: number;
+    footerDistCm?: number;
     landscape: boolean;
     margins?: { t: number; r: number; b: number; l: number };
     w?: number;
@@ -63,7 +65,7 @@ export interface ReadResult {
 }
 import { collectKept, type KeptPackage, type OpaqueObject, type OpaqueRel } from "./opcKeep";
 import { readComments, type ReadComments } from "./comments";
-import type { Comment } from "./types";
+import { TWIPS_PER_CM, type Comment } from "./types";
 const W = NSW.w;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escA = (s: string) => esc(s).replace(/"/g, "&quot;");
@@ -476,7 +478,16 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
   /* footnotes / endnotes (word/footnotes.xml, word/endnotes.xml): id → inline HTML. They come back as <sup class="fnref"> + a note list, the editor's own note model */
   const bmNames = new Set(Array.from(doc.getElementsByTagNameNS(W, "bookmarkStart")).map((e) => e.getAttributeNS(W, "name") ?? e.getAttribute("w:name") ?? ""));
   let cmts: ReadComments = { list: [], anchors: new Map(), replyIds: new Set() };
-  try { cmts = readComments(await zip.file("word/comments.xml")?.async("string"), await zip.file("word/commentsExtended.xml")?.async("string"), parse); } catch { /* a damaged comments part never blocks opening */ }
+  try {
+    const relValues = Object.values(rels).filter((r) => !r.ext);
+    const cmRel = relValues.find((r) => /\/comments$/i.test(r.type)) ?? relValues.find((r) => /\/comments\d+$/i.test(r.type));
+    const cmExtRel = relValues.find((r) => /\/commentsExtended$/i.test(r.type));
+    const cmPath = cmRel ? partPath(cmRel.target) : "word/comments.xml";
+    const cmExtPath = cmExtRel ? partPath(cmExtRel.target) : "word/commentsExtended.xml";
+    const cmXml = await (zip.file(cmPath) ?? zip.file("word/comments.xml"))?.async("string");
+    const cmExtXml = await (zip.file(cmExtPath) ?? zip.file("word/commentsExtended.xml"))?.async("string");
+    cmts = readComments(cmXml, cmExtXml, parse);
+  } catch { /* a damaged comments part never blocks opening */ }
   const noteText: Record<"fn" | "en", Map<string, string>> = { fn: new Map(), en: new Map() };
   for (const [k, part, tag] of [["fn", "word/footnotes.xml", "footnote"], ["en", "word/endnotes.xml", "endnote"]] as const) {
     const nf = zip.file(part);
@@ -1503,7 +1514,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
                 const dcMode = dcAttr === "margin" ? "margin" : "dropped";
                 const dcLines = Math.max(1, Math.min(10, Math.round(+(wa(fp, "lines") ?? 3) || 3)));
                 const dcHSpaceTw = +(wa(fp, "hSpace") ?? 0) || 0;
-                const dcDistCm = +(dcHSpaceTw / 567).toFixed(2);
+                const dcDistCm = +(dcHSpaceTw / TWIPS_PER_CM).toFixed(2);
                 const firstR = kid(c, "r");
                 const dcRp = rpOf(kid(firstR, "rPr"), themeColors);
                 const dcFont = (dcRp.font || "").trim();
@@ -1560,29 +1571,33 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       const wTw = +(wa(sz, "w") ?? 11906), hTw = +(wa(sz, "h") ?? 16838);
       const land = wa(sz, "orient") === "landscape" || wTw > hTw;
       meta.landscape = land;
-      meta.w = +(wTw / 567).toFixed(2);
-      meta.h = +(hTw / 567).toFixed(2);
+      meta.w = +(wTw / TWIPS_PER_CM).toFixed(2);
+      meta.h = +(hTw / TWIPS_PER_CM).toFixed(2);
     }
     if (mar) {
       meta.margins = {
-        t: +(+(wa(mar, "top") ?? 1134) / 567).toFixed(2),
-        r: +(+(wa(mar, "right") ?? 1134) / 567).toFixed(2),
-        b: +(+(wa(mar, "bottom") ?? 1134) / 567).toFixed(2),
-        l: +(+(wa(mar, "left") ?? 1134) / 567).toFixed(2),
+        t: +(+(wa(mar, "top") ?? 1134) / TWIPS_PER_CM).toFixed(2),
+        r: +(+(wa(mar, "right") ?? 1134) / TWIPS_PER_CM).toFixed(2),
+        b: +(+(wa(mar, "bottom") ?? 1134) / TWIPS_PER_CM).toFixed(2),
+        l: +(+(wa(mar, "left") ?? 1134) / TWIPS_PER_CM).toFixed(2),
       };
       const gut = +(wa(mar, "gutter") ?? 0);
-      if (gut > 0) meta.gutter = +(gut / 567).toFixed(2);
+      if (gut > 0) meta.gutter = +(gut / TWIPS_PER_CM).toFixed(2);
+      const hdrAttr = wa(mar, "header");
+      if (hdrAttr !== null && Number.isFinite(+hdrAttr)) meta.headerDistCm = +(+hdrAttr / TWIPS_PER_CM).toFixed(2);
+      const ftrAttr = wa(mar, "footer");
+      if (ftrAttr !== null && Number.isFinite(+ftrAttr)) meta.footerDistCm = +(+ftrAttr / TWIPS_PER_CM).toFixed(2);
     }
     const cols = kid(s, "cols");
     if (cols) {
       const n = +(wa(cols, "num") ?? 1);
       if (n > 1) meta.columns = Math.min(12, n);
       const sp = wa(cols, "space");
-      if (sp) meta.colSpacingCm = +(+(sp) / 567).toFixed(2);
+      if (sp) meta.colSpacingCm = +(+(sp) / TWIPS_PER_CM).toFixed(2);
       if (wa(cols, "sep") === "1" || wa(cols, "sep") === "true" || (cols.getAttributeNS(W, "sep") !== null && wa(cols, "sep") !== "0")) meta.colSep = true;
       const colKids = kids(cols, "col");
       if (colKids.length >= 2) {
-        meta.colWidthsCm = colKids.map((ck) => +(+(wa(ck, "w") ?? 0) / 567).toFixed(2));
+        meta.colWidthsCm = colKids.map((ck) => +(+(wa(ck, "w") ?? 0) / TWIPS_PER_CM).toFixed(2));
         if (!meta.columns) meta.columns = Math.min(12, colKids.length);
       }
     }
@@ -1611,7 +1626,7 @@ export async function readDocxNative(buf: ArrayBuffer | Uint8Array, hooks: ReadH
       const cb = wa(ln, "countBy");
       if (cb && +cb > 0) meta.lineNumCountBy = +cb;
       const dist = wa(ln, "distance");
-      if (dist && +dist > 0) meta.lineNumDistCm = +(+(dist) / 567).toFixed(2);
+      if (dist && +dist > 0) meta.lineNumDistCm = +(+(dist) / TWIPS_PER_CM).toFixed(2);
     }
     const pn = kid(s, "pgNumType");
     if (pn) {

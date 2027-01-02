@@ -117,6 +117,8 @@ pub struct Margins {
     pub header: f64,
     #[serde(default = "default_hf_cm")]
     pub footer: f64,
+    #[serde(default)]
+    pub gutter: f64,
 }
 
 fn default_hf_cm() -> f64 {
@@ -132,6 +134,7 @@ impl Default for Margins {
             left: 3.0,
             header: 1.25,
             footer: 1.25,
+            gutter: 0.0,
         }
     }
 }
@@ -183,9 +186,9 @@ impl Default for PageGeometry {
 }
 
 impl PageGeometry {
-    /// Physical width and height in CSS pixels (96 dpi = 37.7953 px/cm), respecting orientation.
+    /// Physical width and height in CSS pixels (96 dpi = 96 / 2.54 px/cm), respecting orientation.
     pub fn physical_px(&self) -> (f64, f64) {
-        const CM_TO_PX: f64 = 37.7953;
+        const CM_TO_PX: f64 = 96.0 / 2.54;
         let w = self.width_cm.max(2.0);
         let h = self.height_cm.max(2.0);
         if self.landscape {
@@ -195,12 +198,16 @@ impl PageGeometry {
         }
     }
 
-    /// Usable body box `(width_px, height_px)` after subtracting margins.
+    /// Usable body box `(width_px, height_px)` after subtracting margins and gutter.
     pub fn content_px(&self) -> (f64, f64) {
-        const CM_TO_PX: f64 = 37.7953;
+        const CM_TO_PX: f64 = 96.0 / 2.54;
         let (pw, ph) = self.physical_px();
-        let cw =
-            (pw - (self.margins.left.max(0.0) + self.margins.right.max(0.0)) * CM_TO_PX).max(24.0);
+        let cw = (pw
+            - (self.margins.left.max(0.0)
+                + self.margins.right.max(0.0)
+                + self.margins.gutter.max(0.0))
+                * CM_TO_PX)
+            .max(24.0);
         let ch =
             (ph - (self.margins.top.max(0.0) + self.margins.bottom.max(0.0)) * CM_TO_PX).max(24.0);
         (cw, ch)
@@ -639,8 +646,11 @@ pub fn validate_document(doc: &Document) -> ValidationReport {
             ));
         }
         let (pw, ph) = sec.page.physical_px();
-        const CM_TO_PX: f64 = 37.7953;
-        if (sec.page.margins.left + sec.page.margins.right) * CM_TO_PX >= pw - 16.0 {
+        const CM_TO_PX: f64 = 96.0 / 2.54;
+        if (sec.page.margins.left + sec.page.margins.right + sec.page.margins.gutter.max(0.0))
+            * CM_TO_PX
+            >= pw - 16.0
+        {
             rep.warnings.push(format!(
                 "Раздел {}: суммарные боковые поля почти равны или превышают ширину страницы",
                 si + 1
@@ -738,5 +748,39 @@ mod tests {
         let (lw, lh) = pg.physical_px();
         assert!((lw - ph).abs() < 0.01);
         assert!((lh - pw).abs() < 0.01);
+    }
+
+    #[test]
+    fn page_geometry_matches_exact_sizes_and_gutter() {
+        const PX_CM: f64 = 96.0 / 2.54;
+        for (name, w_cm, h_cm) in [
+            ("A4", 21.0, 29.7),
+            ("Letter", 21.59, 27.94),
+            ("Legal", 21.59, 35.56),
+            ("B5", 17.6, 25.0),
+        ] {
+            let (ew, eh) = preset_page_cm(name).unwrap_or((w_cm, h_cm));
+            let pg = PageGeometry {
+                size_name: name.to_string(),
+                width_cm: ew,
+                height_cm: eh,
+                margins: Margins {
+                    top: 2.0,
+                    right: 1.5,
+                    bottom: 2.0,
+                    left: 3.0,
+                    header: 1.25,
+                    footer: 1.25,
+                    gutter: 1.0,
+                },
+                ..Default::default()
+            };
+            let (pw, ph) = pg.physical_px();
+            assert!((pw - w_cm * PX_CM).abs() < 1e-6);
+            assert!((ph - h_cm * PX_CM).abs() < 1e-6);
+            let (cw, ch) = pg.content_px();
+            assert!((cw - (w_cm - 5.5) * PX_CM).abs() < 1e-6);
+            assert!((ch - (h_cm - 4.0) * PX_CM).abs() < 1e-6);
+        }
     }
 }
